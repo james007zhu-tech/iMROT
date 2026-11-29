@@ -1095,6 +1095,9 @@ model RepairJob {
   escortContactId String? /// PMTH: the customer's person on site (a Contact; masked wherever shown)
   // ── RPTH ──
   travelCost      Decimal?       @db.Decimal(14, 2) /// travel / other costs, in the order's currency
+  /// 最终测试视频 (朱总 2026-11-29: "维修报告必须有最终的测试视频，可以是链接，但必须有"): the link to the video of the final
+  /// test run. An RPTH is not finished without it (or without a video file among its attachments).
+  testVideo       String?
 }
 
 enum AcceptanceStatus {

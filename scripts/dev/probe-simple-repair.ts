@@ -42,7 +42,7 @@ async function main() {
   };
   // the repair page moves the order on once the report is finished (repair/page.tsx)
   const job = async (no: string, code: string) => { await job0(no, code); await advanceServiceOrder(no, "ACCEPTANCE_PENDING", md.code); };
-  const job0 = (no: string, code: string) => createRepairJob({ serviceOrderNo: no, assetCode: code, engineerCode: md.code, kind: "REPAIR", location: "WORKSHOP", confirmedFault: "IGBT", workPerformed: "replaced the module", startedAt: new Date(Date.now() - 3600e3), finishedAt: new Date(), tests: [{ test: "run", criterion: "ok", result: "ok", pass: true }] });
+  const job0 = (no: string, code: string, video: string | undefined = "https://example.com/v/final-test", attachments?: { name: string; url: string }[]) => createRepairJob({ testVideo: video, attachments, serviceOrderNo: no, assetCode: code, engineerCode: md.code, kind: "REPAIR", location: "WORKSHOP", confirmedFault: "IGBT", workPerformed: "replaced the module", startedAt: new Date(Date.now() - 3600e3), finishedAt: new Date(), tests: [{ test: "run", criterion: "ok", result: "ok", pass: true }] });
   const get = (id: string) => prisma.serviceOrder.findUniqueOrThrow({ where: { id }, include: { invoices: true, taxInvoices: true, deliveries: true } });
 
   console.log("1. 客户已同意: one click, no PO number");
@@ -52,8 +52,14 @@ async function main() {
   assert(r.status === "IN_PROGRESS" && r.simpleFlow && !r.customerRef && Array.isArray(r.poLines) && (r.poLines as unknown[]).length === 1, "the work starts: no PO number, the PO lines are the quote's, the order is on the simple route");
   assert((await prisma.auditLog.count({ where: { target: o.no, action: "PO_AGREED" } })) === 1, "who said the customer agreed is in the log");
 
-  console.log("2. pick-up signature on the repair report: hand-over and acceptance in one, no DNTH");
+  console.log("2. 最终测试视频: no finished repair report without it");
+  await refused(() => job0(o.no, a.code, ""), /REPAIR_NEEDS_VIDEO/, "a repair report without the final test video is not finished");
+  await refused(() => job0(o.no, a.code, "see the LINE group"), /REPAIR_VIDEO_LINK/, "a few words are not a link");
+  assert((await prisma.repairJob.count({ where: { serviceOrderId: o.id } })) === 0, "nothing was written by the refused tries");
+
+  console.log("3. pick-up signature on the repair report: hand-over and acceptance in one, no DNTH");
   await job(o.no, a.code);
+  assert((await prisma.repairJob.findFirstOrThrow({ where: { serviceOrderId: o.id } })).testVideo === "https://example.com/v/final-test", "with the link the report is finished and the link is on it");
   r = await get(o.id);
   assert(r.status === "ACCEPTANCE_PENDING", `the repair report moved the order on (${r.status})`);
   assert((await missingForAcceptance(o.no)).length === 0, "nothing is missing for the acceptance — the DNTH is not asked for");
@@ -85,7 +91,8 @@ async function main() {
   console.log("4. an IVTH issued by mistake: the MD withdraws it, the order is 'accepted, not invoiced' again");
   const { a: b, o: p } = await mk("B");
   await confirmCustomerPo({ no: p.no, actorCode: md.code, poLines: [], agreed: true });
-  await job(p.no, b.code);
+  await job0(p.no, b.code, "", [{ name: "final-run.mp4", url: "/api/uploads/probe-final-run.mp4" }]); await advanceServiceOrder(p.no, "ACCEPTANCE_PENDING", md.code);
+  assert(true, "a video file attached to the report stands in for the link");
   await attachAcceptSheet({ orderNos: [p.no], actorCode: md.code, files: [{ name: "signed.jpg", url: "/api/uploads/probe-simple2.jpg" }] });
   await recordAcceptance({ serviceOrderNo: p.no, actorCode: md.code, status: "ACCEPTED", deliverables: [{ deliverable: "runs" }], customerSignatory: "Khun B" });
   await confirmOrderCost({ no: p.no, actorCode: md.code, note: "probe" });

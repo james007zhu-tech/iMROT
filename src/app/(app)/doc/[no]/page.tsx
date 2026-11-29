@@ -63,7 +63,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
     const x = await prisma.repairJob.findUnique({ where: { no }, include: { asset: { include: { model: true } }, engineer: { select: { name: true } } } });
     if (!x) notFound();
     rows.push([t("asset"), assetCell(x.asset)], [u("engineer"), x.engineer.name], [u("startedAt"), stamp(x.startedAt)], [u("finishedAt"), stamp(x.finishedAt)], [u("place"), loc(x.location)], [u("laborHours"), x.laborHours != null ? String(Number(x.laborHours)) : "—"]);
-    if (doc.type === "RP") blocks.push([u("confirmedFault"), x.confirmedFault], [u("rootCause"), x.rootCause], [u("workPerformed"), x.workPerformed], [u("paramBackup"), x.configBackupRef], [u("openIssues"), x.openIssues], [u("conclusionLimits"), x.conclusion]);
+    if (doc.type === "RP") blocks.push([u("confirmedFault"), x.confirmedFault], [u("rootCause"), x.rootCause], [u("workPerformed"), x.workPerformed], [u("paramBackup"), x.configBackupRef], [u("openIssues"), x.openIssues], [u("conclusionLimits"), x.conclusion], [u("testVideo"), x.testVideo]);
     else blocks.push([u("pmLevel"), x.level], [u("runHoursNow"), x.runHours != null ? String(x.runHours) : null], [u("hazardsFound"), x.hazards], [u("handledNow"), x.handled], [u("consumablesUsed"), x.consumables], [u("recommendation"), x.recommendation], [u("conditionRating"), x.conditionRating], [u("nextPm"), [x.nextDueAt ? stamp(x.nextDueAt).slice(0, 10) : "", x.nextDueHours ? `+${x.nextDueHours} h` : ""].filter(Boolean).join(" / ") || null], [u("openIssues"), x.openIssues], [u("conclusionLimits"), x.conclusion]);
     const parts = (x.partsReplaced as { partSku?: string; qty?: number; oldSerial?: string; newSerial?: string; obthNo?: string }[] | null) ?? [];
     if (parts.length) tables.push({ title: u("partsReplaced"), head: [u("partSku"), t("qty"), u("snOld"), u("snNew"), "OBTH"], rows: parts.map((r) => [r.partSku ?? "", String(r.qty ?? ""), r.oldSerial ?? "", r.newSerial ?? "", r.obthNo ? <Link key="o" href={`/parts/movement/${r.obthNo}`} className="font-mono text-blue hover:underline">{r.obthNo}</Link> : ""]) });
@@ -97,7 +97,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
         </dl>
       </Card>
       {blocks.some(([, v]) => v) && <Card title={u("docContent")}>
-        <dl className="space-y-3 text-sm">{blocks.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt className="text-xs font-semibold text-navy/60">{k}</dt><dd className="whitespace-pre-line">{v}</dd></div>)}</dl>
+        <dl className="space-y-3 text-sm">{blocks.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt className="text-xs font-semibold text-navy/60">{k}</dt><dd className="whitespace-pre-line break-words">{typeof v === "string" && /^https?:\/\/\S+$/.test(v.trim()) ? <a href={v.trim()} target="_blank" rel="noreferrer" className="text-blue underline">{v.trim()}</a> : v}</dd></div>)}</dl>
       </Card>}
       {tables.map((tb) => <Card key={tb.title} title={tb.title}><Table head={tb.head}>{tb.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</Table></Card>)}
       {atts.length > 0 && <Card title={`${u("attachments")} · ${atts.length}`}>

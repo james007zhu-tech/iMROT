@@ -28,3 +28,17 @@ export function finishGap(tests: TestLine[] | null | undefined): "FAILED" | "NEE
   const done = rows.filter((t) => (t.key ? RUN_TESTS.includes(t.key) : true) && !!t.result?.trim() && t.pass === true);
   return done.length ? null : "NEEDS_TEST";
 }
+
+/**
+ * 最终测试视频 (朱总 2026-11-29): a repair report is finished only with the video of the final test — a link to it
+ * (LINE album, Google Drive, YouTube …) or a video file attached to the report.
+ */
+const VIDEO_FILE = /\.(mp4|mov|m4v|webm|3gp|avi|mkv)$/i;
+export const isVideoFile = (name: string | null | undefined): boolean => VIDEO_FILE.test((name ?? "").trim());
+export const isLink = (s: string | null | undefined): boolean => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test((s ?? "").trim());
+/** NEEDS_VIDEO — nothing given; VIDEO_LINK — something was typed that is not a link (and no video file stands in for it). */
+export function videoGap(link: string | null | undefined, files: { name?: string | null; url?: string | null }[] | null | undefined): "NEEDS_VIDEO" | "VIDEO_LINK" | null {
+  if (isLink(link)) return null;
+  if ((files ?? []).some((f) => isVideoFile(f.name) || isVideoFile(f.url))) return null;
+  return link?.trim() ? "VIDEO_LINK" : "NEEDS_VIDEO";
+}

@@ -9,7 +9,7 @@ import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { RevealRows } from "@/components/RevealRows";
 import { openJob } from "@/lib/drafts";
-import { finishGap, workGap, RUN_TESTS } from "@/lib/work-gate";
+import { finishGap, isVideoFile, workGap, RUN_TESTS } from "@/lib/work-gate";
 import { FinishCheck } from "@/components/FinishCheck";
 import { Card, Field, Grid, Table, Tag, inputCls } from "@/components/ui";
 import { StepPage, atts, loadOrder, num, str } from "../_shell";
@@ -48,7 +48,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
       const finished = f.get("draft") !== "1"; // only the "save draft" button posts draft=1
       const tests = TESTS.map((k) => ({ key: k, test: str(f, `t_${k}`) ?? "", criterion: str(f, `c_${k}`), result: str(f, `r_${k}`), recordId: str(f, `id_${k}`), pass: f.get(`p_${k}`) ? f.get(`p_${k}`) === "yes" : undefined })).filter((x) => x.test && (x.criterion || x.result));
       const parts = Array.from({ length: PARTS }, (_, i) => ({ partSku: str(f, `ps${i}`) ?? "", name: str(f, `pn${i}`), qty: num(f, `pq${i}`) ?? 0, newSerial: str(f, `pnew${i}`), oldSerial: str(f, `pold${i}`), obthNo: str(f, `pob${i}`), oldDisposition: (str(f, `pdisp${i}`) as "SCRAP" | undefined) })).filter((p) => p.partSku && p.qty > 0);
-      const args = { partsSkipReason: str(f, "partsSkipReason"), serviceOrderNo: no, assetCode: String(f.get("assetCode")), engineerCode: str(f, "engineerCode") ?? me.code, kind: (str(f, "kind") as "REPAIR") ?? "REPAIR", location: f.get("location") as "SITE", startedAt: str(f, "startedAt") ? new Date(str(f, "startedAt")!) : undefined, finishedAt: finished ? (str(f, "finishedAt") ? new Date(str(f, "finishedAt")!) : new Date()) : undefined, confirmedFault: str(f, "confirmedFault"), rootCause: str(f, "rootCause"), workPerformed: str(f, "workPerformed"), partsReplaced: parts, configBackupRef: str(f, "configBackupRef"), laborHours: num(f, "laborHours"), travelCost: num(f, "travelCost"), tests, openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), attachments: atts(f) };
+      const args = { partsSkipReason: str(f, "partsSkipReason"), serviceOrderNo: no, assetCode: String(f.get("assetCode")), engineerCode: str(f, "engineerCode") ?? me.code, kind: (str(f, "kind") as "REPAIR") ?? "REPAIR", location: f.get("location") as "SITE", startedAt: str(f, "startedAt") ? new Date(str(f, "startedAt")!) : undefined, finishedAt: finished ? (str(f, "finishedAt") ? new Date(str(f, "finishedAt")!) : new Date()) : undefined, confirmedFault: str(f, "confirmedFault"), rootCause: str(f, "rootCause"), workPerformed: str(f, "workPerformed"), partsReplaced: parts, configBackupRef: str(f, "configBackupRef"), laborHours: num(f, "laborHours"), travelCost: num(f, "travelCost"), tests, openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), testVideo: str(f, "testVideo"), attachments: atts(f) };
       // what was typed is never lost: when the tests do not yet allow finishing, the form is kept as a draft and says why
       const why = finished ? finishGap(tests) : null;
       const before = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { status: true } });
@@ -56,7 +56,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
       if (why) throw new Error(`REPAIR_${why}`);
       const job = await createRepairJob(args).catch(async (e: Error) => {
         // parts not issued / not in stock: what was typed is kept as a draft, and the page says what is missing
-        if (/^PARTS_/.test(e.message) && finished) await createRepairJob({ ...args, finishedAt: undefined }).catch(() => null);
+        if (/^(PARTS_|REPAIR_NEEDS_VIDEO|REPAIR_VIDEO_LINK)/.test(e.message) && finished) await createRepairJob({ ...args, finishedAt: undefined }).catch(() => null);
         throw e;
       });
       const cur = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { status: true } });
@@ -115,7 +115,8 @@ export default async function Repair({ params, searchParams }: { params: Promise
               <td><select name={`p_${k}`} defaultValue={dTests[i]?.pass === true ? "yes" : dTests[i]?.pass === false ? "no" : ""} className={inputCls}><option value="">—</option><option value="yes">{u("yes")}</option><option value="no">{u("no")}</option></select></td>
             </tr>)}
           </Table>
-          <FinishCheck formId="f" run={RUN_TESTS.map((k) => ({ key: k, name: u(`test_${k}`) }))} labels={{ missing: u("finishMissing"), needOne: u("finishNeedOne"), failed: u("finishFailed"), ready: u("finishReady") }} />
+          <Field label={u("testVideo")} required><input name="testVideo" type="url" inputMode="url" defaultValue={draft?.testVideo ?? ""} placeholder="https://" className={inputCls} /><span className="mt-1 block text-xs text-navy/60">{u("testVideoHint")}</span></Field>
+          <FinishCheck formId="f" video={{ field: "testVideo", has: ((draft?.attachments as { name?: string; url?: string }[] | null) ?? []).some((x) => isVideoFile(x.name) || isVideoFile(x.url)), label: u("finishNeedVideo") }} run={RUN_TESTS.map((k) => ({ key: k, name: u(`test_${k}`) }))} labels={{ missing: u("finishMissing"), needOne: u("finishNeedOne"), failed: u("finishFailed"), ready: u("finishReady") }} />
           <Grid cols={2}>
             <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>
             <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>

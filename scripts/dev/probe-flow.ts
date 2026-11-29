@@ -73,7 +73,7 @@ async function main() {
     await recordStockDoc({ actorCode: admin.code, direction: "OUT", serviceOrderNo: o.no, lines: [{ partSku: part.sku, qty: 1, assetCode: vfd.code }] });
     { // N-03: a report 08:30–20:00 drafts the time outside the shift as overtime for the approver — and nothing is paid
       const d0 = new Date(); const at = (h: number, m: number) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), h, m);
-      const job = await createRepairJob({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "WORKSHOP", confirmedFault: "fan", workPerformed: "replaced", startedAt: at(8, 30), finishedAt: at(20, 0), tests: [{ test: "run", criterion: "ok", result: "ok", pass: true }] });
+      const job = await createRepairJob({ testVideo: "https://example.com/v/final-test", serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "WORKSHOP", confirmedFault: "fan", workPerformed: "replaced", startedAt: at(8, 30), finishedAt: at(20, 0), tests: [{ test: "run", criterion: "ok", result: "ok", pass: true }] });
       const drafts = await prisma.overtimeRequest.findMany({ where: { sourceNo: job.no }, orderBy: { startTime: "asc" } });
       const sunday = d0.getDay() === 0, hours = drafts.reduce((x, r) => x + Number(r.hours), 0);
       const okDraft = drafts.every((r) => r.status === "PENDING" && r.origin === "SITE" && r.payMonthId === null) && (sunday ? drafts.length === 2 && hours === 10.5 : drafts.length === 1 && drafts[0].startTime === "17:30" && drafts[0].endTime === "20:00" && hours === 2.5);
@@ -137,13 +137,13 @@ async function main() {
     const bare = await createRepairJob({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "SITE", confirmedFault: "x", workPerformed: "y", finishedAt: new Date() }).then(() => "finished", (e) => String(e.message));
     const failed = await createRepairJob({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "SITE", confirmedFault: "x", workPerformed: "y", finishedAt: new Date(), tests: [{ key: "noLoad", test: "no-load", result: "ok", pass: true }, { key: "load", test: "load", result: "trips OC", pass: false }] }).then(() => "finished", (e) => String(e.message));
     if (/REPAIR_NEEDS_TEST/.test(bare) && /REPAIR_FAILED/.test(failed)) pass("P0-08 finishing needs a passed run test and no failed one", `${bare} / ${failed}`); else throw new Error(`finish rule: ${bare} / ${failed}`);
-    await createRepairJob({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "SITE", confirmedFault: "x", workPerformed: "y", finishedAt: new Date(), tests: [{ key: "noLoad", test: "no-load run", result: "50 Hz, 3.1 A", pass: true }] });
+    await createRepairJob({ testVideo: "https://example.com/v/final-test", serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "SITE", confirmedFault: "x", workPerformed: "y", finishedAt: new Date(), tests: [{ key: "noLoad", test: "no-load run", result: "50 Hz, 3.1 A", pass: true }] });
     try {
       await recordAcceptance({ serviceOrderNo: o.no, actorCode: admin.code, status: "REJECTED", deliverables: [{ deliverable: "runs", criterion: "ok", result: "fails" }], punchList: "still trips" });
       const s = (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).status;
       pass("P4 rejected acceptance routes order to", s);
       try {
-        await createRepairJob({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "SITE", confirmedFault: "x2", workPerformed: "rework", finishedAt: new Date(), tests: [{ key: "noLoad", test: "no-load run", result: "50 Hz, 3.1 A", pass: true }] });
+        await createRepairJob({ testVideo: "https://example.com/v/final-test", serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, kind: "REPAIR", location: "SITE", confirmedFault: "x2", workPerformed: "rework", finishedAt: new Date(), tests: [{ key: "noLoad", test: "no-load run", result: "50 Hz, 3.1 A", pass: true }] });
         pass("P4b rework RPTH allowed after rejection", "");
       } catch (e) { gap("P4b rework RPTH blocked after rejection", errMsg(e)); }
     } catch (e) { gap("P4 rejected acceptance throws", errMsg(e)); }

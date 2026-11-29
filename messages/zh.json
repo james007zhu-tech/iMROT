@@ -3001,7 +3001,13 @@
     "waitsHandover": "维修已完成，等客户取机签字：客户在维修报告上签字后拍照上传。",
     "shortNameLabel": "英文简称（下载文件名用）",
     "shortNameHint": "下载的文件名：{example}。不填就用英文名自动生成。",
-    "err_SHORT_NAME_ENGLISH": "简称请用英文字母和数字"
+    "err_SHORT_NAME_ENGLISH": "简称请用英文字母和数字",
+    "testVideo": "最终测试视频（链接）",
+    "testVideoHint": "必填：把最终测试的视频发到 LINE 相册、Google Drive 或 YouTube，把链接贴在这里。没有视频不能点「完成」。",
+    "finishNeedVideo": "还不能完成：缺最终测试视频的链接（以 https:// 开头）。",
+    "err_REPAIR_NEEDS_VIDEO": "维修报告必须有最终测试视频：请贴上视频链接。已填的内容存成草稿了。",
+    "err_REPAIR_VIDEO_LINK": "最终测试视频要填链接（以 https:// 开头）。已填的内容存成草稿了。",
+    "testVideoOpen": "看最终测试视频"
   },
   "role": {
     "MD": "MD 董事总经理",

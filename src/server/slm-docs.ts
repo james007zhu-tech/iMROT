@@ -16,7 +16,7 @@ import { z } from "zod";
 import { findPart, issueNeeds, recordStockDoc, resolveParts, stockOnHand } from "@/server/scm";
 import { openOrderFor, verifySerial } from "@/server/asset-first";
 import { prisma } from "@/lib/db";
-import { finishGap, workGap } from "@/lib/work-gate";
+import { finishGap, workGap, videoGap } from "@/lib/work-gate";
 import { openJob } from "@/lib/drafts";
 import { allocateNumber } from "@/lib/numbering-db";
 import { totals } from "@/lib/money";
@@ -305,6 +305,7 @@ export const RepairJobInput = z.object({
   tests: z.array(TestRow).optional(),
   openIssues: z.string().optional(),
   conclusion: z.string().optional(),
+  testVideo: z.string().optional(), /// 最终测试视频 (朱总 2026-11-29): link to the video of the final test — an RPTH is not finished without it
   attachments: z.array(z.object({ name: z.string(), url: z.string(), kind: z.string().optional() })).optional(),
   // PMTH only
   level: z.enum(["QUARTERLY", "HALF_YEAR", "ANNUAL", "CONTRACT"]).optional(),
@@ -360,6 +361,9 @@ export async function createRepairJob(input: z.input<typeof RepairJobInput>) {
   // "Save draft" keeps working on the same unfinished RPTH / PMTH instead of opening a new number each time.
   const open = openJob(await prisma.repairJob.findMany({ where: { serviceOrderId: order.id, assetId: asset.id } }), { maintenance: d.kind === "MAINTENANCE", orderStatus: order.status, assetId: asset.id }) ?? null;
   if (d.escortContactId && !(await prisma.contact.findFirst({ where: { id: d.escortContactId, customerId: order.customerId } }))) throw new Error("ESCORT_NOT_CUSTOMER");
+  // 最终测试视频 (朱总 2026-11-29: "可以是链接，但必须有"): no finished repair report without the video of the final test —
+  // the link, or a video file among what is attached to this report
+  if (d.finishedAt && !maintenance) { const g = videoGap(d.testVideo, [...((open?.attachments as { name?: string; url?: string }[] | null) ?? []), ...(d.attachments ?? [])]); if (g) throw new Error(`REPAIR_${g}`); }
 
   const saved = await prisma.$transaction(async (tx) => {
     // Re-saving a draft replaces it: a field left blank this time is cleared, not kept from the last save.
@@ -373,7 +377,7 @@ export async function createRepairJob(input: z.input<typeof RepairJobInput>) {
       attachments: (d.attachments?.length ? [...((open?.attachments as unknown[] | null) ?? []), ...d.attachments] : open?.attachments ?? undefined) as Prisma.InputJsonValue | undefined,
       level: v(d.level), runHours: v(d.runHours), checklist: list(d.checklist), hazards: v(d.hazards), handled: v(d.handled),
       recommendation: v(d.recommendation), conditionRating: v(d.conditionRating), nextDueAt: v(d.nextDueAt), nextDueHours: v(d.nextDueHours),
-      consumables: v(d.consumables), escortContactId: v(d.escortContactId), travelCost: v(d.travelCost),
+      consumables: v(d.consumables), escortContactId: v(d.escortContactId), travelCost: v(d.travelCost), testVideo: v(d.testVideo?.trim() || undefined),
     };
     const no = open?.no ?? (await allocateNumber(tx, { prefix, createdByEmployeeCode: eng.code, entityId: order.entityId }));
     const templateCode = d.kind === "MAINTENANCE" ? "11" : d.location === "SITE" ? "10" : "09";

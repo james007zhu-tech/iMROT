@@ -86,6 +86,7 @@ export default async function Accept({ params, searchParams }: { params: Promise
         <p className="text-sm">{u("handoverSay")}</p>
         {cameWith.length > 0 && <p className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]"><b>{u("handoverCameWith")}</b> {cameWith.join("；")}</p>}
         {job?.no && <p className="mt-2 text-sm"><a className="text-blue underline" href={`/api/documents/${job.no}/render?format=pdf`}>{u("handoverPrint", { no: job.no })}</a></p>}
+        {job?.testVideo && <p className="mt-1 text-sm"><a className="text-blue underline" href={job.testVideo} target="_blank" rel="noreferrer">{u("testVideoOpen")} →</a></p>}
       </Card>}
       {(!simple || evidence) && <Card title={u("acceptEvidence")} accent={!evidence}>
         {evidence?.kind === "DN" && <p className="text-sm">✓ {u("acceptByDn")} <a href={evidence.href} className="font-mono text-blue underline">{evidence.no}</a> · {evidence.by ?? "—"} · {evidence.at ? localIso(evidence.at)!.slice(0, 10) : ""}</p>}

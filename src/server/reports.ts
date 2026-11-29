@@ -286,10 +286,10 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const work = { ...head, ...parts, ...testRows(j.tests as TestRow[] | null), ROOT_CAUSE: j.rootCause || "—", WORK_PERFORMED: j.workPerformed || "—", OPEN_ISSUES: j.openIssues || NONE };
       if (doc.templateCode === "10" || j.location === "SITE") {
         const time = lines_(j.startedAt && j.finishedAt ? `${hm(j.startedAt)} – ${hm(j.finishedAt)}` : "", j.laborHours ? `${Number(j.laborHours)} h  ชั่วโมง` : "");
-        return { template: "10", values: { ...work, SERVICE_DATE: d(j.startedAt ?? j.finishedAt ?? doc.issuedAt), TIME_ON_SITE: time || "—", ISSUE_SCOPE: j.confirmedFault || o?.reportedSymptom || "—", HANDOVER: j.conclusion || "—" } };
+        return { template: "10", values: { ...work, SERVICE_DATE: d(j.startedAt ?? j.finishedAt ?? doc.issuedAt), TIME_ON_SITE: time || "—", ISSUE_SCOPE: j.confirmedFault || o?.reportedSymptom || "—", HANDOVER: [j.conclusion, j.testVideo ? `Final test video: ${j.testVideo}` : ""].filter(Boolean).join("\n") || "—" } };
       }
       const insp = o ? await prisma.inspection.findFirst({ where: { serviceOrderId: o.id, assetId: j.assetId, draft: false }, orderBy: { inspectedAt: "desc" }, select: { no: true } }) : null;
-      return { template: "09", values: { ...work, COMPLETED_ON: d(j.finishedAt ?? j.startedAt ?? doc.issuedAt), INSPECTION_REF: insp?.no ?? "—", CONFIRMED_FAULT: j.confirmedFault || "—", CONFIG_BACKUP: j.configBackupRef || "—", CONCLUSION: j.conclusion || "—", APPROVER: SIGN_HINT } };
+      return { template: "09", values: { ...work, COMPLETED_ON: d(j.finishedAt ?? j.startedAt ?? doc.issuedAt), INSPECTION_REF: insp?.no ?? "—", CONFIRMED_FAULT: j.confirmedFault || "—", CONFIG_BACKUP: j.configBackupRef || "—", CONCLUSION: [j.conclusion, j.testVideo ? `Final test video: ${j.testVideo}` : ""].filter(Boolean).join("\n") || "—", APPROVER: SIGN_HINT } };
     }
     case "ER": {
       // one ERTH may list several machines: every machine in the equipment table, each one's own accessories and condition under its ATH

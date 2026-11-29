@@ -3001,7 +3001,13 @@
     "waitsHandover": "The repair is finished — waiting for the pick-up signature: the customer signs the repair report, then upload a photo of it.",
     "shortNameLabel": "Short name in English (for file names)",
     "shortNameHint": "Downloads are named {example}. Left empty, it is made from the English name.",
-    "err_SHORT_NAME_ENGLISH": "Use English letters and digits for the short name"
+    "err_SHORT_NAME_ENGLISH": "Use English letters and digits for the short name",
+    "testVideo": "Final test video (link)",
+    "testVideoHint": "Required: put the video of the final test on a LINE album, Google Drive or YouTube and paste its link here. The report cannot be finished without it.",
+    "finishNeedVideo": "Not finished yet: the link to the final test video is missing (it starts with https://).",
+    "err_REPAIR_NEEDS_VIDEO": "A repair report needs the final test video: paste its link. What you typed is saved as a draft.",
+    "err_REPAIR_VIDEO_LINK": "The final test video must be a link (starting with https://). What you typed is saved as a draft.",
+    "testVideoOpen": "Watch the final test video"
   },
   "role": {
     "MD": "MD Managing Director",
