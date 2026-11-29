@@ -130,7 +130,8 @@ export async function lineCosts(orderId: string, c: OrderCost, map: Record<strin
 /** 开票即结算 (朱总 2026-11-18 11:59): once a tax invoice stands on the order, its cost is frozen — nothing more is booked to it. */
 export async function assertNotSettled(order: { id: string; no: string } | null | undefined) {
   if (!order) return;
-  if (await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) throw new Error(`ORDER_SETTLED:${order.no}`);
+  // (2026-11-29) billed on the IVTH first: that IVTH settles the order just as the tax invoice did
+  if ((await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: order.id, cancelledAt: null } }))) throw new Error(`ORDER_SETTLED:${order.no}`);
 }
 // (2026-11-29) the IVTH may now go out before the tax invoice: the first of the two settles the order
 export const isSettled = async (orderId: string) => (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null } })) > 0;

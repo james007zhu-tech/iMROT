@@ -5,7 +5,9 @@ import { ScopedSelect } from "@/components/ScopedSelect";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { advanceServiceOrder, createServiceOrder } from "@/server/slm";
-import { hasRole } from "@/lib/caps";
+import { can, hasRole } from "@/lib/caps";
+import { SourceList } from "@/components/SourceList";
+import { inspectedWaitingQuote, receivedWaiting, type SourceRow } from "@/server/sources";
 import { currentEmployee } from "@/server/auth";
 import { assetScope, customerScope } from "@/server/scope";
 import { saveUpload } from "@/lib/uploads";
@@ -27,8 +29,8 @@ import { EXPORT_CURRENCIES, INCOTERMS, SHIP_MODES } from "@/lib/export";
 export const dynamic = "force-dynamic";
 
 /** 新建业务单 — the business mode first (mockup business-modes-v0.1, 2026-11-09), then the fields that mode needs (wireframe 4). */
-export default async function NewOrder({ searchParams }: { searchParams: Promise<{ asset?: string; customer?: string; error?: string; mode?: string }> }) {
-  const { asset, customer, error, mode: askedMode } = await searchParams;
+export default async function NewOrder({ searchParams }: { searchParams: Promise<{ asset?: string; customer?: string; error?: string; mode?: string; from?: string }> }) {
+  const { asset, customer, error, mode: askedMode, from } = await searchParams;
   const me = await currentEmployee();
   // 需求清单 v4 V4-P0-02: an engineer opens 维修 and 维保 only, for the customers and machines of their own orders
   const modes: readonly Mode[] = hasRole(me, "MD", "SALES") ? MODES : (["REPAIR", "MAINTENANCE"] as Mode[]);
@@ -108,12 +110,23 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const names = new Map((await prisma.customer.findMany({ where: { id: { in: assets.map((g) => g.customerId!) } }, select: { id: true, name: true, code: true } })).map((c) => [c.id, c]));
   const pickCustomers = assets.map((g) => ({ id: g.customerId!, name: names.get(g.customerId!)?.name ?? "", n: g._count._all, code: names.get(g.customerId!)?.code })).filter((c) => !customer || c.code === customer).sort((a, b) => a.name.localeCompare(b.name)).map(({ code: _c, ...c }) => c);
   const pre = asset ? await prisma.asset.findFirst({ where: { AND: [aScope, { code: asset }] }, select: { code: true, serialNumber: true, location: true, customerId: true, customer: { select: { name: true } }, plant: { select: { code: true, name: true } }, model: { select: { code: true } } } }) : null;
+  // 报价从哪里开始 (朱总 2026-11-29): from an inspection (the usual way), from a receiving note, or from the machine — the
+  // first two are waiting lists, newest first; the third is the form below. Shown until a machine is chosen.
+  const src = !asset && !askedMode && can.price(me) ? (from === "erth" ? "erth" : "inth") : null;
+  const [fromInth, fromErth] = src ? await Promise.all([inspectedWaitingQuote(me), receivedWaiting(me, true)]) : [[], []];
+  const startHref = (r: SourceRow) => (r.orderNo ? `/service-orders/${r.orderNo}/quote` : `/service-orders/new?asset=${r.assetCode}`);
+  const tab = (k: string, label: string, n?: number) => <Link key={k} href={k === "ath" ? "#which" : `/service-orders/new?from=${k}`} className={`inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-sm ${src === k ? "border-blue bg-blue/10 font-semibold text-navy" : "border-navy/30 bg-white text-navy"}`}>{label}{n != null && <span className="text-xs text-navy/60">{n}</span>}</Link>;
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={u("newServiceOrder")}
         actions={<><Link href="/service-orders" className={btnGhost}>{t("cancel")}</Link><button form="f" name="assign" value="1" className={btnGhost}>{u("saveAndAssign")}</button><button form="f" className={btnPrimary}>{t("save")}</button></>} />
       <Flash error={error === "ASSET_REQUIRED" ? u("assetRequired") : error} />
       <FormMemory formId="f" />
+      {src && <Card title={u("quoteFromTitle")} accent>
+        <div className="flex flex-wrap gap-2">{tab("inth", u("quoteFromInth"), fromInth.length)}{tab("erth", u("quoteFromErth"), fromErth.length)}{tab("ath", u("quoteFromAth"))}</div>
+        <p className="text-xs text-navy/70">{u(src === "inth" ? "quoteFromInthSay" : "quoteFromErthSay")}</p>
+        {src === "inth" ? <SourceList rows={fromInth} href={startHref} empty={u("quoteFromNone")} /> : <SourceList rows={fromErth} href={startHref} empty={u("quoteFromNone")} labels={{ inspected: u("srcInspected"), notInspected: u("srcNotInspected") }} />}
+      </Card>}
       <Card title={u("businessMode")}>
         <ModeCards form="f" initial={initialMode} inputCls={inputCls}
           cards={modes.map((m) => ({ mode: m, name: u(`mode_${m}`), sub: u(`modeSub_${m}`), desc: u(`modeDesc_${m}`), floor: u("marginFloorTag", { pct: Math.round(floors[m] * 100) }), assetNote: u(m === "AUTOMATION_PROJECT" ? "modeAssetTbd" : modeNeedsAsset(m) ? (m === "MAINTENANCE" ? "modeAssetMany" : "modeAsset") : m === "SERVICE_CONSULTING" ? "modeNoGoods" : "modeSkuOnly"), open: OPEN_MODES.includes(m) }))}
@@ -173,7 +186,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           <p className="text-xs text-navy/70">{u(svc ? "serviceLinesHint" : "itemLinesHint")}</p>
         </Card>}
         </>) : (<>
-        <Card title={u("whichAsset")}>
+        <Card title={<span id="which">{u("whichAsset")}</span>}>
           <AssetPicker formId="f" customers={pickCustomers} initial={pre ? pickRow(pre) : null} labels={{ more: u.raw("pickMore") as string, loading: u("pickLoading"), asset: t("asset"), customer: u("customerAuto"), plant: u("plantAuto"), add: u("addAnotherAsset"), pickCustomer: u("pickCustomerFirst"), allCustomers: u("allCustomersOpt"), find: u("findAssetPh") }} />
           <div className="flex flex-wrap items-center gap-2">
             <ScanButton compact label={u("scanDcitLabel")} hrefTemplate="/service-orders/new?asset={code}" />

@@ -12,6 +12,7 @@ import { UploadRecognize } from "@/components/UploadRecognize";
 import { FormMemory } from "@/components/FormMemory";
 import { InquirySend } from "@/components/InquirySend";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnBlue, btnGhost, btnPrimary, inputCls } from "@/components/ui";
+import { OrderChain } from "@/components/OrderChain";
 
 export const dynamic = "force-dynamic";
 const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v || undefined; };
@@ -75,6 +76,7 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
             labels={{ download: u("rfqDownload"), email: u("rfqEmail"), supplier: u("supplier"), any: u("rfqAnySupplier"), noEmail: u("rfqNoEmail"), attachHint: u("rfqAttachHint") }} />}
           {seeCost && inq.status === "COMPARED" && inq.orders.length === 0 && !inq.serviceOrder?.lockedAt ? <form action={raisePo}><button className={btnBlue}>{u("raisePo")} →</button></form> : null}
         </>} />
+      {inq.serviceOrder?.no && <OrderChain no={inq.serviceOrder?.no} here={[inq.no]} />}
       <Flash ok={ok} error={error} />
       <Card title={u("inquiryHeader")}>
         <div className="grid gap-2 text-sm md:grid-cols-4">

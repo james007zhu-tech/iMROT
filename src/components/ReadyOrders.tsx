@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
+import { deliveryDone } from "@/server/delivery";
 import { DOC_PLACES } from "@/lib/doc-center";
 import { Card } from "@/components/ui";
 import { currentEmployee } from "@/server/auth";
@@ -37,6 +38,8 @@ export async function ReadyOrders({ type, title }: { type: string; title: string
   const evs = new Map<string, Awaited<ReturnType<typeof acceptEvidence>>>();
   const why = new Map<string, string>();
   if (taxy) for (const o of pool) { if (o.status === "DECLINED") { if (!((o.decline?.fees as { amount?: number }[] | null) ?? []).some((f) => Number(f.amount) > 0)) why.set(o.no, "SKIP"); continue; } const ev = await acceptEvidence(o); evs.set(o.no, ev); const w = invoiceBar(o, ev); if (w) why.set(o.no, w); }
+  // 送货单不能重复开 (朱总 2026-11-29): an order whose goods all stand on a delivery note is not offered for another one
+  if (type === "DN") { const withDn = await prisma.deliveryNote.findMany({ where: { serviceOrderId: { in: pool.map((o) => o.id) }, status: { not: "DRAFT" } }, select: { serviceOrderId: true }, distinct: ["serviceOrderId"] }); for (const o of pool.filter((x) => withDn.some((d) => d.serviceOrderId === x.id))) if (await deliveryDone(o.no)) why.set(o.no, "SKIP"); }
   const ready = pool.filter((o) => !why.has(o.no)), out = pool.filter((o) => why.has(o.no) && why.get(o.no) !== "SKIP");
   const back = type === "IV" ? "/tax?doc=iv&new=1" : "/tax?doc=ti&new=1";
   const pick = type === "TI" || type === "IV";

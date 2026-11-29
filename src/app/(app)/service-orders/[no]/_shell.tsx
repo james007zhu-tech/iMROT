@@ -18,6 +18,9 @@ import type { RecognizeKind } from "@/lib/recognize";
 import { can } from "@/lib/caps";
 import { assetBriefing, orderContext } from "@/server/briefing";
 import { AssetBrief } from "@/components/AssetBrief";
+import { headers } from "next/headers";
+import { BackLink } from "@/components/BackLink";
+import { OrderChain, chainStepOf } from "@/components/OrderChain";
 
 export type Order = NonNullable<Awaited<ReturnType<typeof getServiceOrder>>>;
 
@@ -66,19 +69,25 @@ export async function OrderBrief({ order }: { order: StepSubject }) {
   );
 }
 
-export async function StepPage({ order, title, badge, formId = "f", kind, uploadTitle, uploadHint, lineFields, context, dictate, brief, saveLabel, extraActions, ok, error, notice, children }: {
+export async function StepPage({ order, title, badge, formId = "f", kind, uploadTitle, uploadHint, lineFields, context, dictate, brief, saveLabel, extraActions, ok, error, notice, here, children }: {
+  /** the document number this page is about, when the path alone does not say it (the chain marks it "this page") */ here?: string[];
   order: StepSubject; title: React.ReactNode; badge?: React.ReactNode; formId?: string; kind?: RecognizeKind; uploadTitle?: string; uploadHint?: string; lineFields?: Record<string, string>; context?: string; dictate?: boolean; /** show 这台设备的底细 for the first machine (field forms) */ brief?: boolean;
   saveLabel: string; extraActions?: React.ReactNode; ok?: string; error?: string; notice?: string; children: React.ReactNode;
 }) {
   const t = await getTranslations("common"); // error codes and field names are translated by Flash
   // every step knows what the order already holds: the upload box and the i assistant both get it (no retyping)
   const ctx = context ?? (order.no ? await orderContext(order as Order).catch(() => undefined) : undefined);
-  const back = order.back ?? { href: `/service-orders/${order.no}`, label: `${(await getTranslations("ui"))("orderOverview")} ${order.no ?? ""}` }; // a form is entered directly (朱总 2026-11-29): the way to the order's overview says what it is
+  const u = await getTranslations("ui");
+  // 统一 (朱总 2026-11-29 22:55): top-left is the back button — back to where the person came from; the way to the order's
+  // overview is always top-right; and the order's document chain stands under the title of every step
+  const back = order.back ?? { href: `/service-orders/${order.no}`, label: `${u("orderOverview")} ${order.no ?? ""}` };
+  const path = (await headers()).get("x-dcit-path");
   const card = brief && order.assets[0] ? await assetBriefing(order.assets[0].asset.code, { symptom: order.reportedSymptom, alarm: order.reportedAlarm, orderId: order.id }).catch(() => null) : null;
   return (
     <div className="space-y-4">
       <PageHeader back={back} title={title} badge={badge ?? (order.status ? <OrderStatusBadge status={order.status} /> : undefined)}
-        actions={<><Link href={back.href} className={btnGhost}>{t("cancel")}</Link>{extraActions}{saveLabel && <button form={formId} className={btnPrimary}>{saveLabel}</button>}</>} />
+        actions={<>{order.no && <Link href={`/service-orders/${order.no}`} className={`${btnGhost} whitespace-nowrap`}>{u("orderOverview")} <span className="ml-1 font-mono">{order.no}</span></Link>}{saveLabel && <BackLink href={back.href} label={t("cancel")} className={btnGhost} />}{extraActions}{saveLabel && <button form={formId} className={btnPrimary}>{saveLabel}</button>}</>} />
+      {order.no && <OrderChain no={order.no} here={here ?? chainStepOf(path)} />}
       <Flash ok={ok} error={error} />
       {notice && <div className="rounded-lg border border-alert bg-alert/10 px-4 py-2 text-sm text-alert-ink">{notice}</div>}
       <OrderBrief order={order} />

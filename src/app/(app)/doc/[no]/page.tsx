@@ -7,6 +7,7 @@ import { localIso } from "@/lib/dates";
 import { currentEmployee } from "@/server/auth";
 import { docTypeAllowed, mayOpenOrder } from "@/server/scope";
 import { DOC_PLACES } from "@/lib/doc-center";
+import { OrderChain } from "@/components/OrderChain";
 import { Card, PageHeader, Table, Tag, btnGhost } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,24 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
   if (doc.serviceOrder && !(await mayOpenOrder(me, doc.serviceOrder.id))) redirect("/no-access?scope=1");
   if (!docTypeAllowed(me, doc.type)) redirect("/no-access?scope=1");
   if (!["ER", "IN", "RP", "PM"].includes(doc.type)) redirect(DOC_PLACES[doc.type]?.open(no, doc.serviceOrder?.no) ?? `/search?q=${no}`);
+  // 进入表单本身 (朱总 2026-11-29 22:55: "维修报告我点进去之后不是表单"): the number opens the very form the paper was written
+  // on, with what it says in the fields — to be corrected until the order is accepted, read-only after. What follows
+  // below (a plain reading page) is only for a paper that has no such form to stand on.
+  {
+    const o = doc.serviceOrder?.no;
+    if (doc.type === "RP" && o) redirect(`/service-orders/${o}/repair?doc=${no}`);
+    if (doc.type === "PM" && o) redirect(`/service-orders/${o}/maintain?doc=${no}`);
+    if (doc.type === "IN") {
+      const x = await prisma.inspection.findUnique({ where: { no }, select: { draft: true, asset: { select: { code: true } } } });
+      if (x && o) redirect(x.draft ? `/service-orders/${o}/inspect` : `/service-orders/${o}/inspect?doc=${no}`);
+      if (x) redirect(x.draft ? `/inspections/new?asset=${x.asset.code}` : `/inspections/new?asset=${x.asset.code}&doc=${no}`);
+    }
+    if (doc.type === "ER") {
+      if (o) redirect(`/service-orders/${o}/receive?doc=${no}`);
+      const evs = await prisma.assetEvent.findMany({ where: { sourceDocNo: no, type: "RECEIVED_WORKSHOP" }, select: { asset: { select: { code: true } } } });
+      if (evs.length) redirect(`/receiving/new?a=${[...new Set(evs.map((e) => e.asset.code))].join(",")}&doc=${no}`);
+    }
+  }
   const [t, u, n] = await Promise.all([getTranslations("common"), getTranslations("ui"), getTranslations("nav")]);
   const loc = (v: string) => (v === "WORKSHOP" ? u("locWorkshop") : u("locSite"));
   const names = can.customerNames(me);
@@ -89,6 +108,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
           {order && <Link href={`/service-orders/${order}`} className={btnGhost}>{u("orderOverview")} {order}</Link>}
           {!draft && <a href={`/api/documents/${no}/render?format=pdf`} className={btnGhost}>PDF</a>}
         </>} />
+      {order && <OrderChain no={order} here={[no]} />}
       <Card title={u("basicInfo")}>
         <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <div><dt className="text-xs text-navy/60">{t("customer")}</dt><dd>{names ? doc.customer?.name ?? "—" : "—"}</dd></div>

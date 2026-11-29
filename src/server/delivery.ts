@@ -136,6 +136,18 @@ async function tradeStock(orderId: string, plan: DeliveryLine[], delivered: Reco
 }
 
 /** Lines whose delivered quantity does not match what is still due. Service lines are never delivered. */
+/**
+ * 送货单不能重复开 (朱总 2026-11-29: "可以打印几份，但是不能重复开"). Once every line of the order that is to be delivered
+ * stands on an issued DNTH, there is no further delivery note: the one that exists is printed again. A split delivery
+ * (贸易分批) still has lines left, so its next DNTH is written as before.
+ */
+export const nothingLeftToDeliver = (plan: DeliveryLine[]): boolean => !plan.some((l) => !l.isService && l.expected - l.deliveredBefore > 0);
+export async function deliveryDone(no: string): Promise<string[] | null> {
+  const issued = await prisma.deliveryNote.findMany({ where: { serviceOrder: { no }, status: { not: "DRAFT" } }, orderBy: { no: "asc" }, select: { no: true } });
+  if (!issued.length) return null;
+  return nothingLeftToDeliver((await deliveryPlan(no)).lines) ? issued.map((d) => d.no) : null;
+}
+
 export function mismatches(plan: DeliveryLine[], delivered: Record<string, number>, partial: boolean) {
   return plan.filter((l) => !l.isService).map((l) => ({ ...l, due: l.expected - l.deliveredBefore, now: delivered[l.key] ?? 0 })).filter((l) => (partial ? l.now > l.due : l.now !== l.due) || l.now < 0);
 }
@@ -170,6 +182,7 @@ export async function issueDelivery(input: z.input<typeof DeliveryInput>) {
   }
   if (!d.draft && order.poStaleAt && !order.decline) throw new Error(`PO_STALE:${order.no}`); // 报价改过 → 先重新确认客户 PO
   const { lines } = await deliveryPlan(order.no);
+  if (!d.draft) { const done = await deliveryDone(order.no); if (done) throw new Error(`DELIVERY_ALREADY:${done.join("、")}`); } // 不能重复开: print the one that exists
   const bad = d.draft ? [] : mismatches(lines, d.delivered, d.partial);
   if (bad.length && !d.overrideReason) throw new Error(`DELIVERY_MISMATCH:${bad.map((b) => `${b.description} ${b.now}/${b.due}`).join("; ")}`);
   if (bad.length && !hasRole(actor, "MD")) throw new Error("DELIVERY_OVERRIDE_MD_ONLY");

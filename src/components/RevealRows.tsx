@@ -40,7 +40,7 @@ export function RevealRows({ children, initial = 1, addLabel }: { children: Reac
   return (
     <div ref={box} className="space-y-3 md:space-y-2">
       {rows.map((r, i) => <div key={i} data-row hidden={i >= n}>{card(r, i)}</div>)}
-      {n < rows.length && <button type="button" onClick={() => setN(n + 1)} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">＋ {addLabel}</button>}
+      {n < rows.length && addLabel && <button type="button" onClick={() => setN(n + 1)} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">＋ {addLabel}</button>}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { isTradeMode } from "@/lib/modes";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
-import { deliveryPlan, issueDelivery, tradeAvailable } from "@/server/delivery";
+import { deliveryPlan, issueDelivery, nothingLeftToDeliver, tradeAvailable } from "@/server/delivery";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { maskName, staffContact } from "@/lib/mask";
@@ -77,6 +77,19 @@ export default async function Deliver({ params, searchParams }: { params: Promis
       </tr>
     );
   };
+  // 送货单不能重复开 (朱总 2026-11-29): everything is on a delivery note already → no new form, only the notes to open and print
+  if (!draft && issued.length > 0 && nothingLeftToDeliver(lines)) return (
+    <StepPage order={order} title={u("step_deliver")} error={error} ok={ok} saveLabel="">
+      <Card title={u("dnAllIssued")} accent>
+        <p className="text-sm">{u("dnAllIssuedSay")}</p>
+        <Table head={[u("docNo"), u("deliverOn"), t("status"), ""]}>
+          {issued.map((d) => <tr key={d.id}><td><Link href={`/service-orders/${no}/deliver/${d.no}`} className="font-mono text-blue hover:underline">{d.no}</Link></td><td className="whitespace-nowrap">{day(d.deliverOn)}</td><td>{u(`dn_${d.status}`)}</td>
+            <td className="whitespace-nowrap text-right"><a href={`/api/documents/${d.no}/render?format=pdf`} className={btnGhost}>{u("dnPrint")}</a></td></tr>)}
+        </Table>
+      </Card>
+      <LinkedDocs order={order} />
+    </StepPage>
+  );
   return (
     <StepPage order={order} title={u("step_deliver")} badge={draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined}
       error={error?.startsWith("DELIVERY_MISMATCH") ? undefined : error} ok={ok} kind="delivery" uploadTitle={u("upDeliverTitle")} uploadHint={u("upDeliverHint")} saveLabel={u("checkAndPrint")}

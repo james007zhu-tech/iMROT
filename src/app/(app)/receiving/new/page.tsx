@@ -9,7 +9,7 @@ import { assetSubject } from "../../service-orders/[no]/_shell";
 export const dynamic = "force-dynamic";
 
 /** 新建设备接收单 ERTH — from the machines (设备优先). Pick the ATH numbers first; no QTTH is needed. */
-export default async function NewReceiving({ searchParams }: { searchParams: Promise<{ a?: string | string[]; q?: string; error?: string }> }) {
+export default async function NewReceiving({ searchParams }: { searchParams: Promise<{ a?: string | string[]; q?: string; error?: string; ok?: string; doc?: string }> }) {
   const sp = await searchParams;
   const [u, n] = await Promise.all([getTranslations("ui"), getTranslations("nav")]);
   const codes = codesFrom(sp.a);
@@ -17,7 +17,7 @@ export default async function NewReceiving({ searchParams }: { searchParams: Pro
   const subject = codes.length ? await assetSubject(codes, back) : null;
   if (subject) {
     const mixed = new Set(subject.assets.map((l) => l.asset.customerId)).size > 1;
-    if (!mixed) return <ReceiveScreen subject={subject} self={`/receiving/new?a=${codes.join(",")}`} home={subject.assets.length === 1 ? `/assets/${subject.assets[0].asset.code}` : "/documents?type=ER"} error={sp.error} />;
+    if (!mixed) return <ReceiveScreen subject={subject} self={`/receiving/new?a=${codes.join(",")}`} home={subject.assets.length === 1 ? `/assets/${subject.assets[0].asset.code}` : "/documents?type=ER"} error={sp.error} ok={sp.ok} doc={sp.doc} />;
   }
   return (
     <div className="space-y-4">

@@ -2,14 +2,17 @@
  * Shared page furniture. Four global rules (2026-11-03) live here so pages cannot drift:
  *  ① list pages: the title row ends with "+ New …"           → <PageHeader newHref newLabel>
  *  ② frames are navy shades, orange only for alarms             → tokens in globals.css; <Alert>, <FaultText>
- *  ③ step pages: back button top-left, app route not history  → <PageHeader back={{ href, label }}>
+ *  ③ every page: back button top-left, back to where the person came from (朱总 2026-11-29; before: a fixed app route)
+ *     → <PageHeader back={{ href, label }}> — href is the fallback when the page was opened directly
  *  ④ forms: upload/paste box on top that fills the form       → <UploadRecognize> (client) placed under the header
  * No text lives here; callers pass translated labels.
  */
 import Link from "next/link";
 import { HeaderSave } from "./HeaderSave";
+import { BackLink } from "./BackLink";
+import { BackWord } from "./BackWord";
 
-export const inputCls = "w-full rounded-md border px-2.5 py-2 text-sm";
+export const inputCls = "w-full rounded-md border px-2.5 py-2 text-sm disabled:cursor-not-allowed disabled:bg-[#EEF2F7] disabled:text-navy/70";
 /** For filter rows: natural width. */
 export const filterCls = "min-h-10 rounded-md border px-2.5 py-2 text-sm";
 export const btnPrimary = "whitespace-nowrap inline-flex min-h-10 items-center justify-center gap-1 rounded-lg bg-navy px-4 text-sm font-semibold text-white hover:bg-navy/90";
@@ -22,7 +25,8 @@ export function PageHeader({ title, badge, back, actions, newHref, newLabel }: {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <HeaderSave />
-      {back && <Link href={back.href} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-navy/45 bg-white px-3 text-sm text-navy hover:bg-tint">← {back.label}</Link>}
+      {/* 左上角统一是回退按钮 (朱总 2026-11-29): back to where the person came from; `back.href` is only where it leads when the page was opened directly */}
+      {back && <BackLink href={back.href} label={<>← <BackWord /></>} className="inline-flex min-h-10 items-center gap-1 whitespace-nowrap rounded-lg border border-navy/45 bg-white px-3 text-sm text-navy hover:bg-tint" />}
       <h1 className="text-2xl font-bold text-navy">{title}</h1>
       {badge}
       <div className="ml-auto flex flex-wrap items-center gap-2">

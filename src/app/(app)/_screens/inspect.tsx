@@ -2,6 +2,8 @@ import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { catchUpOrder } from "@/server/slm";
 import { createInspection, type InspectionNeed } from "@/server/slm-docs";
+import { amendInspection, editState } from "@/server/amend";
+import { ReportFiles } from "@/components/ReportFiles";
 import { autoInquiryForOrder } from "@/server/purchasing";
 import { RevealRows } from "@/components/RevealRows";
 import { currentEmployee } from "@/server/auth";
@@ -23,13 +25,18 @@ const num = (f: FormData, k: string) => { const v = str(f, k); return v === unde
  * (设备优先, 朱总 2026-11-11): then `order` is the machine alone and the system decides which QTTH the INTH belongs to.
  * `self` is this form's own address, `home` where a saved INTH returns to.
  */
-export async function InspectScreen({ subject, self, home, error, ok }: { subject: StepSubject & Partial<Pick<Order, "assignee" | "documents">>; self: string; home: string; error?: string; ok?: string }) {
+export async function InspectScreen({ subject, self: self0, home, error, ok, doc }: { subject: StepSubject & Partial<Pick<Order, "assignee" | "documents">>; self: string; home: string; error?: string; ok?: string; /** 点 INTH 编号进入表单本身 (朱总 2026-11-29): an issued INTH opened on this form */ doc?: string }) {
   const order = subject, no = subject.no;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
-  const [engineers, draft] = await Promise.all([
+  const issued = doc ? await prisma.inspection.findFirst({ where: { no: doc, draft: false, ...(order.id ? { serviceOrderId: order.id } : { assetId: { in: order.assets.map((l) => l.assetId) } }) }, include: { asset: { select: { code: true } }, engineer: { select: { code: true } }, serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } }) : null;
+  const state = issued ? await editState(await currentEmployee(), "IN", issued.serviceOrder) : null;
+  const ro = !!issued && !state!.editable, editNo = issued?.no;
+  const self = issued ? `${self0}${self0.includes("?") ? "&" : "?"}doc=${issued.no}` : self0;
+  const [engineers, draft0] = await Promise.all([
     prisma.employee.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
-    prisma.inspection.findFirst({ where: order.id ? { serviceOrderId: order.id, draft: true } : { serviceOrderId: null, draft: true, assetId: { in: order.assets.map((l) => l.assetId) } }, orderBy: { no: "desc" }, include: { asset: { select: { code: true } }, engineer: { select: { code: true } } } }),
+    issued ? null : prisma.inspection.findFirst({ where: order.id ? { serviceOrderId: order.id, draft: true } : { serviceOrderId: null, draft: true, assetId: { in: order.assets.map((l) => l.assetId) } }, orderBy: { no: "desc" }, include: { asset: { select: { code: true } }, engineer: { select: { code: true } } } }),
   ]);
+  const draft = issued ?? draft0;
   // Parts for the picker: the asset models' BOM first, then the rest of the catalogue (capped) — the engineer may also type a SKU that is not in it yet.
   const modelIds = [...new Set(order.assets.map((l) => l.asset.modelId).filter((x): x is string => !!x))];
   const [bom, catalogue] = await Promise.all([
@@ -46,7 +53,7 @@ export async function InspectScreen({ subject, self, home, error, ok }: { subjec
   const briefCode = draft?.asset.code ?? order.assets[0]?.asset.code;
   const report = { symptom: order.reportedSymptom, alarm: order.reportedAlarm, orderId: order.id };
   const brief = briefCode ? await assetBriefing(briefCode, report) : null;
-  const gaps = draft ? inspectionGaps({ ...draft, tests: dTests }) : [];
+  const gaps = draft && !issued ? inspectionGaps({ ...draft, tests: dTests }) : [];
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   async function save(f: FormData) {
@@ -54,6 +61,10 @@ export async function InspectScreen({ subject, self, home, error, ok }: { subjec
     await guarded(async () => {
       const me = await currentEmployee();
       const tests = TESTS.map((k) => ({ test: str(f, `t_${k}`) ?? "", criterion: str(f, `c_${k}`), result: str(f, `r_${k}`), recordId: str(f, `id_${k}`), pass: f.get(`p_${k}`) ? f.get(`p_${k}`) === "yes" : undefined })).filter((x) => x.test && (x.criterion || x.result));
+      if (editNo) { // an issued report: only what it says is corrected (needs, machine, inspector and time stay)
+        await amendInspection({ no: editNo, actorCode: me.code, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), attachmentRefs: str(f, "attachmentRefs"), tests, attachments: atts(f) });
+        return { ok: editNo, to: self };
+      }
       const asDraft = f.get("draft") === "1"; // only the "save draft" button posts draft=1
       const needs = Array.from({ length: NEED_ROWS }, (_, i) => ({ kind: (str(f, `nk${i}`) ?? "PART") as "PART" | "LABOUR", partSku: str(f, `ns${i}`), description: str(f, `nd${i}`) ?? "", descriptionLocal: str(f, `nl${i}`), qty: num(f, `nq${i}`) ?? 0, unit: str(f, `nu${i}`) ?? "pcs" }))
         .map((n) => ({ ...n, description: n.description || n.partSku || "" })).filter((n) => n.description && n.qty > 0);
@@ -69,17 +80,18 @@ export async function InspectScreen({ subject, self, home, error, ok }: { subjec
     }, self);
   }
   return (
-    <StepPage order={order} title={u("step_inspect")} badge={draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} kind="inspection" uploadTitle={u("upInspectTitle")} uploadHint={u("upInspectHint")} dictate context={brief ? briefingText(brief, report) : undefined} lineFields={{ kind: "nk", sku: "ns", description: "nd", descriptionLocal: "nl", qty: "nq", unit: "nu" }} saveLabel={u("saveAndReport")}
-      extraActions={<button form="f" name="draft" value="1" formNoValidate className={btnGhost}>{u("saveDraft")}</button>}>
+    <StepPage order={order} title={issued ? <>{u("doc_INTH")} <span className="font-mono">{issued.no}</span></> : u("step_inspect")} badge={issued ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={issued ? [issued.no] : undefined}
+      kind={ro ? undefined : "inspection"} uploadTitle={u("upInspectTitle")} uploadHint={u("upInspectHint")} dictate context={brief ? briefingText(brief, report) : undefined} lineFields={issued ? undefined : { kind: "nk", sku: "ns", description: "nd", descriptionLocal: "nl", qty: "nq", unit: "nu" }} saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined}
+      extraActions={issued ? <a href={`/api/documents/${issued.no}/render?format=pdf`} className={btnGhost}>PDF</a> : <button form="f" name="draft" value="1" formNoValidate className={btnGhost}>{u("saveDraft")}</button>}>
       {gaps.length > 0 && <Alert>{u("gapsTitle")} {gaps.map((g) => u(g.key, { detail: g.detail ?? "" })).join("；")}</Alert>}
-      {brief && <AssetBrief brief={brief} />}
-      <form id="f" action={save} className="space-y-4">
+      {brief && <AssetBrief brief={brief} open={!issued} />}
+      <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("basicInfo")}>
           <Grid>
-            <Field label={t("asset")} required><select name="assetCode" defaultValue={draft?.asset.code} className={inputCls}>{order.assets.map((l) => <option key={l.assetId} value={l.asset.code}>{l.asset.code} · S/N {l.asset.serialNumber}</option>)}</select></Field>
-            <Field label={u("inspector")}><select name="engineerCode" defaultValue={draft?.engineer.code ?? order.assignee?.code} className={inputCls}>{engineers.map((e) => <option key={e.id} value={e.code}>{e.code} {e.name}</option>)}</select></Field>
-            <Field label={u("inspectedAt")}><input name="inspectedAt" type="datetime-local" defaultValue={draft?.inspectedAt ? local(draft.inspectedAt) : now} className={inputCls} /></Field>
-            <Field label={u("inspectPlace")} required><select name="location" defaultValue={draft?.location ?? (order.documents?.some((d) => d.type === "ER") ? "WORKSHOP" : "SITE")} className={inputCls}><option value="SITE">{u("locSite")}</option><option value="WORKSHOP">{u("locWorkshop")}</option></select></Field>
+            <Field label={t("asset")} required><select name="assetCode" disabled={!!issued} defaultValue={draft?.asset.code} className={inputCls}>{order.assets.map((l) => <option key={l.assetId} value={l.asset.code}>{l.asset.code} · S/N {l.asset.serialNumber}</option>)}</select></Field>
+            <Field label={u("inspector")}><select name="engineerCode" disabled={!!issued} defaultValue={draft?.engineer.code ?? order.assignee?.code} className={inputCls}>{engineers.map((e) => <option key={e.id} value={e.code}>{e.code} {e.name}</option>)}</select></Field>
+            <Field label={u("inspectedAt")}><input name="inspectedAt" type="datetime-local" disabled={!!issued} defaultValue={draft?.inspectedAt ? local(draft.inspectedAt) : now} className={inputCls} /></Field>
+            <Field label={u("inspectPlace")} required><select name="location" disabled={!!issued} defaultValue={draft?.location ?? (order.documents?.some((d) => d.type === "ER") ? "WORKSHOP" : "SITE")} className={inputCls}><option value="SITE">{u("locSite")}</option><option value="WORKSHOP">{u("locWorkshop")}</option></select></Field>
           </Grid>
         </Card>
         <Card title={u("inspectSteps")}>
@@ -111,25 +123,26 @@ export async function InspectScreen({ subject, self, home, error, ok }: { subjec
           <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>
         </Card>
         <Card title={<>{u("needsTitle")} <Tag>{u("internalOnly")}</Tag></>}>
-          <p className="text-xs text-navy/70">{u("needsHint")}</p>
-          {brief && <NeedChips formId="f" parts={brief.parts} label={u("briefModelParts")} onHandLabel={u("briefOnHand")} />}
-          <PartDropdown formId="f" sku="ns" name="nd" local="nl" unit="nu" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }}
-            parts={partOptions.map((p) => { const own = brief?.parts.find((x) => x.sku === p.sku); return { sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit, onHand: own?.onHand, own: !!own }; })} />
+          <p className="text-xs text-navy/70">{u(issued ? "needsNotHere" : "needsHint")}</p>
+          {brief && !issued && <NeedChips formId="f" parts={brief.parts} label={u("briefModelParts")} onHandLabel={u("briefOnHand")} />}
+          {!issued && <PartDropdown formId="f" sku="ns" name="nd" local="nl" unit="nu" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }}
+            parts={partOptions.map((p) => { const own = brief?.parts.find((x) => x.sku === p.sku); return { sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit, onHand: own?.onHand, own: !!own }; })} />}
           <div className="hidden grid-cols-[90px_170px_2fr_2fr_70px_70px_110px] gap-2 text-xs text-navy/70 md:grid"><span>{t("type")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("stockCheck")}</span></div>
-          <RevealRows initial={Math.max(dNeeds.length, 2)} addLabel={u("addLine")}>
+          <RevealRows initial={issued ? Math.max(dNeeds.length, 1) : Math.max(dNeeds.length, 2)} addLabel={issued ? "" : u("addLine")}>
             {Array.from({ length: NEED_ROWS }, (_, i) => { const n = dNeeds[i]; return (
               <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[90px_170px_2fr_2fr_70px_70px_110px]">
-                <select name={`nk${i}`} defaultValue={n?.kind ?? "PART"} className={inputCls}><option value="PART">{u("needPart")}</option><option value="LABOUR">{u("needLabour")}</option></select>
-                <input name={`ns${i}`} autoComplete="off" defaultValue={n?.partSku ?? ""} placeholder={u("pickPart")} className={`${inputCls} font-mono`} />
-                <input name={`nd${i}`} autoComplete="off" defaultValue={n?.description ?? ""} placeholder={u("pickPart")} className={inputCls} />
-                <input name={`nl${i}`} defaultValue={n?.descriptionLocal ?? ""} className={inputCls} />
-                <input name={`nq${i}`} type="number" step="0.5" min={0} defaultValue={n?.qty ?? ""} className={inputCls} />
-                <input name={`nu${i}`} defaultValue={n?.unit ?? (n?.kind === "LABOUR" ? "h" : "pcs")} className={inputCls} />
+                <select disabled={!!issued} name={`nk${i}`} defaultValue={n?.kind ?? "PART"} className={inputCls}><option value="PART">{u("needPart")}</option><option value="LABOUR">{u("needLabour")}</option></select>
+                <input disabled={!!issued} name={`ns${i}`} autoComplete="off" defaultValue={n?.partSku ?? ""} placeholder={u("pickPart")} className={`${inputCls} font-mono`} />
+                <input disabled={!!issued} name={`nd${i}`} autoComplete="off" defaultValue={n?.description ?? ""} placeholder={u("pickPart")} className={inputCls} />
+                <input disabled={!!issued} name={`nl${i}`} defaultValue={n?.descriptionLocal ?? ""} className={inputCls} />
+                <input disabled={!!issued} name={`nq${i}`} type="number" step="0.5" min={0} defaultValue={n?.qty ?? ""} className={inputCls} />
+                <input disabled={!!issued} name={`nu${i}`} defaultValue={n?.unit ?? (n?.kind === "LABOUR" ? "h" : "pcs")} className={inputCls} />
                 <div className="self-center text-xs">{n?.short ? <Tag hot>{u("short", { n: n.short })}</Tag> : n?.onHand !== undefined ? <span className="text-navy/70">{u("onHand", { n: n.onHand })}</span> : <span className="text-navy/50">{u("checkedOnSave")}</span>}</div>
               </div>); })}
           </RevealRows>
         </Card>
-      </form>
+        {issued && <ReportFiles files={(issued.attachments as { name: string; url: string }[] | null) ?? []} title={u("attachments")} />}
+      </fieldset></form>
     </StepPage>
   );
 }

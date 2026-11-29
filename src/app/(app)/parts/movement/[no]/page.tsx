@@ -8,6 +8,7 @@ import { can, hasRole } from "@/lib/caps";
 import { currentEmployee } from "@/server/auth";
 import { mayOpenOrder } from "@/server/scope";
 import { Alert, btnGhost, Card, inputCls, PageHeader, Table, Tag } from "@/components/ui";
+import { OrderChain } from "@/components/OrderChain";
 import { Flash } from "@/components/Flash";
 import { guarded } from "@/lib/action-result";
 import { voidStockDoc } from "@/server/scm";
@@ -58,6 +59,7 @@ export default async function Movement({ params, searchParams }: { params: Promi
       {undoOf && <Alert>{u("stockVoidOf")} <Link href={`/parts/movement/${undoOf}`} className="font-mono font-semibold underline">{undoOf}</Link>{head.voidReason ? ` · ${head.voidReason}` : ""}</Alert>}
       {head.refNo && parts && <p className="text-sm text-navy">{u("returnOf")} <Link href={`/parts/movement/${head.refNo}`} className="font-mono text-blue hover:underline">{head.refNo}</Link></p>}
       <PageHeader back={{ href: `/documents?type=${out ? "OB" : "IB"}`, label: n(out ? "stockOut" : "stockIn") }} title={no} badge={<Tag>{n(out ? "stockOut" : "stockIn")}</Tag>} />
+      {order?.no && <OrderChain no={order?.no} here={[no]} />}
       <Card>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
           <dt className="text-navy/60">{t("date")}</dt><dd>{localIso(head.movedAt)!.slice(0, 16).replace("T", " ")}</dd>

@@ -31,9 +31,8 @@ import { declineCloseBlockers, feeTotal, undoDeclineBlocker, type DeclineFee } f
 import { closeDeclinedAction, exportDocAction, reopenAsPartnerAction, undoDeclineAction } from "./actions";
 import { approveMargin } from "@/server/slm";
 import { loadOrder } from "./_shell";
-import { DocChain } from "@/components/DocChain";
+import { OrderChain } from "@/components/OrderChain";
 import { setOrderSales } from "@/server/payroll";
-import { chainOf } from "@/lib/doc-chain";
 
 export const dynamic = "force-dynamic";
 const atts0 = (o: { attachments: unknown }) => (o.attachments as { name: string; url: string; kind: string }[] | null) ?? [];
@@ -186,14 +185,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const terms = order.tradeTerms as TradeTerms | null; // 国际贸易 only
   const exportLeft = terms ? exportCloseBlockers({ incoterm: terms.incoterm, shipped: order.deliveries.some((d) => d.status === "SIGNED" && d.shipping), unpaid: order.invoices.filter((i) => !i.paidAt && !i.cancelledAt).length, attachments: atts }) : [];
 
-  // 单据链: the numbered documents of this order in sequence, with the customer's PO and the acceptance in their places
-  // 派修单 v5 P2-7: a document this role may not open (税票、请款、收据 for PUR / ENG / HR) leaves no number and no date in the chain — only that the step is done
-  const chain = chainOf(order.mode, docs.map((d, i) => (docTypeAllowed(me, d.type) ? { no: d.no, type: d.type, date: localIso(d.issuedAt)?.slice(0, 10) } : { no: `·${i}`, type: d.type, hidden: true })), {
-    customerPo: order.quoteConfirmedAt ? (order.simpleFlow ? u("poAgreed") : order.customerRef || custFiles.find((a) => a.kind === "PO")?.name || u("poConfirmed")) : null,
-    acceptance: order.acceptance ? (localIso(order.acceptance.acceptedAt)?.slice(0, 10) ?? u(`step_accept`)) : null,
-    simple: order.simpleFlow,
-  });
-
+  // 单据链: one component for every page that stands on an order (components/OrderChain.tsx, 朱总 2026-11-29)
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={<span className="font-mono">{order.no}</span>}
@@ -221,7 +213,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             : primary && primary !== "assign" && primary !== "contractDirect" && <Link href={hrefOf(primary)} className={btnBlue}>{u("nextStep")}: {stepLabel(primary)}</Link>}
         </>} />
       <OrderProgress status={order.status as OrderStatus} declined={!!dec} />
-      <DocChain order={order.no} slots={chain} />
+      <OrderChain no={order.no} />
       <Flash ok={ok === "quoteNeedsMd" || ok === "quoteNoCost" ? undefined : ok} error={error} />
       {ok === "quoteNeedsMd" && <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-navy/40 p-4">
         <div className="w-full max-w-md rounded-xl bg-white p-5 text-sm shadow-xl">
