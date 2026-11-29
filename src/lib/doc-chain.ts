@@ -10,15 +10,17 @@ export interface ChainStep { key: ChainKey; optional?: boolean }
 
 const s = (key: ChainKey, optional = false): ChainStep => ({ key, optional });
 const MONEY: ChainStep[] = [s("TI"), s("IV"), s("RC")];
+/** 请款和税票分开 (朱总 2026-11-29): the service businesses bill on the IVTH first, the TITH follows, then the money */
+const BILL_FIRST: ChainStep[] = [s("IV"), s("TI"), s("RC")];
 
 export const CHAINS: Record<BusinessMode, ChainStep[]> = {
-  REPAIR: [s("QT"), s("ER", true), s("IN"), s("CPO"), s("PR", true), s("PO", true), s("OB", true), s("RP"), s("DN", true), s("AC"), ...MONEY],
-  PARTNER_REPAIR: [s("QT"), s("ER"), s("IN"), s("CPO"), s("PO"), s("OB"), s("IB"), s("DN"), s("AC"), ...MONEY],
-  MAINTENANCE: [s("QT"), s("ER", true), s("IN", true), s("CPO"), s("OB", true), s("PM"), s("DN", true), s("AC"), ...MONEY],
+  REPAIR: [s("QT"), s("ER", true), s("IN"), s("CPO"), s("PR", true), s("PO", true), s("OB", true), s("RP"), s("DN", true), s("AC"), ...BILL_FIRST],
+  PARTNER_REPAIR: [s("QT"), s("ER"), s("IN"), s("CPO"), s("PO"), s("OB"), s("IB"), s("DN"), s("AC"), ...BILL_FIRST],
+  MAINTENANCE: [s("QT"), s("ER", true), s("IN", true), s("CPO"), s("OB", true), s("PM"), s("DN", true), s("AC"), ...BILL_FIRST],
   AUTOMATION_PROJECT: [s("QT"), s("CPO"), s("PR", true), s("PO", true), s("DN"), s("AC"), ...MONEY],
   DOMESTIC_TRADE: [s("QT"), s("CPO"), s("PR", true), s("PO", true), s("IB", true), s("OB"), s("DN"), ...MONEY],
   // 服务咨询 (2026-11-27): nothing is shipped — the customer's signed confirmation is the acceptance, then the money
-  SERVICE_CONSULTING: [s("QT"), s("CPO"), s("AC"), ...MONEY],
+  SERVICE_CONSULTING: [s("QT"), s("CPO"), s("AC"), ...BILL_FIRST],
   // export: zero-rated, no TITH; the commercial invoice and packing list ride on the shipment (DNTH)
   INTERNATIONAL_TRADE: [s("QT"), s("CPO"), s("PR", true), s("PO", true), s("PF", true), s("OB"), s("DN"), s("IV"), s("RC")],
 };
@@ -30,9 +32,12 @@ export interface ChainSlot extends ChainStep { docs: ChainDoc[]; done: boolean; 
  * `extra` carries what is not a numbered document: the customer's PO (reference or file) and the acceptance record.
  * `next` marks the first required step that is still empty — where the chain stands.
  */
-export function chainOf(mode: BusinessMode, docs: ChainDoc[], extra: { customerPo?: string | null; acceptance?: string | null } = {}): ChainSlot[] {
+export function chainOf(mode: BusinessMode, docs: ChainDoc[], extra: { customerPo?: string | null; acceptance?: string | null; simple?: boolean } = {}): ChainSlot[] {
   let found = false;
-  return CHAINS[mode].map((step) => {
+  // 简易维修 (2026-11-29): the pick-up signature on the repair report stands for the DNTH and the acceptance sheet — the
+  // DNTH leaves the chain unless one was written anyway
+  const steps = extra.simple ? CHAINS[mode].filter((st) => st.key !== "DN" || docs.some((d) => d.type === "DN")) : CHAINS[mode];
+  return steps.map((step) => {
     const mine = step.key === "CPO" ? (extra.customerPo ? [{ no: extra.customerPo, type: "CPO" }] : [])
       : step.key === "AC" ? (extra.acceptance ? [{ no: extra.acceptance, type: "AC" }] : [])
       : docs.filter((d) => d.type === step.key);

@@ -17,6 +17,7 @@ import type { Prisma } from "@prisma/client";
 import { assertBusinessClosure } from "@/lib/closure";
 import { audit } from "@/server/audit";
 import { declineInvoiceLines } from "@/server/decline";
+import { billsBeforeTax } from "@/lib/modes";
 
 export async function bocRate(currency: string, onOrBefore: Date): Promise<number> {
   if (currency === "CNY") return 1;
@@ -52,12 +53,16 @@ export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
   const feeLines = order.decline ? await declineInvoiceLines(order.no) : null;
   if (order.decline && !feeLines?.length) throw new Error(`FEE_WAIVED:${order.no}`);
   const first = order.decline ? order.status === "DECLINED" : order.status === "ACCEPTED";
-  if (!first && !reissue) throw new Error(order.status === "INVOICED" ? `TI_EXISTS:${order.taxInvoices.find((t) => !t.voidedAt)?.no ?? ""}` : `${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
+  // 请款和税票分开 (朱总 2026-11-29): the order was billed on an IVTH first — this tax invoice is the step after it and takes
+  // that IVTH as its receivable instead of writing a second one
+  const bare = !order.decline && billsBeforeTax(order.mode) && order.status === "INVOICED" && !order.taxInvoices.some((t) => !t.voidedAt)
+    ? await prisma.invoice.findFirst({ where: { serviceOrderId: order.id, cancelledAt: null, taxInvoiceId: null }, orderBy: { issuedAt: "asc" } }) : null;
+  if (!first && !reissue && !bare) throw new Error(order.status === "INVOICED" ? `TI_EXISTS:${order.taxInvoices.find((t) => !t.voidedAt)?.no ?? ""}` : `${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
   if (!order.decline && Number(order.total ?? 0) <= 0) throw new Error(`INVOICE_ZERO:${order.no}`); // 0 元不开票 (V4-P0-06)
   if (order.noInvoiceAt) throw new Error(`NO_INVOICE_MARKED:${order.no}`); // 已标「不开票」
   if (order.fxPending) throw new Error(`FX_WAITS_MD:${order.no}`); // v5 P1-2: a rate more than 2 % off the BoC rate waits for the MD — no tax invoice meanwhile
   if (!order.decline && !(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`); // v5 P1-11: no invoice on an acceptance with nothing behind it
-  await assertCostConfirmed(order); // 开票前成本认可 (朱总 2026-11-18): the real cost, read from the system, recognised by finance or the MD
+  if (!bare) await assertCostConfirmed(order); // 开票前成本认可 (朱总 2026-11-18): the real cost, read from the system, recognised by finance or the MD — settled with the IVTH when that went first
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: d.actorCode } });
   const issuedAt = d.issuedAt ?? new Date();
   const currency = order.entity.localCurrency;
@@ -70,13 +75,16 @@ export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
   const vatRate = d.vatRate ?? Number(order.entity.vatRate);
   const t = totals(lines, vatRate);
   const fx = await bocRate(currency, issuedAt);
+  // the tax invoice and the IVTH it follows are one receivable: the same amount, or the IVTH is withdrawn first
+  if (bare && Math.abs(Number(bare.amountDue) - t.total) > 0.005) throw new Error(`TI_NOT_AS_BILLED:${bare.no} ${Number(bare.amountDue).toFixed(2)} ≠ ${t.total.toFixed(2)}`);
 
   return prisma.$transaction(async (tx) => {
     const ti = await writeTaxInvoice(tx, { order, actor, issuedAt, currency, lines, vatRate, fx, buyerTaxId: d.buyerTaxId, buyerBranch: d.buyerBranch });
     const no = ti.no;
     // 开了税票就有应收 (需求清单 v3 P1-29): the IVTH is written in the same step, so a tax invoice never stands without
     // a receivable behind it. issueInvoice for this tax invoice afterwards answers with this one.
-    await writeInvoice(tx, { order, actor, issuedAt, taxInvoice: ti });
+    if (bare) await tx.invoice.update({ where: { id: bare.id }, data: { taxInvoiceId: ti.id } });
+    else await writeInvoice(tx, { order, actor, issuedAt, taxInvoice: ti });
     await tx.serviceOrder.update({ where: { id: order.id }, data: { status: "INVOICED" } });
     for (const a of order.assets) {
       await tx.assetEvent.create({ data: { assetId: a.assetId, type: "INVOICED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: no, occurredAt: issuedAt, summary: `${currency} ${t.total.toFixed(2)} incl. VAT ${(vatRate * 100).toFixed(0)}%`, payload: { ...t, totalCny: round2(t.total * fx), fx } as Prisma.InputJsonValue } });
@@ -144,6 +152,59 @@ export const outstandingOf = (i: { amountDue: unknown; paidAmount?: unknown; wht
 /** PAID in full, PARTIAL (something received, something left), OPEN, or VOID. `paidAt` is set only when nothing is left. */
 export const invoiceState = (i: { amountDue: unknown; paidAmount?: unknown; whtAmount?: unknown; cancelledAt?: Date | null }) =>
   i.cancelledAt ? "VOID" as const : outstandingOf(i) <= 0.005 ? "PAID" as const : Number(i.paidAmount ?? 0) + Number(i.whtAmount ?? 0) > 0 ? "PARTIAL" as const : "OPEN" as const;
+
+/**
+ * 先开请款单 IVTH (朱总 2026-11-29: "3 也分开，先开 IVTH"). For the service businesses the order is billed on the IVTH — the
+ * request for payment, VAT included — and the tax invoice is written as its own step afterwards (issueTaxInvoice then
+ * takes this IVTH as its receivable). Everything that guarded the tax invoice guards this first paper instead: accepted,
+ * the customer's signature behind it, the real cost recognised, something to bill, the rate settled.
+ */
+export async function issueInvoiceFirst(input: { serviceOrderNo: string; actorCode: string; issuedAt?: Date; dueDays?: number }) {
+  await actorWith(input.actorCode, can.invoice);
+  assertBusinessClosure("IV");
+  const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.serviceOrderNo }, include: { entity: true, customer: true, assets: true, taxInvoices: true, invoices: true, decline: true } });
+  if (order.decline || !billsBeforeTax(order.mode)) throw new Error(`IV_FIRST_NOT_FOR_MODE:${order.no}`);
+  const live = order.invoices.find((i) => !i.cancelledAt);
+  if (live) throw new Error(`IV_EXISTS:${live.no}`);
+  if (order.status !== "ACCEPTED") throw new Error(`${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
+  if (Number(order.total ?? 0) <= 0) throw new Error(`INVOICE_ZERO:${order.no}`);
+  if (order.noInvoiceAt) throw new Error(`NO_INVOICE_MARKED:${order.no}`);
+  if (order.fxPending) throw new Error(`FX_WAITS_MD:${order.no}`);
+  if (!(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`);
+  await assertCostConfirmed(order);
+  if (order.currency !== order.entity.localCurrency) throw new Error(`tax invoice must be in ${order.entity.localCurrency}; order is in ${order.currency}`);
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  const issuedAt = input.issuedAt ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    const iv = await writeInvoice(tx, { order, actor, issuedAt, dueDays: input.dueDays }); // amount = the order's total, VAT included
+    await tx.serviceOrder.update({ where: { id: order.id }, data: { status: "INVOICED" } });
+    for (const a of order.assets) await tx.assetEvent.create({ data: { assetId: a.assetId, type: "INVOICED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: iv.no, occurredAt: issuedAt, summary: `${iv.currency} ${Number(iv.amountDue).toFixed(2)} incl. VAT · IVTH, tax invoice to follow`, payload: { invoice: iv.no, amountDue: Number(iv.amountDue), taxInvoice: null } as Prisma.InputJsonValue } });
+    await audit(actor.id, "IV_ISSUED_FIRST", iv.no, { order: order.no, amountDue: Number(iv.amountDue) }, tx);
+    return iv;
+  });
+}
+
+/**
+ * Withdraw an IVTH that has no tax invoice yet (wrong amount, billed too early). The MD alone, with a reason; nothing can
+ * have been received on it (a receipt needs the tax invoice first). The order is "accepted, not invoiced" again.
+ */
+export async function withdrawInvoiceFirst(input: { invoiceNo: string; actorCode: string; reason: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD")) throw new Error("MD_ONLY");
+  if (!input.reason?.trim()) throw new Error("VOID_REASON_REQUIRED");
+  const iv = await prisma.invoice.findUniqueOrThrow({ where: { no: input.invoiceNo }, include: { receipts: true, receiptRequests: true, serviceOrder: { select: { id: true, no: true, status: true } } } });
+  if (iv.cancelledAt) throw new Error(`INVOICE_CANCELLED:${iv.no}`);
+  if (iv.taxInvoiceId) throw new Error(`IV_HAS_TI:${iv.no}`); // with a tax invoice on it the way is the tax invoice's void
+  if (iv.statementId || iv.receipts.some((r) => !r.voidedAt) || iv.receiptRequests.some((q) => q.status === "REQUESTED" || q.status === "APPROVED")) throw new Error(`IV_IN_USE:${iv.no}`);
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    const upd = await tx.invoice.update({ where: { id: iv.id }, data: { cancelledAt: now, cancelReason: input.reason.trim() } });
+    await tx.document.updateMany({ where: { no: iv.no }, data: { voidedAt: now } });
+    if (iv.serviceOrder.status === "INVOICED" && !(await tx.invoice.count({ where: { serviceOrderId: iv.serviceOrder.id, cancelledAt: null } }))) await tx.serviceOrder.update({ where: { id: iv.serviceOrder.id }, data: { status: "ACCEPTED" } });
+    await audit(actor.id, "IV_WITHDRAWN", iv.no, { order: iv.serviceOrder.no, reason: input.reason.trim() }, tx);
+    return upd;
+  });
+}
 
 /** IVTH — what the customer pays against. */
 export async function issueInvoice(input: z.input<typeof InvoiceInput>) {

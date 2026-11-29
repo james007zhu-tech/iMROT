@@ -330,6 +330,7 @@ model Customer {
   entityId          String
   entity            LegalEntity @relation(fields: [entityId], references: [id])
   name              String
+  shortName         String? /// 英文简称 (朱总 2026-11-29): the middle part of every download's file name — 表单名_客户简称_设备/项目简称; empty = made from the English name
   nameLocal         String?
   taxId             String?
   branchCode        String?
@@ -897,6 +898,10 @@ model ServiceOrder {
   noInvoiceAt        DateTime? /// 不开票 (派修单 v4 C): finance or the MD took the order out of the invoice candidates — with a reason; can be undone
   noInvoiceBy        String?
   noInvoiceReason    String?
+  /// 简易维修 (朱总 2026-11-29): the customer agreed without a PO of their own — one click, no PO number. The machine then
+  /// goes back on the customer's signature on the repair report at pick-up: no DNTH and no separate acceptance sheet.
+  /// An order confirmed with the customer's PO stays on the full route (DNTH + acceptance), as 中策 needs it.
+  simpleFlow         Boolean            @default(false)
   poStaleAt          DateTime? /// the quote changed after the customer's PO was confirmed: the PO is confirmed again before anything is delivered (需求清单 v3 P0-07)
   poLines            Json? /// the customer PO, line by line: [{lineNo, description, qty, unit, isService}] — delivery notes are checked against it
   requestLines       Json? /// 贸易 (no ATH): the customer's inquiry, [{sku?, description, qty, unit, neededBy?, hsCode?, origin?}] — the quote starts from it, shortages raise a PRTH

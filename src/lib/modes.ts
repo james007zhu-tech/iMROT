@@ -36,6 +36,14 @@ export const isTradeMode = (m: string | null | undefined): boolean => m === "DOM
  * No DNTH, no stock, no purchase for stock; every PO line is a service line.
  */
 export const isConsultingMode = (m: string | null | undefined): boolean => m === "SERVICE_CONSULTING";
+/**
+ * 请款和税票分开 (朱总 2026-11-29): for the service businesses the IVTH goes out first (the request for payment) and the
+ * TITH is a step of its own after it — both before the money is recorded. Goods (贸易) keep the two together: there the
+ * tax invoice is due with the delivery. Projects invoice per milestone, exports carry no TITH at all.
+ */
+export const billsBeforeTax = (m: string | null | undefined): boolean => m === "REPAIR" || m === "PARTNER_REPAIR" || m === "MAINTENANCE" || m === "SERVICE_CONSULTING";
+/** 简易维修 is offered on our own repairs only: a partner repair, a project and trade keep the customer's PO. */
+export const simpleFlowAllowed = (m: string | null | undefined): boolean => m === "REPAIR";
 /** Orders opened as customer + item lines (no machine): trade, and 服务咨询 whose lines are the services asked for. */
 export const isItemMode = (m: string | null | undefined): boolean => isTradeMode(m) || isConsultingMode(m);
 

@@ -41,7 +41,7 @@ describe("business modes (2026-11-09)", () => {
     expect(marginFloorFor("SERVICE_CONSULTING")).toBe(0.5);
     expect(isConsultingMode("SERVICE_CONSULTING") && isItemMode("SERVICE_CONSULTING") && !isTradeMode("SERVICE_CONSULTING")).toBe(true);
     expect(quoteJustCancels("SERVICE_CONSULTING")).toBe(true);
-    expect(CHAINS.SERVICE_CONSULTING.map((x) => x.key)).toEqual(["QT", "CPO", "AC", "TI", "IV", "RC"]);
+    expect(CHAINS.SERVICE_CONSULTING.map((x) => x.key)).toEqual(["QT", "CPO", "AC", "IV", "TI", "RC"]) // 2026-11-29: IVTH first, then the TITH;
     const sh = { kind: "REPAIR", hasInspection: false, hasQuote: true, hasJob: false, jobFinished: false, workshop: false, deliveriesSigned: 0, deliveriesOpen: 0, invoicesUnpaid: 0, hasAcceptance: false, consulting: true };
     expect(nextSteps({ ...sh, status: "QUOTE_PENDING" }).primary).toBe("confirm");
     expect(nextSteps({ ...sh, status: "IN_PROGRESS" })).toEqual({ primary: "accept", also: [] });

@@ -6,7 +6,8 @@ import { assertOrderAccess } from "@/server/scope";
 import { localIso } from "@/lib/dates";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
-import { decideTaxInvoiceVoid, issueCreditNote, issueInvoice, issueTaxInvoice, requestTaxInvoiceVoid, voidCreditNote, withdrawVoidRequest } from "@/server/to";
+import { decideTaxInvoiceVoid, issueCreditNote, issueInvoice, issueInvoiceFirst, issueTaxInvoice, requestTaxInvoiceVoid, voidCreditNote, withdrawInvoiceFirst, withdrawVoidRequest } from "@/server/to";
+import { billsBeforeTax } from "@/lib/modes";
 import { liveNumbers } from "@/lib/numbering";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
@@ -33,7 +34,10 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   // 需求清单 v4 V4-P0-06: an invoice is issued only for an accepted order worth more than zero (or the inspection fee of
   // a refused quote), and only after finance has checked it — the button is not offered otherwise, and says why.
   const reissue = order.status === "INVOICED" && taxInvoices.length > 0 && taxInvoices.every((x) => x.voidedAt);
-  const stage = order.decline ? order.status === "DECLINED" : order.status === "ACCEPTED" || reissue;
+  // 请款和税票分开 (朱总 2026-11-29): a service order is billed on the IVTH first; the tax invoice is the step after it
+  const bill = billsBeforeTax(order.mode) && !order.decline;
+  const bare = bill && !active ? order.invoices.find((i) => !i.cancelledAt && !i.taxInvoiceId) : undefined; // the IVTH waiting for its tax invoice
+  const stage = order.decline ? order.status === "DECLINED" : order.status === "ACCEPTED" || reissue || !!bare;
   const canIssue0 = !active && mayIssue;
   // 客户拒绝报价: the tax invoice carries the inspection fee, one line per charged machine, instead of the declined quote
   const feeLines = order.decline ? await declineInvoiceLines(no) : null;
@@ -61,6 +65,19 @@ export default async function Invoice({ params, searchParams }: { params: Promis
       const iv = await issueInvoice({ serviceOrderNo: no, actorCode: me.code, taxInvoiceNo: ti.no, issuedAt });
       return { ok: `${ti.no} · ${iv.no}`, to: `/service-orders/${no}` };
     }, `/service-orders/${no}/invoice`);
+  }
+  async function billFirst(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee(); await assertOrderAccess(me, no);
+      if (f.get("checked") !== "on") throw new Error("INVOICE_NOT_CHECKED");
+      const iv = await issueInvoiceFirst({ serviceOrderNo: no, actorCode: me.code, issuedAt: dayNow(str(f, "issuedAt")) });
+      return { ok: iv.no, to: `/service-orders/${no}/invoice` };
+    }, `/service-orders/${no}/invoice`);
+  }
+  async function withdrawBill(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawInvoiceFirst({ invoiceNo: String(f.get("iv")), actorCode: me.code, reason: String(f.get("reason") ?? "") }); return "ivWithdrawn"; }, `/service-orders/${no}/invoice`);
   }
   // 开票前成本认可 (朱总 2026-11-18)
   const seeCost = can.invoice(me);
@@ -107,7 +124,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   }
   const voidTag = (x: (typeof taxInvoices)[number]) => x.voidedAt ? <Tag hot>{u("tiVoided")}</Tag> : x.voidStatus === "REQUESTED" ? <Tag hot>{u("tiVoidRequested")}</Tag> : x.voidStatus === "REJECTED" ? <Tag>{u("tiVoidRejected")}</Tag> : <Tag>{u("tiValid")}</Tag>;
   return (
-    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} saveLabel={businessClosureOn() && canIssue && costOk ? u("issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} saveLabel={businessClosureOn() && canIssue && costOk ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
       {taxInvoices.length > 0 && (
         <Card title={<>{u("taxInvoicesIssued")} <Tag>{taxInvoices.length}</Tag></>}>
           <Table head={["TITH", u("bookNo"), u("issueDate"), t("total"), "IVTH", t("status"), u("voidReason"), ""]}>
@@ -139,6 +156,16 @@ export default async function Invoice({ params, searchParams }: { params: Promis
           </Table>}
         </Card>
       )}
+      {bill && !active && <Card title={u("billStepsTitle")}>
+        <ol className="grid gap-2 text-sm md:grid-cols-3">
+          <li className={`rounded-lg border px-3 py-2 ${bare ? "border-navy/30 bg-blue/10" : "border-blue ring-1 ring-blue"}`}><b>1 · {u("billStep1")}</b><span className="block text-xs text-navy/70">{bare ? <>✓ <a className="font-mono text-blue underline" href={`/api/documents/${bare.no}/render?format=pdf`}>{bare.no}</a> · {order.currency} {Number(bare.amountDue).toFixed(2)} · {localIso(bare.issuedAt)!.slice(0, 10)}</> : u("billStep1Say")}</span></li>
+          <li className={`rounded-lg border px-3 py-2 ${bare ? "border-blue ring-1 ring-blue" : "border-navy/25 text-navy/60"}`}><b>2 · {u("billStep2")}</b><span className="block text-xs text-navy/70">{u("billStep2Say")}</span></li>
+          <li className="rounded-lg border border-navy/25 px-3 py-2 text-navy/60"><b>3 · {u("billStep3")}</b><span className="block text-xs text-navy/70">{u("billStep3Say")}</span></li>
+        </ol>
+        {bare && hasRole(me, "MD") && <details className="mt-2 text-xs"><summary className={`${btnGhost} inline-flex cursor-pointer items-center whitespace-nowrap`}>{u("ivWithdrawBtn")}</summary>
+          <form action={withdrawBill} data-nodraft className="mt-1 flex flex-wrap gap-1"><input type="hidden" name="iv" value={bare.no} /><input name="reason" required placeholder={u("voidReason")} className={`${inputCls} w-56`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("approveVoid")}</button></form></details>}
+        {bare && !hasRole(me, "MD") && <p className="mt-2 text-xs text-navy/60">{u("ivWithdrawMd")}</p>}
+      </Card>}
       {businessClosureOn() && !liveNumbers() && <Alert>{u("testSeriesNotice")}</Alert>}
       {!mayIssue && !active && <Alert>{u(stage ? "invoiceByFinance" : "invoiceNotYet")}</Alert>}
       {mayIssue && !active && whyNot && <Alert>{u(`invoiceWhyNot_${whyNot}`)}</Alert>}
@@ -180,7 +207,23 @@ export default async function Invoice({ params, searchParams }: { params: Promis
         </div>}
       </Card></div>}
       {canIssue && taxInvoices.length > 0 && <Alert>{u("tiReissueNotice")}</Alert>}
-      {canIssue && <form id="f" action={save} className="space-y-4">
+      {canIssue && bill && !bare && <form id="f" action={billFirst} className="space-y-4">
+        <label className="flex items-start gap-2 rounded-lg border border-[#E6A23C] bg-[#FFF4E5] p-3 text-sm text-[#7A4A00]"><input type="checkbox" name="checked" required className="mt-1" /><span>{u("invoiceDraftCheck", { total: sum.total.toFixed(2), customer: order.customer.name })}</span></label>
+        <Card title={u("invoiceIv")}>
+          <Grid>
+            <Field label={u("buyer")}><Value>{order.customer.nameLocal ?? order.customer.name}</Value></Field>
+            <Field label={u("issueDate")}><input name="issuedAt" type="date" defaultValue={today} className={inputCls} /></Field>
+            <Field label={u("dueDate")}><Value>{due} ({t("termDays")} {order.customer.paymentTermDays})</Value></Field>
+            <Field label={u("receivable")}><Value>{order.currency} {sum.total.toFixed(2)}</Value></Field>
+          </Grid>
+          <Table head={["#", u("descEn"), t("qty"), t("price"), t("amount")]}>
+            {shown.map((l) => <tr key={l.id}><td>{l.lineNo}</td><td>{l.description}</td><td>{l.qty}</td><td className="text-right">{l.unitPrice.toFixed(2)}</td><td className="text-right">{l.amount.toFixed(2)}</td></tr>)}
+          </Table>
+          <p className="text-right text-[13px]">{t("subtotal")} {sum.subtotal.toFixed(2)} · {t("vat")} {sum.vatAmount.toFixed(2)} · <b>{t("total")} {sum.total.toFixed(2)}</b></p>
+          <p className="text-xs text-navy/70">{u("billFirstNote")}</p>
+        </Card>
+      </form>}
+      {canIssue && !(bill && !bare) && <form id="f" action={save} className="space-y-4">
         <label className="flex items-start gap-2 rounded-lg border border-[#E6A23C] bg-[#FFF4E5] p-3 text-sm text-[#7A4A00]"><input type="checkbox" name="checked" required className="mt-1" /><span>{u("invoiceDraftCheck", { total: sum.total.toFixed(2), customer: order.customer.name })}</span></label>
         <Card title={u("taxInvoiceTi")}>
           <Grid>
@@ -193,13 +236,13 @@ export default async function Invoice({ params, searchParams }: { params: Promis
           </Table>
           <p className="text-right text-[13px]">{t("subtotal")} {sum.subtotal.toFixed(2)} · {t("vat")} {sum.vatAmount.toFixed(2)} · <b>{t("total")} {sum.total.toFixed(2)}</b>{fx ? ` · CNY ${(sum.total * Number(fx.rateToCny)).toFixed(2)} @${Number(fx.rateToCny).toFixed(4)} （${fxMark(u, fx.source, fx.rateDate, fxFields(fx).fxBy)}）` : ""}</p>
         </Card>
-        <Card title={u("invoiceIv")}>
+        {!bare && <Card title={u("invoiceIv")}>
           <Grid>
             <Field label={u("dueDate")}><Value>{due} ({t("termDays")} {order.customer.paymentTermDays})</Value></Field>
             <Field label={u("receivable")}><Value>{order.currency} {sum.total.toFixed(2)}</Value></Field>
             <Field label={u("monthlyCustomer")}><Value>{order.customer.monthlyStatement ? u("yesIntoBl") : u("no")}</Value></Field>
           </Grid>
-        </Card>
+        </Card>}
       </form>}
     </StepPage>
   );

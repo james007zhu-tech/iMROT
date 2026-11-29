@@ -487,7 +487,11 @@ export async function recordAcceptance(input: z.input<typeof AcceptanceInput>, p
     // Acceptance is the financial freeze: price, cost, stock issues and purchasing are closed from here on.
     await tx.serviceOrder.update({ where: { id: order.id }, data: { status: ok ? "ACCEPTED" : "DIAGNOSING", lockedAt: ok ? (d.acceptedAt ?? new Date()) : null, lockedById: ok ? actor.id : null, ...(portalSheet ? { acceptSheet: portalSheet as unknown as Prisma.InputJsonValue } : {}) } });
     if (portalSheet) await audit(actor.id, portalSheet.portal ? "ACCEPT_PORTAL" : "ACCEPT_SHEET", order.no, portalSheet.portal ? { contact: portalSheet.portal.name } : { sheetId: portalSheet.sheetId, file: portalSheet.files[0]?.name, covers: [order.no] }, tx);
+    // 简易维修: the pick-up signature is also the machine's way out of the workshop — it goes on each machine's timeline as
+    // DELIVERED, as a signed DNTH would have put it
+    const handedBack = ok && order.simpleFlow && !!(await tx.document.count({ where: { serviceOrderId: order.id, type: "ER", voidedAt: null } })) && !(await tx.deliveryNote.count({ where: { serviceOrderId: order.id, status: "SIGNED" } }));
     for (const link of order.assets) {
+      if (handedBack) await tx.assetEvent.create({ data: { assetId: link.assetId, type: "DELIVERED", actorId: actor.id, actorName: d.customerSignatory, serviceOrderId: order.id, sourceDocNo: order.no, occurredAt: d.acceptedAt, summary: "pick-up signed on the repair report", payload: { simpleFlow: true, sheet: (order.acceptSheet as AcceptSheet | null)?.files?.[0]?.name } as Prisma.InputJsonValue } });
       const from = link.asset.status;
       const to: AssetStatus = ok ? "IN_SERVICE" : "REPAIR";
       if (from !== to) {
@@ -556,7 +560,9 @@ export async function missingForAcceptance(no: string): Promise<string[]> {
   if (!o.repairJobs.length) missing.push(o.kind === "MAINTENANCE" || o.kind === "CONTRACT" ? "PMTH" : "RPTH");
   if (o.repairJobs.some((j) => j.location === "WORKSHOP")) {
     if (!o.documents.some((d) => d.type === "ER")) missing.push("ERTH");
-    if (!o.deliveries.some((d) => d.status === "SIGNED")) missing.push("DNTH");
+    // 简易维修 (朱总 2026-11-29): the customer signs the repair report when the machine is picked up — that signature is the
+    // hand-over and the acceptance in one, so no DNTH is asked for. The full route (customer PO) still needs it.
+    if (!o.simpleFlow && !o.deliveries.some((d) => d.status === "SIGNED")) missing.push("DNTH");
   }
   return missing;
 }

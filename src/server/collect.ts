@@ -14,6 +14,7 @@ import { hasRole } from "@/lib/caps";
 import { payAccounts } from "@/server/pay";
 import { bocFor, fxDiff, FX_MD_THRESHOLD } from "@/server/fx";
 import { recordPayment } from "@/server/to";
+import { billsBeforeTax } from "@/lib/modes";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 type Att = { name: string; url: string; kind?: string };
@@ -28,8 +29,10 @@ export type RcFx = { ccy: string; rate: number; boc: number | null; bocDate: str
 export async function requestReceipt(input: { invoiceNo: string; actorCode: string; account: string; cashAmount: number; whtAmount?: number; whtCertRef?: string; receivedOn: Date; fxRate?: number; fxReason?: string }) {
   const actor = await person(input.actorCode);
   if (!hasRole(actor, "FINANCE")) throw new Error("FINANCE_COLLECTS");
-  const iv = await prisma.invoice.findUniqueOrThrow({ where: { no: input.invoiceNo }, include: { receiptRequests: true, serviceOrder: { select: { entityId: true, no: true } } } });
+  const iv = await prisma.invoice.findUniqueOrThrow({ where: { no: input.invoiceNo }, include: { receiptRequests: true, serviceOrder: { select: { entityId: true, no: true, mode: true } } } });
   if (iv.cancelledAt) throw new Error(`INVOICE_CANCELLED:${iv.no}`);
+  // 请款和税票分开 (朱总 2026-11-29: IVTH → TITH → 回款底单 → RCTH): money is recorded on an IVTH that has its tax invoice
+  if (!iv.taxInvoiceId && billsBeforeTax(iv.serviceOrder.mode)) throw new Error(`RC_NEEDS_TI:${iv.no}`);
   if (!input.account?.trim() || !(await payAccounts(iv.serviceOrder.entityId)).some((a) => a.id === input.account)) throw new Error("PAY_ACCOUNT_REQUIRED");
   const cash = r2(input.cashAmount ?? 0), wht = r2(input.whtAmount ?? 0);
   if (!(cash >= 0) || !(wht >= 0) || r2(cash + wht) <= 0) throw new Error("PAYMENT_NEEDS_AMOUNT");

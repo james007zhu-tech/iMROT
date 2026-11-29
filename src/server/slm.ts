@@ -16,7 +16,7 @@ import type { Prisma, ServiceOrderStatus } from "@prisma/client";
 import { canTransitionOrder } from "@/lib/lifecycle";
 import { quoteMayGoOut } from "@/lib/margin";
 import { autoInquiryForOrder, raisePurchaseOrdersForOrder } from "@/server/purchasing";
-import { MODES, OPEN_MODES, TRADE_QUOTE_TEMPLATE, isTradeMode, isConsultingMode, isItemMode, quoteJustCancels, kindFor, modeFromKind, modeNeedsAsset, requestLinesFrom } from "@/lib/modes";
+import { MODES, OPEN_MODES, TRADE_QUOTE_TEMPLATE, isTradeMode, isConsultingMode, isItemMode, quoteJustCancels, kindFor, modeFromKind, modeNeedsAsset, requestLinesFrom, simpleFlowAllowed, billsBeforeTax } from "@/lib/modes";
 import { declineCloseBlockers } from "@/lib/decline";
 import { declineShapeOf } from "@/server/decline";
 
@@ -194,6 +194,8 @@ export async function advanceServiceOrder(no: string, to: ServiceOrderStatus, ac
     const shape = await declineShapeOf(no);
     const open = shape ? declineCloseBlockers(shape) : [];
     if (open.length) throw new Error(`DECLINE_OPEN:${open.join(",")}`);
+    // 请款和税票分开 (2026-11-29): an order billed on an IVTH is not closed while its tax invoice is still to be written
+    if (billsBeforeTax(order.mode)) { const bare = await prisma.invoice.findFirst({ where: { serviceOrderId: order.id, cancelledAt: null, taxInvoiceId: null }, select: { no: true } }); if (bare) throw new Error(`CLOSE_NEEDS_TI:${bare.no}`); }
     // 国际贸易 (朱总 2026-11-10): delivered per Incoterm, every payment in, packing list + B/L + export entry uploaded
     if (order.mode === "INTERNATIONAL_TRADE") {
       const left = await (await import("@/server/export")).exportBlockersOf(no);
@@ -263,9 +265,19 @@ export async function poLinesFromQuote(no: string): Promise<PoLine[]> {
 }
 
 /** Customer confirmed the quote with a PO: keep the PO number verbatim, the PO lines and the scan, then start the work. */
-export async function confirmCustomerPo(input: { no: string; actorCode: string; customerRef?: string; poLines: PoLine[]; attachments?: { name: string; url: string; kind: string }[]; note?: string }) {
+/**
+ * `agreed` — 简易维修 (朱总 2026-11-29): the customer said yes without a PO of their own. One click: no PO number, the PO
+ * lines are the quote's, and the order takes the simple route (pick-up signature on the repair report instead of a DNTH
+ * and an acceptance sheet). Everything that guards the price — cost on every line, the margin approval — stays.
+ */
+export async function confirmCustomerPo(input: { no: string; actorCode: string; customerRef?: string; poLines: PoLine[]; attachments?: { name: string; url: string; kind: string }[]; note?: string; agreed?: boolean }) {
   await actorWith(input.actorCode, can.confirmPo); // 统一角色权限表
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, include: { assets: true } });
+  if (input.agreed) {
+    if (!simpleFlowAllowed(o.mode)) throw new Error(`SIMPLE_NOT_FOR_MODE:${o.no}`);
+    input = { ...input, customerRef: undefined, poLines: await poLinesFromQuote(o.no) };
+  }
+  const flow = { simpleFlow: !!input.agreed }; // the last confirmation decides the route: a PO that arrives later puts the order on the full one
   const again = !!o.poStaleAt && o.status !== "QUOTE_PENDING"; // the quote changed during the work: the PO is confirmed again, the order stays where it is
   if (o.status !== "QUOTE_PENDING" && !again) throw new Error(`PO_ALREADY_CONFIRMED:${o.no}`);
   if (o.marginApproval === "NO_COST") throw new Error(`QUOTE_COST_MISSING:${o.no}`);
@@ -280,13 +292,14 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
   const merged = [...((o.attachments as { name: string; url: string; kind: string }[] | null) ?? []), ...(input.attachments ?? [])];
   if (again) {
     await prisma.$transaction(async (tx) => {
-      await tx.serviceOrder.update({ where: { id: o.id }, data: { customerRef: keepCustomerRef(input.customerRef) ?? o.customerRef, poLines: input.poLines as unknown as Prisma.InputJsonValue, poStaleAt: null, attachments: merged as Prisma.InputJsonValue } });
-      await tx.auditLog.create({ data: { actorId: actor.id, action: "PO_RECONFIRMED", target: o.no, detail: { customerRef: input.customerRef, lines: input.poLines.length, note: input.note } as Prisma.InputJsonValue } });
+      await tx.serviceOrder.update({ where: { id: o.id }, data: { ...flow, customerRef: keepCustomerRef(input.customerRef) ?? o.customerRef, poLines: input.poLines as unknown as Prisma.InputJsonValue, poStaleAt: null, attachments: merged as Prisma.InputJsonValue } });
+      await tx.auditLog.create({ data: { actorId: actor.id, action: input.agreed ? "PO_AGREED_AGAIN" : "PO_RECONFIRMED", target: o.no, detail: { customerRef: input.customerRef, lines: input.poLines.length, note: input.note } as Prisma.InputJsonValue } });
     });
     return prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } });
   }
   await prisma.$transaction(async (tx) => {
-    await tx.serviceOrder.update({ where: { id: o.id }, data: { customerRef: keepCustomerRef(input.customerRef) ?? o.customerRef, poLines: input.poLines as unknown as Prisma.InputJsonValue, poStaleAt: null, attachments: merged as Prisma.InputJsonValue } });
+    await tx.serviceOrder.update({ where: { id: o.id }, data: { ...flow, customerRef: keepCustomerRef(input.customerRef) ?? o.customerRef, poLines: input.poLines as unknown as Prisma.InputJsonValue, poStaleAt: null, attachments: merged as Prisma.InputJsonValue } });
+    if (input.agreed) await tx.auditLog.create({ data: { actorId: actor.id, action: "PO_AGREED", target: o.no, detail: { lines: input.poLines.length, note: input.note, files: (input.attachments ?? []).length } as Prisma.InputJsonValue } });
     for (const l of o.assets) await tx.assetEvent.create({ data: { assetId: l.assetId, type: "ORDER_CONFIRMED", actorId: actor.id, serviceOrderId: o.id, sourceDocNo: o.no, summary: input.customerRef ?? o.customerRef ?? "", payload: { customerRef: input.customerRef, lines: input.poLines.length } as Prisma.InputJsonValue, attachments: (input.attachments ?? []) as Prisma.InputJsonValue } });
   });
   const started = await advanceServiceOrder(o.no, "IN_PROGRESS", input.actorCode, input.note ?? input.customerRef);

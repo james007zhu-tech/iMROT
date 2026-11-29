@@ -26,7 +26,12 @@ export default async function Accept({ params, searchParams }: { params: Promise
   const partsQuoted = order.lines.filter((l) => l.partId).length, partsLeft = (await issueNeeds(no))?.lines.length ?? 0;
   const [contacts, me, missing] = await Promise.all([prisma.contact.findMany({ where: { customerId: order.customerId }, orderBy: { name: "asc" } }), currentEmployee(), missingForAcceptance(no)]);
   const consulting = isConsultingMode(order.mode); // 服务咨询: no INTH / RPTH — only the customer's signed confirmation
-  const required = consulting ? [] : ["INTH", order.kind === "MAINTENANCE" || order.kind === "CONTRACT" ? "PMTH" : "RPTH", ...(order.repairJobs.some((j) => j.location === "WORKSHOP") ? ["ERTH", "DNTH"] : [])];
+  // 简易维修 (朱总 2026-11-29): the customer signs the repair report when the machine is picked up; the photo of it is the
+  // hand-over and the acceptance in one — no DNTH, no separate acceptance sheet
+  const simple = order.simpleFlow;
+  const required = consulting ? [] : ["INTH", order.kind === "MAINTENANCE" || order.kind === "CONTRACT" ? "PMTH" : "RPTH", ...(order.repairJobs.some((j) => j.location === "WORKSHOP") ? ["ERTH", ...(simple ? [] : ["DNTH"])] : [])];
+  // what came in with the machine (ERTH) — it goes back with it
+  const cameWith = simple ? [...new Set(order.events.filter((e) => e.type === "RECEIVED_WORKSHOP").map((e) => (e.payload as { accessories?: string } | null)?.accessories?.trim()).filter((x): x is string => !!x))] : [];
   // Deliverables default to the job's tests (what was proven), then parts and the parameter backup.
   const job = order.repairJobs.at(-1);
   const tests = ((job?.tests as { test: string; criterion?: string; result?: string }[] | null) ?? []).map((x) => ({ d: x.test, c: x.criterion ?? "", r: x.result ?? "" }));
@@ -59,7 +64,9 @@ export default async function Accept({ params, searchParams }: { params: Promise
       const sigFile = f.get("signaturePhoto");
       const sigUp = sigFile instanceof File && sigFile.size > 0 ? await saveUpload(sigFile, "signature") : null;
       const sigIsDoc = !!sigUp && sigFile instanceof File && (sigFile.type === "application/pdf" || /\.pdf$/i.test(sigFile.name));
-      const handed = [...atts(f).map((a) => ({ name: (a as { name?: string }).name || a.url.split("/").pop() || "acceptance", url: a.url })), ...(sigIsDoc ? [{ name: (sigFile as File).name, url: sigUp!.url }] : [])];
+      const photos: { name: string; url: string }[] = []; // 简易维修: the photo of the repair report the customer signed at pick-up
+      for (const x of f.getAll("handover")) if (x instanceof File && x.size > 0) photos.push({ ...(await saveUpload(x, "accept")), name: x.name });
+      const handed = [...photos, ...atts(f).map((a) => ({ name: (a as { name?: string }).name || a.url.split("/").pop() || "acceptance", url: a.url })), ...(sigIsDoc ? [{ name: (sigFile as File).name, url: sigUp!.url }] : [])];
       const cur = handed.length ? await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { id: true, no: true, mode: true, acceptSheet: true } }) : null;
       if (cur && !isTradeMode(cur.mode) && !(await acceptEvidence(cur))) await attachAcceptSheet({ orderNos: [no], actorCode: me.code, files: handed });
       if (status === "CONDITIONAL" && !str(f, "punchList")) throw new Error("CONDITIONAL_NEEDS_PUNCH");
@@ -68,14 +75,19 @@ export default async function Accept({ params, searchParams }: { params: Promise
       const contact = contactId ? await prisma.contact.findUnique({ where: { id: contactId } }) : null;
       // The customer's signature: a photo taken here, else the signed form from the upload box, else what the portal already has.
       const photo = f.get("signaturePhoto");
-      const signed = photo instanceof File && photo.size > 0 && sigUp ? sigUp.url : atts(f).find((a) => a.kind === "ACCEPTANCE")?.url ?? atts(f)[0]?.url;
+      const signed = photo instanceof File && photo.size > 0 && sigUp ? sigUp.url : photos[0]?.url ?? atts(f).find((a) => a.kind === "ACCEPTANCE")?.url ?? atts(f)[0]?.url;
       await recordAcceptance({ serviceOrderNo: no, actorCode: me.code, deliverables, status, punchList: str(f, "punchList"), acceptedAt: dayNow(str(f, "acceptedAt")), warrantyStart: str(f, "warrantyStart") ? new Date(str(f, "warrantyStart")!) : undefined, warrantyTerms: str(f, "warrantyTerms"), customerContactId: contactId, customerSignatory: str(f, "customerSignatory") ?? contact?.name, signatureUrl: signed, dcitSignatory: str(f, "dcitSignatory") ?? me.name, sheet: atts(f).map((a) => ({ name: (a as { name?: string }).name, url: a.url })) });
       return { ok: no, to: `/service-orders/${no}` };
     }, `/service-orders/${no}/accept`);
   }
   return (
-    <StepPage badge={partsQuoted ? <span className={`rounded-full px-3 py-1 text-xs font-semibold ${partsLeft ? "bg-alert/15 text-alert-ink" : "bg-blue/10 text-navy"}`}>{u("acceptParts", { done: partsQuoted - partsLeft, all: partsQuoted })}</span> : undefined} order={order} title={u("step_accept")} error={error} kind="acceptance" uploadTitle={u("upAcceptTitle")} uploadHint={u("upAcceptHint")} saveLabel={canSign && !missing.length && (evidence || !trade) ? u("saveAcceptance") : ""} notice={!canSign ? u("acceptReadOnly") : missing.length ? u("acceptMissingDocs", { docs: missing.join(", ") }) : !evidence ? u(trade ? "acceptNeedsDn" : "acceptTwoWays") : undefined}>
-      <Card title={u("acceptEvidence")} accent={!evidence}>
+    <StepPage badge={partsQuoted ? <span className={`rounded-full px-3 py-1 text-xs font-semibold ${partsLeft ? "bg-alert/15 text-alert-ink" : "bg-blue/10 text-navy"}`}>{u("acceptParts", { done: partsQuoted - partsLeft, all: partsQuoted })}</span> : undefined} order={order} title={u(simple ? "step_handover" : "step_accept")} error={error} kind="acceptance" uploadTitle={u("upAcceptTitle")} uploadHint={u("upAcceptHint")} saveLabel={canSign && !missing.length && (evidence || !trade) ? u(simple ? "saveHandover" : "saveAcceptance") : ""} notice={!canSign ? u("acceptReadOnly") : missing.length ? u("acceptMissingDocs", { docs: missing.join(", ") }) : !evidence && !simple ? u(trade ? "acceptNeedsDn" : "acceptTwoWays") : undefined}>
+      {simple && <Card title={u("handoverTitle")} accent>
+        <p className="text-sm">{u("handoverSay")}</p>
+        {cameWith.length > 0 && <p className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]"><b>{u("handoverCameWith")}</b> {cameWith.join("；")}</p>}
+        {job?.no && <p className="mt-2 text-sm"><a className="text-blue underline" href={`/api/documents/${job.no}/render?format=pdf`}>{u("handoverPrint", { no: job.no })}</a></p>}
+      </Card>}
+      {(!simple || evidence) && <Card title={u("acceptEvidence")} accent={!evidence}>
         {evidence?.kind === "DN" && <p className="text-sm">✓ {u("acceptByDn")} <a href={evidence.href} className="font-mono text-blue underline">{evidence.no}</a> · {evidence.by ?? "—"} · {evidence.at ? localIso(evidence.at)!.slice(0, 10) : ""}</p>}
         {evidence?.kind === "PORTAL" && <p className="text-sm">✓ {u("acceptByPortal", { who: evidence.name, date: evidence.at.slice(0, 10) })}</p>}
         {evidence?.kind === "SHEET" && <p className="text-sm">✓ {u("acceptBySheet")} <a href={evidence.href} target="_blank" className="text-blue underline">{evidence.name}</a> · {evidence.by} · {evidence.at.slice(0, 10)}{evidence.orders.length > 1 ? ` · ${u("acceptSheetCovers", { list: evidence.orders.join("、") })}` : ""}</p>}
@@ -87,7 +99,7 @@ export default async function Accept({ params, searchParams }: { params: Promise
             {also.map((o) => <label key={o.no} className="flex items-center gap-2 py-0.5"><input type="checkbox" name="also" value={o.no} /><span className="font-mono">{o.no}</span><span className="truncate text-xs text-navy/60">{o.reportedSymptom}</span></label>)}</fieldset>}
           <button className="min-h-10 whitespace-nowrap rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{u(evidence ? "acceptSheetReplace" : "acceptSheetUpload")}</button>
         </form>}
-      </Card>
+      </Card>}
       <form id="f" action={save} className="space-y-4">
         {!consulting && <Card title={u("acceptChecklist")}>
           <ul className="grid gap-1 text-sm md:grid-cols-2">
@@ -95,25 +107,29 @@ export default async function Accept({ params, searchParams }: { params: Promise
           </ul>
           {missing.length > 0 && <Alert>{u("acceptMissingDocs", { docs: missing.join(", ") })}</Alert>}
         </Card>}
+        <details open={!simple} className={simple ? "rounded-xl border bg-white px-4 py-3" : ""}>{simple && <summary className="cursor-pointer text-sm font-semibold">{u("handoverMore")}</summary>}
         <Card title={u("deliverables")}>
           <div className="hidden grid-cols-3 gap-2 text-xs text-navy/70 md:grid"><span>{u("deliverable")}</span><span>{t("criterion")}</span><span>{t("result")}</span></div>
           <RevealRows initial={Math.max(rows.length, 1)} addLabel={u("addDeliverable")}>
             {Array.from({ length: ROWS }, (_, i) => <div key={i} className="grid grid-cols-1 gap-2 md:grid-cols-3"><input name={`d${i}`} defaultValue={rows[i]?.d ?? ""} className={inputCls} /><input name={`c${i}`} defaultValue={rows[i]?.c ?? ""} className={inputCls} /><input name={`r${i}`} defaultValue={rows[i]?.r ?? ""} className={inputCls} /></div>)}
           </RevealRows>
         </Card>
-        <Card title={u("acceptanceResult")}>
+        </details>
+        <Card title={u(simple ? "handoverResult" : "acceptanceResult")}>
           <Grid>
+            {simple && <Field label={u("handoverPhoto")} required={!evidence}><input name="handover" type="file" multiple accept="image/*,application/pdf" required={!evidence} className={inputCls} /></Field>}
+            {simple && <Field label={u("handoverWho")} required><input name="customerSignatory" required className={inputCls} /></Field>}
             <Field label={u("acceptStatus")} required><select name="status" className={inputCls}><option value="ACCEPTED">{t("accepted")}</option><option value="CONDITIONAL">{t("conditional")}</option><option value="REJECTED">{t("rejected")}</option></select></Field>
             <Field label={u("acceptDate")}><input name="acceptedAt" type="date" defaultValue={today} className={inputCls} /></Field>
             <Field label={u("warranty")}><div className="flex gap-2"><input name="warrantyStart" type="date" defaultValue={today} className={inputCls} /><input name="warrantyTerms" placeholder={u("warrantyTermsPh")} className={inputCls} /></div></Field>
             <Field label={u("punchListOwner")}><input name="punchList" className={inputCls} /></Field>
-            <Field label={u("customerRep")} required><select name="contactId" defaultValue={contacts.length === 1 ? contacts[0].id : ""} className={inputCls}><option value="">—</option>{contacts.map((c) => <option key={c.id} value={c.id}>{staffContact(c)}{c.title ? ` · ${c.title}` : ""}</option>)}</select></Field>
-            <Field label={u("acceptSignature")}>
+            <Field label={u("customerRep")} required={!simple}><select name="contactId" defaultValue={contacts.length === 1 ? contacts[0].id : ""} className={inputCls}><option value="">—</option>{contacts.map((c) => <option key={c.id} value={c.id}>{staffContact(c)}{c.title ? ` · ${c.title}` : ""}</option>)}</select></Field>
+            {!simple && <Field label={u("acceptSignature")}>
               <div className="flex flex-wrap items-center gap-2">
                 {order.acceptance?.signatureUrl && <a href={order.acceptance.signatureUrl} target="_blank" className="rounded-full border border-navy/35 bg-tint px-2.5 py-1 text-xs font-semibold text-navy">✓ {u("signedOn", { date: shortDate(order.acceptance.acceptedAt) })}</a>}
                 <input name="signaturePhoto" type="file" accept="image/*,application/pdf" className={inputCls} />
               </div>
-            </Field>
+            </Field>}
             <Field label={u("dcitRep")}><input name="dcitSignatory" defaultValue={me.name} className={inputCls} /></Field>
           </Grid>
           <p className="text-xs text-navy/70">{u("acceptRuleNote")}</p>

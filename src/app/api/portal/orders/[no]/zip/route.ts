@@ -6,7 +6,8 @@ import { sessionScope } from "@/server/api-auth";
 import { renderDocument } from "@/server/reports";
 import { reportsFor } from "@/lib/order-steps";
 import { writeZip } from "@/lib/docx/zip";
-import { reportFileName } from "@/lib/report-name";
+import { asciiFileName, downloadFileName } from "@/lib/report-name";
+import { downloadParts, isMainReport } from "@/server/download-name";
 
 /** All reports of one service, as one ZIP. Portal contacts only get their own customer's orders. */
 export async function GET(_: Request, { params }: { params: Promise<{ no: string }> }) {
@@ -26,10 +27,12 @@ export async function GET(_: Request, { params }: { params: Promise<{ no: string
         try {
           const file = out.pdfPath ?? out.docxPath;
           const label = t.has(`rpt${out.template}`) ? t(`rpt${out.template}`) : out.fileBase.slice(d.no.length + 1);
-          entries.push({ name: reportFileName(d.no, label, file.endsWith(".pdf") ? ".pdf" : ".docx"), data: await readFile(file), method: 0 as const });
+          const parts = await downloadParts(d.no); // 表单名_客户简称_设备/项目简称 (朱总 2026-11-29)
+          entries.push({ name: downloadFileName({ no: d.no, report: isMainReport(parts.type, r.template) ? undefined : label, party: parts.party, subject: parts.subject }, file.endsWith(".pdf") ? ".pdf" : ".docx"), data: await readFile(file), method: 0 as const });
         } finally { await out.cleanup(); }
       } catch { /* a document without enough data yet is skipped */ }
     }
   }
-  return new NextResponse(new Uint8Array(writeZip(entries)), { headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${no}-reports.zip"`, "cache-control": "no-store" } });
+  const whole = await downloadParts(no), zipName = downloadFileName({ no, party: whole.party, subject: whole.subject }, ".zip");
+  return new NextResponse(new Uint8Array(writeZip(entries)), { headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${asciiFileName(zipName)}"; filename*=UTF-8''${encodeURIComponent(zipName)}`, "cache-control": "no-store" } });
 }

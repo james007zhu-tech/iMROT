@@ -24,7 +24,7 @@ import { nextSteps, reportsFor, stepHref, type StepKey } from "@/lib/order-steps
 import { businessClosureOn } from "@/lib/closure";
 import { pdfAvailable } from "@/server/office";
 import { marginFloor } from "@/server/modes";
-import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, reopenBlocker } from "@/lib/modes";
+import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, reopenBlocker, billsBeforeTax, simpleFlowAllowed } from "@/lib/modes";
 import { exportCloseBlockers, incotermLine, requiredExportDocs, type TradeTerms } from "@/lib/export";
 import { invoiceDue, nextMilestone, type ProjectInfo } from "@/lib/project";
 import { declineCloseBlockers, feeTotal, undoDeclineBlocker, type DeclineFee } from "@/lib/decline";
@@ -78,6 +78,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     project: order.mode === "AUTOMATION_PROJECT" ? { planned: !!(order.project as ProjectInfo | null)?.solution || ((order.requestLines as unknown[] | null) ?? []).length > 0, invoiceDue: invoiceDue(msShape).length } : undefined,
     consulting: isConsultingMode(order.mode), trade: isTradeMode(order.mode), intl: order.mode === "INTERNATIONAL_TRADE", stockOuts: order.stockMovements.filter((m) => m.direction === "OUT").length,
     declineOpen, buying,
+    simple: order.simpleFlow, // 简易维修 (朱总 2026-11-29)
+    taxDue: billsBeforeTax(order.mode) && !order.decline && order.invoices.some((i) => !i.cancelledAt && !i.taxInvoiceId), // billed on the IVTH, tax invoice still to come
   };
   // With invoicing and payments switched off (BUSINESS_CLOSURE), the order never points at those steps (trial 2026-11-05).
   const money = (k: StepKey) => k === "invoice" || k === "payment";
@@ -108,7 +110,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   if (revise && !also.includes("quote") && primary !== "quote") also.push("quote");
   // 成本决算 (朱总 2026-11-28): before the invoice the real cost is settled — the step says so and opens on that card
   const settleFirst = order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline;
-  const stepLabel = (s: StepKey) => (s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
+  const stepLabel = (s: StepKey) => (s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && simpleFlowAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
   const hrefOf = (s: StepKey) => (s === "buy" ? buyHref : s === "invoice" && order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline ? `${stepHref(order.no, s)}#cost` : stepHref(order.no, s));
   // a quote for machines is declined (its own step), not cancelled; a declined order closes from its own card
   const transitions = dec ? [] : ORDER_TRANSITIONS[order.status as OrderStatus].filter((s) => (s !== "CLOSED" || mayClose) && s === "CLOSED" || (s === "CANCELLED" && !(order.status === "QUOTE_PENDING" && !quoteJustCancels(order.mode))));
@@ -157,9 +159,9 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const summaryOf = (docNo: string, type: string): React.ReactNode => {
     if (type === "IN") { const i = order.inspections.find((x) => x.no === docNo); return [i?.findings, i?.probableCause].filter(Boolean).join(" → "); }
     if (type === "QT" && dec) return <Tag>{u("quoteDeclinedKept")}</Tag>;
-    if (type === "QT" && !seePrice) return order.quoteConfirmedAt ? u("poConfirmed") : order.lines.length ? "" : u("draft");
+    if (type === "QT" && !seePrice) return order.quoteConfirmedAt ? u(order.simpleFlow ? "poAgreed" : "poConfirmed") : order.lines.length ? "" : u("draft");
     if ((type === "TI" || type === "IV" || type === "RC" || type === "CN") && !seeInv) return "";
-    if (type === "QT") return order.total != null ? `${order.currency} ${Number(order.total).toFixed(2)} ${u("inclVat")}${order.quoteConfirmedAt ? ` · ${u("poConfirmed")}` : ""}` : u("draft");
+    if (type === "QT") return order.total != null ? `${order.currency} ${Number(order.total).toFixed(2)} ${u("inclVat")}${order.quoteConfirmedAt ? ` · ${u(order.simpleFlow ? "poAgreed" : "poConfirmed")}` : ""}` : u("draft");
     if (type === "RP") { const j = jobs.find((x) => x.no === docNo); return j?.rootCause ?? j?.workPerformed ?? ""; }
     if (type === "PM") { const j = jobs.find((x) => x.no === docNo); return j?.hazards ? <FaultText>{j.hazards}</FaultText> : j?.handled ?? ""; }
     if (type === "ER") { const e = order.events.find((x) => x.sourceDocNo === docNo); return (e?.payload as { accessories?: string } | null)?.accessories ?? e?.summary ?? ""; }
@@ -187,8 +189,9 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   // 单据链: the numbered documents of this order in sequence, with the customer's PO and the acceptance in their places
   // 派修单 v5 P2-7: a document this role may not open (税票、请款、收据 for PUR / ENG / HR) leaves no number and no date in the chain — only that the step is done
   const chain = chainOf(order.mode, docs.map((d, i) => (docTypeAllowed(me, d.type) ? { no: d.no, type: d.type, date: localIso(d.issuedAt)?.slice(0, 10) } : { no: `·${i}`, type: d.type, hidden: true })), {
-    customerPo: order.quoteConfirmedAt ? order.customerRef || custFiles.find((a) => a.kind === "PO")?.name || u("poConfirmed") : null,
+    customerPo: order.quoteConfirmedAt ? (order.simpleFlow ? u("poAgreed") : order.customerRef || custFiles.find((a) => a.kind === "PO")?.name || u("poConfirmed")) : null,
     acceptance: order.acceptance ? (localIso(order.acceptance.acceptedAt)?.slice(0, 10) ?? u(`step_accept`)) : null,
+    simple: order.simpleFlow,
   });
 
   return (
@@ -228,7 +231,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
         </div></div>}
       {seePrice && order.fxRateToCny != null && <FxDoc kind="order" no={order.no} back={`/service-orders/${order.no}`} canEdit={can.finance(me) && order.status !== "INVOICED" && order.status !== "CLOSED"} pending={order.fxPending as never} isMd={hasRole(me, "MD")} currency={order.currency} current={Number(order.fxRateToCny)} note={await docRateNote(order.no, order)} />}
       {gaps.length > 0 && <Alert>{u("buyNeedsSku")}：{gaps.map((g) => `${g.lineNo ? `#${g.lineNo} ` : ""}${g.description}`).join("；")}。 <Link href={`/service-orders/${no}/quote`} className="font-semibold underline">{u("buyNeedsSkuGo")} →</Link></Alert>}
-      {order.status === "ACCEPTANCE_PENDING" && order.mode !== "DOMESTIC_TRADE" && order.mode !== "INTERNATIONAL_TRADE" && !(order.acceptSheet as { files?: unknown[] } | null)?.files?.length && <Alert>{u("waitsAcceptSheet")} <Link href={`/service-orders/${no}/accept`} className="font-semibold underline">{u("acceptSheetUpload")}</Link></Alert>}
+      {order.status === "ACCEPTANCE_PENDING" && order.mode !== "DOMESTIC_TRADE" && order.mode !== "INTERNATIONAL_TRADE" && !(order.acceptSheet as { files?: unknown[] } | null)?.files?.length && <Alert>{u(order.simpleFlow ? "waitsHandover" : "waitsAcceptSheet")} <Link href={`/service-orders/${no}/accept`} className="font-semibold underline">{u(order.simpleFlow ? "step_handover" : "acceptSheetUpload")}</Link></Alert>}
       {order.poStaleAt && !dec && <Alert>{u("poStale")} {can.confirmPo(me) && <Link href={`/service-orders/${no}/confirm`} className="font-semibold underline">{u("poStaleGo")}</Link>}</Alert>}
       {dec && <Alert>{u("declinedBanner", { date: localIso(dec.toldAt)!.slice(0, 10), reason: u(`declineReason_${dec.reason}`) })}{dec.note ? ` ${dec.note}` : ""} · {!seePrice ? "" : dec.waivedReason ? u("feeWaivedLine", { reason: dec.waivedReason }) : u("feeLine", { amount: `${order.currency} ${feeTotal(decFees).toFixed(2)}` })}</Alert>}
 

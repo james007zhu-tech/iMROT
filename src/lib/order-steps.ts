@@ -15,6 +15,8 @@ export interface OrderShape {
   consulting?: boolean; /// 服务咨询: no goods, no machine — quote, customer PO, the service, then the customer's signed confirmation; never a DNTH
   intl?: boolean; /// 国际贸易: after the OBTH comes the shipment (CI + PL), then the B/L — no customer signature, no TITH
   buying?: "QUOTE" | "ORDER" | "RECEIVE"; /// 贸易: goods for this order are still on their way — supplier quotes awaited, a POTH to raise, or a POTH to receive
+  simple?: boolean; /// 简易维修 (2026-11-29): the customer agreed without a PO — pick-up signature on the repair report, no DNTH
+  taxDue?: boolean; /// 请款和税票分开 (2026-11-29): billed on an IVTH, the tax invoice is still to be written
   declineOpen?: string[]; /// 客户拒绝报价: what still blocks closing (declineCloseBlockers) — present only on a declined order
 }
 
@@ -97,11 +99,12 @@ export function nextSteps(o: OrderShape): { primary: StepKey | null; also: StepK
     case "QUOTE_PENDING": return { primary: "confirm", also: ["decline", "quote"] };
     case "IN_PROGRESS": return { primary: work, also: ["receive", "stockOut", "inspect", ...(o.workshop ? (["deliver"] as StepKey[]) : [])] };
     case "ACCEPTANCE_PENDING": {
-      const needDelivery = o.workshop && o.deliveriesSigned === 0;
+      const needDelivery = o.workshop && o.deliveriesSigned === 0 && !o.simple; // 简易维修: straight to the pick-up signature
       return { primary: needDelivery ? "deliver" : "accept", also: needDelivery ? ["accept", work] : o.workshop ? ["deliver", work] : [work] };
     }
     case "ACCEPTED": return { primary: "invoice", also: ["archive", "deliver"] };
-    case "INVOICED": return { primary: o.invoicesUnpaid > 0 ? "payment" : "archive", also: ["archive"] };
+    // billed on the IVTH: the tax invoice comes next, the money after it (IVTH → TITH → 回款底单 → RCTH)
+    case "INVOICED": return o.taxDue ? { primary: "invoice", also: ["archive"] } : { primary: o.invoicesUnpaid > 0 ? "payment" : "archive", also: ["archive"] };
     case "CLOSED": return { primary: null, also: ["archive"] };
     default: return { primary: null, also: [] };
   }

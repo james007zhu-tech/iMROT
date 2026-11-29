@@ -132,7 +132,8 @@ export async function assertNotSettled(order: { id: string; no: string } | null 
   if (!order) return;
   if (await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) throw new Error(`ORDER_SETTLED:${order.no}`);
 }
-export const isSettled = async (orderId: string) => (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) > 0;
+// (2026-11-29) the IVTH may now go out before the tax invoice: the first of the two settles the order
+export const isSettled = async (orderId: string) => (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null } })) > 0;
 
 /** What must be decided before the cost can be called clear: claims still waiting, purchase orders not yet approved and sent. */
 export async function openCostItems(order: { id: string; no: string }): Promise<string[]> {

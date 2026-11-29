@@ -4,7 +4,8 @@ import { errorCode, errorStatus } from "@/lib/errors";
 import { NextResponse } from "next/server";
 import { documentRefusalResponse, sessionScope } from "@/server/api-auth";
 import { renderDocument } from "@/server/reports";
-import { reportFileName } from "@/lib/report-name";
+import { asciiFileName, downloadFileName } from "@/lib/report-name";
+import { downloadParts, isMainReport } from "@/server/download-name";
 
 /**
  * GET /api/documents/:no/render?format=pdf|docx&template=09 — fill the DCiT template from event data and download.
@@ -27,11 +28,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }
     const ext = file.endsWith(".pdf") ? ".pdf" : ".docx";
     const body = await readFile(file);
     const t = await getTranslations("ui");
-    const local = reportFileName(no, t.has(`rpt${r.template}`) ? t(`rpt${r.template}`) : "", ext);
+    // 表单名_客户简称_设备/项目简称 (朱总 2026-11-29); a second report under the same number adds its own name
+    const supplierId = u.searchParams.get("supplier") ?? undefined;
+    const parts = await downloadParts(no, { supplierId });
+    const main = isMainReport(parts.type, u.searchParams.get("template"));
+    const local = downloadFileName({ no, report: main ? undefined : t.has(`rpt${r.template}`) ? t(`rpt${r.template}`) : r.fileBase.split("_").slice(1).join("-"), party: parts.party, subject: parts.subject }, ext);
+    const plain = asciiFileName(main ? local : downloadFileName({ no, report: r.fileBase.split("_").slice(1).join("-"), party: parts.party, subject: parts.subject }, ext));
     return new NextResponse(new Uint8Array(body), {
       headers: {
         "content-type": ext === ".pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "content-disposition": `${u.searchParams.get("inline") && ext === ".pdf" ? "inline" : "attachment"}; filename="${r.fileBase}${ext}"; filename*=UTF-8''${encodeURIComponent(local)}`,
+        "content-disposition": `${u.searchParams.get("inline") && ext === ".pdf" ? "inline" : "attachment"}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(local)}`,
         "cache-control": "no-store",
         "x-unfilled-placeholders": r.unfilled.join(","),
       },

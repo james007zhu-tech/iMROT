@@ -17,7 +17,17 @@ describe("单据链", () => {
     const c = chainOf("REPAIR", [{ no: "QTTH1", type: "QT" }, { no: "INTH1", type: "IN" }, { no: "RPTH1", type: "RP" }], { customerPo: "PO-778", acceptance: "2026-11-10" });
     expect(c.find((x) => x.key === "CPO")!.docs[0].no).toBe("PO-778");
     expect(c.find((x) => x.key === "AC")!.done).toBe(true);
-    expect(c.find((x) => x.next)!.key).toBe("TI");
+    expect(c.find((x) => x.next)!.key).toBe("IV"); // 2026-11-29: a repair is billed on the IVTH first, the TITH follows
+  });
+  it("bills the service businesses on the IVTH before the TITH, goods on both together", () => {
+    const keys = (m: keyof typeof CHAINS) => CHAINS[m].map((x) => x.key).join(">");
+    for (const m of ["REPAIR", "PARTNER_REPAIR", "MAINTENANCE", "SERVICE_CONSULTING"] as const) expect(keys(m).endsWith("IV>TI>RC")).toBe(true);
+    expect(keys("DOMESTIC_TRADE").endsWith("TI>IV>RC")).toBe(true);
+  });
+  it("简易维修 drops the DNTH — unless one was written anyway", () => {
+    expect(chainOf("REPAIR", [], { simple: true }).some((x) => x.key === "DN")).toBe(false);
+    expect(chainOf("REPAIR", [{ no: "DN1", type: "DN" }], { simple: true }).some((x) => x.key === "DN")).toBe(true);
+    expect(chainOf("REPAIR", []).some((x) => x.key === "DN")).toBe(true);
   });
   it("keeps several documents of one type together", () => {
     const c = chainOf("DOMESTIC_TRADE", [{ no: "DN1", type: "DN" }, { no: "DN2", type: "DN" }]);

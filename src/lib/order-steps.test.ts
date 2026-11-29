@@ -12,6 +12,11 @@ describe("next step", () => {
     expect(nextSteps({ ...base, status: "ACCEPTANCE_PENDING", workshop: true }).primary).toBe("deliver");
     expect(nextSteps({ ...base, status: "ACCEPTANCE_PENDING", workshop: true, deliveriesSigned: 1 }).primary).toBe("accept");
     expect(nextSteps({ ...base, status: "ACCEPTANCE_PENDING" }).primary).toBe("accept");
+    // 简易维修 (2026-11-29): a workshop job goes straight to the pick-up signature, no DNTH first
+    expect(nextSteps({ ...base, status: "ACCEPTANCE_PENDING", workshop: true, simple: true }).primary).toBe("accept");
+    // 请款和税票分开: billed on the IVTH → the tax invoice is next, then the money
+    expect(nextSteps({ ...base, status: "INVOICED", invoicesUnpaid: 1, taxDue: true }).primary).toBe("invoice");
+    expect(nextSteps({ ...base, status: "INVOICED", invoicesUnpaid: 1 }).primary).toBe("payment");
   });
   it("contract maintenance goes straight to the PMTH form", () => {
     expect(nextSteps({ ...base, kind: "CONTRACT", status: "ASSIGNED" }).primary).toBe("maintain");

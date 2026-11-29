@@ -1,5 +1,6 @@
 import { Icon } from "@/components/Icon";
 import { can, hasRole } from "@/lib/caps";
+import { fileSeg, shortName } from "@/lib/report-name";
 import { redirect } from "next/navigation";
 import { customerScope, orderScope } from "@/server/scope";
 import { localIso } from "@/lib/dates";
@@ -63,6 +64,19 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     const s = (k: string) => String(f.get(k) ?? "").trim() || undefined;
     await guarded(async () => { await mayChange(code); await addContact(code, { name: s("name") ?? "", title: s("title"), plantCode: s("plant"), phone: s("phone"), lineId: s("line"), email: s("email"), birthday: s("birthday"), portalLogin: s("login"), portalPassword: s("pw") }); }, `/customers/${code}`);
   }
+  // 英文简称 (朱总 2026-11-29): the middle part of every download's file name
+  async function setShort(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      await mayChange(code);
+      const me = await currentEmployee();
+      const v = fileSeg(String(f.get("shortName") ?? ""), 24);
+      if (v && /[^\x20-\x7E]/.test(v)) throw new Error("SHORT_NAME_ENGLISH");
+      await prisma.customer.update({ where: { code }, data: { shortName: v || null } });
+      await prisma.auditLog.create({ data: { actorId: me.id, action: "CUSTOMER_SHORT_NAME", target: code, detail: { shortName: v || null } } });
+      return "saved";
+    }, `/customers/${code}`);
+  }
   async function setSales(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -115,6 +129,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           {full && <Field label={t("termDays")}><Value>{c.paymentTermDays} · {c.defaultCurrency}{c.monthlyStatement ? ` · ${u("monthlyCustomer")}` : ""}</Value></Field>}
           <Field label={u("legalEntity")}><Value>{c.entity.code}</Value></Field>
           <Field label={t("phone")}><Value>{c.phone ?? "—"}</Value></Field>
+          <Field label={u("shortNameLabel")}>{mayEdit ? <form action={setShort} data-nodraft className="flex gap-2"><input name="shortName" defaultValue={c.shortName ?? ""} placeholder={shortName(c.name) || c.code} maxLength={24} className={`${inputCls} font-mono`} /><button className={btnGhost}>{t("save")}</button></form> : <Value><span className="font-mono">{c.shortName || shortName(c.name) || c.code}</span></Value>}<span className="mt-1 block text-xs text-navy/60">{u("shortNameHint", { example: `QTTH…_${c.shortName || shortName(c.name) || c.code}_G120C.pdf` })}</span></Field>
         </Grid>
         {full && files.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{files.map((f) => <a key={f.url} href={f.url} target="_blank" className="rounded-full border border-navy/35 bg-white px-2.5 py-0.5 font-semibold"><Icon name="doc" /> {f.kind} · {f.name}</a>)}</div>}
       </Card>

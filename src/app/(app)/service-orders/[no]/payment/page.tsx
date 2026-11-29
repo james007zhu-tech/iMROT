@@ -14,6 +14,7 @@ import { businessClosureOn } from "@/lib/closure";
 import { prisma } from "@/lib/db";
 import { Alert, Card, Field, Grid, Table, Tag, btnGhost, inputCls } from "@/components/ui";
 import { StepPage, atts, dayNow, loadOrder, num, str } from "../_shell";
+import { billsBeforeTax } from "@/lib/modes";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,9 @@ export default async function Payment({ params, searchParams }: { params: Promis
   const today = localIso(new Date())!.slice(0, 10);
   const outstanding = (i: (typeof order.invoices)[number]) => Number(i.amountDue) - Number(i.paidAmount ?? 0) - Number(i.whtAmount ?? 0);
   const acct = new Map(accounts.map((a) => [a.id, a.label]));
-  const unpaid = order.invoices.filter((i) => !i.cancelledAt && outstanding(i) > 0.004);
+  // 请款和税票分开 (朱总 2026-11-29: IVTH → TITH → 回款底单 → RCTH): an IVTH still without its tax invoice is not collected yet
+  const waitsTax = billsBeforeTax(order.mode) ? order.invoices.filter((i) => !i.cancelledAt && !i.taxInvoiceId && outstanding(i) > 0.004) : [];
+  const unpaid = order.invoices.filter((i) => !i.cancelledAt && outstanding(i) > 0.004 && !waitsTax.includes(i));
   const receipts = await prisma.receipt.findMany({ where: { invoiceId: { in: order.invoices.map((i) => i.id) } }, orderBy: { receivedAt: "asc" }, include: { invoice: { select: { no: true } } } });
   // 收款三步、两人 (朱总 2026-11-18): ask → the MD approves → confirm with the bank slip
   const requests = await prisma.receiptRequest.findMany({ where: { invoiceId: { in: order.invoices.map((i) => i.id) } }, orderBy: { requestedAt: "asc" }, include: { invoice: { select: { no: true, currency: true } } } });
@@ -123,7 +126,8 @@ export default async function Payment({ params, searchParams }: { params: Promis
           </Grid>
         </Card>
       </form>}
-      {unpaid.length === 0 && live.length === 0 && <p className="rounded-lg border border-navy/20 bg-white px-3 py-2 text-sm">{u("nothingToCollect")}</p>}
+      {waitsTax.length > 0 && <Alert>{u("rcNeedsTi", { list: waitsTax.map((i) => i.no).join("、") })} <a href={`/service-orders/${no}/invoice`} className="font-semibold underline">{u("step_taxAfterBill")} →</a></Alert>}
+      {unpaid.length === 0 && live.length === 0 && waitsTax.length === 0 && <p className="rounded-lg border border-navy/20 bg-white px-3 py-2 text-sm">{u("nothingToCollect")}</p>}
       {unpaid.length > 0 && fin && <form id="start" action={ask}>
         <Card title={u("rcStart")}>
           <Grid>

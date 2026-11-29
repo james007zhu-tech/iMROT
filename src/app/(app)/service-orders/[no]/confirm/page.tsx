@@ -6,6 +6,8 @@ import { saveUpload } from "@/lib/uploads";
 import { guarded } from "@/lib/action-result";
 import { Card, Field, Grid, Table, inputCls } from "@/components/ui";
 import { StepPage, atts, loadOrder, num, str } from "../_shell";
+import { simpleFlowAllowed } from "@/lib/modes";
+import { btnPrimary } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +28,20 @@ export default async function Confirm({ params, searchParams }: { params: Promis
       return { ok: no, to: `/service-orders/${no}` };
     }, `/service-orders/${no}/confirm`);
   }
-  return (
-    <StepPage order={order} title={u("step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={u("confirmStart")}>
+  // 简易维修 (朱总 2026-11-29): most repairs have no PO of the customer's — one click says the customer agreed and the work
+  // starts. The PO form stays below for the customers who send one (中策): that order keeps the DNTH and the acceptance.
+  const simple = simpleFlowAllowed(order.mode);
+  async function agree(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee(); await assertOrderAccess(me, no);
+      const files: { name: string; url: string; kind: string }[] = [];
+      for (const x of f.getAll("proof")) if (x instanceof File && x.size > 0) files.push({ ...(await saveUpload(x, "po")), name: x.name, kind: "PO" });
+      await confirmCustomerPo({ no, actorCode: me.code, poLines: [], attachments: files, note: str(f, "how"), agreed: true });
+      return { ok: no, to: `/service-orders/${no}` };
+    }, `/service-orders/${no}/confirm`);
+  }
+  const poForm = (
       <form id="f" action={save} className="space-y-4">
         <Card title={u("customerPo")}>
           <Grid>
@@ -42,7 +56,22 @@ export default async function Confirm({ params, searchParams }: { params: Promis
           </Table>
           <p className="text-xs text-navy/70">{u(order.mode === "SERVICE_CONSULTING" ? "poLinesNoteService" : "poLinesNote")}</p>
         </Card>
+        {simple && <button className={btnPrimary}>{u("confirmStart")}</button>}
       </form>
+  );
+  return (
+    <StepPage order={order} title={u(simple ? "step_confirmOrAgree" : "step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={simple ? "" : u("confirmStart")}>
+      {simple && <Card title={u("agreeTitle")} accent>
+        <p className="text-sm">{u("agreeSay")}</p>
+        <form action={agree} data-nodraft className="mt-3 space-y-3">
+          <Grid>
+            <Field label={u("agreeHow")}><input name="how" placeholder={u("agreeHowPh")} className={inputCls} /></Field>
+            <Field label={u("agreeProof")}><input name="proof" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
+          </Grid>
+          <button className={btnPrimary}>{u("agreeBtn")}</button>
+        </form>
+      </Card>}
+      {simple ? <details open={!!order.customerRef} className="rounded-xl border bg-white"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">{u("poFormalTitle")}</summary><div className="space-y-4 px-4 pb-4"><p className="text-sm text-navy/75">{u("poFormalSay")}</p>{poForm}</div></details> : poForm}
     </StepPage>
   );
 }

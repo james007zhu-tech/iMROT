@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { documentRefusalResponse, sessionScope } from "@/server/api-auth";
+import { asciiFileName, downloadFileName } from "@/lib/report-name";
+import { downloadParts } from "@/server/download-name";
 
 const OUT = process.env.DOCS_DIR ?? path.join(process.cwd(), "uploads", "documents");
 
@@ -16,7 +18,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ no: string }> 
   if (refused) return refused;
   try {
     const body = await readFile(path.join(OUT, `${no}.pdf`));
-    return new NextResponse(body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${no}.pdf"` } });
+    const base = no.replace(/-(th|zh|en)$/, ""), parts = await downloadParts(base), name = downloadFileName({ no: base, party: parts.party, subject: parts.subject }, ".pdf"); // 表单名_客户简称_设备/项目简称
+    return new NextResponse(body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${asciiFileName(name)}"; filename*=UTF-8''${encodeURIComponent(name)}` } });
   } catch {
     return NextResponse.json({ error: "not rendered yet" }, { status: 404 });
   }
