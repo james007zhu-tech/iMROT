@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 const STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"] as const;
 
 /** 费用报销: one's own claims; a manager also sees and decides their people's; the MD and finance see all and pay. */
+import { NavTitle } from "@/components/NavTitle";
 export default async function Expenses({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; status?: string; no?: string }> }) {
   const { ok, error, status, no } = await searchParams;
   const [t, me, locale] = await Promise.all([getTranslations("ops"), currentEmployee(), getLocale()]);
@@ -24,7 +25,7 @@ export default async function Expenses({ searchParams }: { searchParams: Promise
   const openSum = rows.filter((r) => r.status === "APPROVED").reduce((s, r) => s + Number(r.amount), 0);
   return (
     <div className="space-y-4">
-      <PageHeader title={t("expTitle")} badge={<>{waiting > 0 && <Tag hot>{t("expWaiting", { n: waiting })}</Tag>}{openSum > 0 && <Tag>{t("expToPay", { amount: money(openSum) })}</Tag>}</>} newHref="/finance/expenses/new" newLabel={t("expNew")} />
+      <PageHeader title={<NavTitle k="expenses" />} badge={<>{waiting > 0 && <Tag hot>{t("expWaiting", { n: waiting })}</Tag>}{openSum > 0 && <Tag>{t("expToPay", { amount: money(openSum) })}</Tag>}</>} newHref="/finance/expenses/new" newLabel={t("expNew")} />
       <Flash ok={ok} error={error} />
       <div className="flex flex-wrap gap-1.5 text-sm">
         <Link href="/finance/expenses" className={`rounded-full border px-3 py-1 ${!st ? "border-navy bg-navy text-white" : "border-navy/30 bg-white"}`}>{t("all")}</Link>

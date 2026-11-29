@@ -14,6 +14,7 @@ const PAGE = 20;
 
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; customerId?: string; brand?: string; type?: string; age?: string; page?: string; sort?: string }> }) {
   const { q, status, customerId, brand, type, age, page, sort } = await searchParams;
   const so = sortOf<Prisma.AssetOrderByWithRelationInput>(sort, { created: (d) => ({ createdAt: d }), code: (d) => ({ code: d }), serial: (d) => ({ serialNumber: d }), customer: (d) => ({ customer: { name: d } }), status: (d) => ({ status: d }), type: (d) => ({ type: d }) }, "-created", { q, status, customerId, brand, type, age });
@@ -70,7 +71,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
   const qs = (n: number) => `?${new URLSearchParams({ ...(q ? { q } : {}), ...(status ? { status } : {}), ...(customerId ? { customerId } : {}), ...(brand ? { brand } : {}), ...(type ? { type } : {}), ...(age ? { age } : {}), ...(so.key ? { sort: so.key } : {}), page: String(n) })}`;
   return (
     <div className="space-y-4">
-      <PageHeader title={t("assets")} badge={<Tag>{ts("IN_SERVICE")} {count("IN_SERVICE")} · {u("underService")} {count("REPAIR") + count("MAINTENANCE") + count("OVERHAUL") + count("ACCEPTANCE")} · {ts("SPARE")} {count("SPARE")}</Tag>}
+      <PageHeader title={<NavTitle k="assets" />} badge={<Tag>{ts("IN_SERVICE")} {count("IN_SERVICE")} · {u("underService")} {count("REPAIR") + count("MAINTENANCE") + count("OVERHAUL") + count("ACCEPTANCE")} · {ts("SPARE")} {count("SPARE")}</Tag>}
         actions={<><Link href="/series" className={btnGhost}>{u("kbSeriesTitle")}</Link><Link href="/fault-codes" className={btnGhost}>{u("kbLibrary")}</Link><Link href="/models" className={btnGhost}>{u("modelLibrary")}</Link></>} newHref="/assets/new" newLabel={u("newAsset")} />
       <div className="grid gap-3 md:grid-cols-3">
         <Panel title={u("boardByBrand")} rows={byBrand} k="brand" active={brand} label={(k) => brandOf.get(k) ?? k} />

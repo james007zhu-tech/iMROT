@@ -1,6 +1,7 @@
 /**
  * 单据中心 (朱总 2026-11-10: "之前设计的表单都应该在很直观的地方找得到") — where each numbered document lives:
- * its list is /documents?type=XX, a row opens the document on its order, and "+ new" leads to the form:
+ * its list is /documents?type=XX, a row opens the document itself (/doc/<no> — its content, not the order's status page;
+ * 朱总 2026-11-29), and "+ new" leads to the form:
  * either a page of its own, or the step of an order that is ready for it.
  */
 export interface DocPlace {
@@ -17,11 +18,11 @@ export interface DocPlace {
 const onOrder = (tail = "") => (no: string, order?: string | null) => (order ? `/service-orders/${order}${tail}` : `/search?q=${no}`);
 
 export const DOC_PLACES: Record<string, DocPlace> = {
-  QT: { nav: "opportunities", open: (no) => `/service-orders/${no}`, newHref: "/service-orders/new" },
-  ER: { nav: "receiving", open: (no, order) => (order ? `/service-orders/${order}` : `/search?q=${no}`), newHref: "/receiving/new", step: { path: "receive", statuses: ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS"], modes: ["REPAIR", "PARTNER_REPAIR", "MAINTENANCE"] } },
-  IN: { nav: "inspectionReports", open: onOrder(), newHref: "/inspections/new", step: { path: "inspect", statuses: ["RECEIVED", "ASSIGNED", "DIAGNOSING"], modes: ["REPAIR", "PARTNER_REPAIR", "MAINTENANCE"] } },
-  RP: { nav: "repairReports", open: onOrder(), step: { path: "repair", statuses: ["IN_PROGRESS"], modes: ["REPAIR"] } },
-  PM: { nav: "maintenanceReports", open: onOrder(), step: { path: "maintain", statuses: ["IN_PROGRESS"], modes: ["MAINTENANCE"] } },
+  QT: { nav: "opportunities", open: (no) => `/doc/${no}`, newHref: "/service-orders/new" },
+  ER: { nav: "receiving", open: (no) => `/doc/${no}`, newHref: "/receiving/new", step: { path: "receive", statuses: ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS"], modes: ["REPAIR", "PARTNER_REPAIR", "MAINTENANCE"] } },
+  IN: { nav: "inspectionReports", open: (no) => `/doc/${no}`, newHref: "/inspections/new", step: { path: "inspect", statuses: ["RECEIVED", "ASSIGNED", "DIAGNOSING"], modes: ["REPAIR", "PARTNER_REPAIR", "MAINTENANCE"] } },
+  RP: { nav: "repairReports", open: (no) => `/doc/${no}`, step: { path: "repair", statuses: ["IN_PROGRESS"], modes: ["REPAIR"] } },
+  PM: { nav: "maintenanceReports", open: (no) => `/doc/${no}`, step: { path: "maintain", statuses: ["IN_PROGRESS"], modes: ["MAINTENANCE"] } },
   DN: { nav: "deliveryNotes", open: (no, order) => (order ? `/service-orders/${order}/deliver/${no}` : `/search?q=${no}`), step: { path: "deliver", statuses: ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED", "DECLINED"] } },
   PR: { nav: "inquiries", open: (no) => `/purchasing/inquiries/${no}`, newHref: "/purchasing/inquiries/new" },
   PO: { nav: "purchaseOrders", open: (no) => `/purchasing/orders/${no}`, newHref: "/purchasing/orders/new" },
@@ -31,6 +32,7 @@ export const DOC_PLACES: Record<string, DocPlace> = {
   IV: { nav: "billing", open: onOrder("/invoice"), step: { path: "invoice", statuses: ["ACCEPTED", "DECLINED"] } },
   TI: { nav: "taxInvoices", open: onOrder("/invoice"), step: { path: "invoice", statuses: ["ACCEPTED", "DECLINED"] } },
   RC: { nav: "receipts", open: onOrder("/payment"), step: { path: "payment", statuses: ["INVOICED"] } },
+  CN: { nav: "creditNotes", open: onOrder("/invoice") },
   PV: { nav: "paymentVouchers", open: () => "/finance/payables", newHref: "/finance/payables" },
   BL: { nav: "statements", open: (no) => `/statements/${no}`, newHref: "/statements/new" },
 };

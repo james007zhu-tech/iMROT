@@ -16,6 +16,7 @@ const day = (v: Date | null | undefined) => (v ? localIso(v)!.slice(0, 10) : "�
 /** OPD · employees — the MD sees the list; everyone else lands on their own file (decision 2026-11-08). */
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function People({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; all?: string; sort?: string }> }) {
   const { ok, error, all, sort } = await searchParams;
   const so = sortOf<Prisma.EmployeeOrderByWithRelationInput>(sort, { code: (d) => ({ code: d }), name: (d) => ({ name: d }), role: (d) => ({ role: d }), joined: (d) => ({ joinedAt: { sort: d, nulls: "last" } }) }, "code", { all });
@@ -30,7 +31,7 @@ export default async function People({ searchParams }: { searchParams: Promise<{
   const status = (e: (typeof employees)[number]) => e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   return (
     <div className="space-y-4">
-      <PageHeader title={t("employees")} badge={<><Tag>{employees.filter((e) => e.active).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref="/people/new" newLabel={t("newEmployee")}
+      <PageHeader title={<NavTitle k="talent" />} badge={<><Tag>{employees.filter((e) => e.active).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref="/people/new" newLabel={t("newEmployee")}
         actions={<><Link href="/people/overtime" className="text-sm text-blue hover:underline">{t("overtime")}</Link><Link href={all ? "/people" : "/people?all=1"} className="text-sm text-blue hover:underline">{all ? t("empShowActive") : t("empShowAll")}</Link></>} />
       <Flash ok={ok} error={error} />
       <div className="rounded-xl border bg-white p-2">

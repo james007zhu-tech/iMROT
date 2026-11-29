@@ -9,6 +9,7 @@ import { PageHeader, Table, Tag, btnGhost, inputCls } from "@/components/ui";
 export const dynamic = "force-dynamic";
 
 /** 50 ทวิ WTTH — every withholding certificate: number, day, payee, kind of income, amount, tax, its PVTH, state; the month exports for ภ.ง.ด.3 / ภ.ง.ด.53 (派修单 v4 A). Finance and the MD. */
+import { NavTitle } from "@/components/NavTitle";
 export default async function WhtList({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const sp = await searchParams;
   const [u, me] = await Promise.all([getTranslations("ui"), currentEmployee()]);
@@ -20,7 +21,7 @@ export default async function WhtList({ searchParams }: { searchParams: Promise<
   const m = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return (
     <div className="space-y-4">
-      <PageHeader title="50 ทวิ WTTH" badge={<Tag>{month}</Tag>} actions={<span className="flex gap-2">{(["3", "53"] as const).map((k) => <a key={k} href={`/tax/wht/export?month=${month}&pnd=${k}`} className={btnGhost}>{u("whtExport", { form: `ภ.ง.ด.${k}` })}</a>)}</span>} />
+      <PageHeader title={<NavTitle k="wht" />} badge={<Tag>{month}</Tag>} actions={<span className="flex gap-2">{(["3", "53"] as const).map((k) => <a key={k} href={`/tax/wht/export?month=${month}&pnd=${k}`} className={btnGhost}>{u("whtExport", { form: `ภ.ง.ด.${k}` })}</a>)}</span>} />
       <form className="flex items-end gap-2"><label className="text-xs text-navy/70">{u("leaveMonth")}<input name="month" type="month" defaultValue={month} className={`${inputCls} mt-1 block`} /></label><button className={btnGhost}>{u("auditShow")}</button></form>
       <div className="rounded-xl border bg-white p-2">
         <Table head={[u("whtNo"), u("auditDay"), u("whtPayee"), u("whtType"), u("whtBase"), u("payWhtAmount"), "PVTH", u("whtForm"), u("whtStateCol")]}>

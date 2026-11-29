@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
  * 培训 (the T of iMROT, inside the company): each person's training record and the level they reached. Courses
  * themselves live in iMROT-T; this page keeps who learned what, with what result, and which certificates run out.
  */
+import { NavTitle } from "@/components/NavTitle";
 export default async function Training({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; who?: string }> }) {
   const { ok, error, who } = await searchParams;
   const [t, me, locale] = await Promise.all([getTranslations("ops"), currentEmployee(), getLocale()]);
@@ -34,7 +35,7 @@ export default async function Training({ searchParams }: { searchParams: Promise
   const shown = who ? rows.filter((r) => r.employee.code === who) : rows;
   return (
     <div className="space-y-4">
-      <PageHeader title={t("trTitle")} newHref="/people/training/new" newLabel={t("trNew")} />
+      <PageHeader title={<NavTitle k="training" />} newHref="/people/training/new" newLabel={t("trNew")} />
       <Flash ok={ok} error={error} />
       <Card title={t("trBoard", { year })}>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

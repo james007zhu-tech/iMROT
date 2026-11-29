@@ -219,14 +219,24 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
 
       {asset.model && (
         <Section title={t("knowledge")}>
-          <div className="grid gap-4 md:grid-cols-3 text-sm">
-            <div><h3 className="mb-1 font-semibold">{t("faultCodes")}</h3>
-              <ul>{[...asset.model.series.faultCodes, ...asset.model.faultCodes].map((f) => <li key={f.id}><span className="font-mono">{f.code}</span> {f.title}{f.firstChecks ? ` — ${f.firstChecks}` : ""}</li>)}{asset.model.series.faultCodes.length + asset.model.faultCodes.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul></div>
-            <div><h3 className="mb-1 font-semibold">{t("maintenanceStandards")}</h3>
-              <ul>{[...asset.model.series.maintenanceStandards, ...asset.model.maintenanceStandards].map((m) => <li key={m.id}>{m.item}{m.intervalMonths ? ` · ${m.intervalMonths} ${t("months")}` : ""}{m.intervalHours ? ` · ${m.intervalHours} h` : ""}</li>)}{asset.model.series.maintenanceStandards.length + asset.model.maintenanceStandards.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul></div>
-            <div><h3 className="mb-1 font-semibold">{t("bom")}</h3>
-              <ul>{asset.model.bom.map((b) => <li key={b.id}><Link className="font-mono text-blue underline" href={`/parts/${b.part.sku}`}>{b.part.sku}</Link> {b.part.name} ×{b.qty}</li>)}{asset.model.bom.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul></div>
-          </div>
+          {/* 预览 (朱总 2026-11-29: "同型号知识不必穷举，留 3 行常用的栏目的预览即可"): three lines per column, the rest behind a link */}
+          {(() => {
+            const fc = [...asset.model.series.faultCodes, ...asset.model.faultCodes], ms = [...asset.model.series.maintenanceStandards, ...asset.model.maintenanceStandards], bom = asset.model.bom;
+            const more = (n: number, href: string) => (n > 3 ? <Link href={href} className="mt-1 inline-block text-[13px] font-semibold text-blue hover:underline">{t("knowledgeAll", { n })} →</Link> : null);
+            return (
+              <div className="grid gap-4 md:grid-cols-3 text-sm">
+                <div><h3 className="mb-1 font-semibold">{t("faultCodes")}</h3>
+                  <ul>{fc.slice(0, 3).map((f) => <li key={f.id} className="truncate"><span className="font-mono">{f.code}</span> {f.title}</li>)}{fc.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul>
+                  {more(fc.length, `/series/${asset.model.series.id}`)}</div>
+                <div><h3 className="mb-1 font-semibold">{t("maintenanceStandards")}</h3>
+                  <ul>{ms.slice(0, 3).map((m) => <li key={m.id} className="truncate">{m.item}{m.intervalMonths ? ` · ${m.intervalMonths} ${t("months")}` : ""}{m.intervalHours ? ` · ${m.intervalHours} h` : ""}</li>)}{ms.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul>
+                  {more(ms.length, `/series/${asset.model.series.id}`)}</div>
+                <div><h3 className="mb-1 font-semibold">{t("bom")}</h3>
+                  <ul>{bom.slice(0, 3).map((b) => <li key={b.id} className="truncate"><Link className="font-mono text-blue underline" href={`/parts/${b.part.sku}`}>{b.part.sku}</Link> {b.part.name} ×{b.qty}</li>)}{bom.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul>
+                  {more(bom.length, `/models/${asset.model.id}`)}</div>
+              </div>
+            );
+          })()}
         </Section>
       )}
       {photos.length > 0 && (

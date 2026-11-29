@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 const SIZE = 100;
 
 /** 故障代码库 — every series' codes in one list: search, filter, bulk review; the MD publishes from here. */
+import { NavTitle } from "@/components/NavTitle";
 export default async function FaultCodes({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const me = await currentEmployee();
@@ -28,7 +29,7 @@ export default async function FaultCodes({ searchParams }: { searchParams: Promi
   const back = qs({});
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/series", label: u("kbSeriesTitle") }} title={u("kbLibrary")} badge={<Tag>{total}</Tag>}
+      <PageHeader back={{ href: "/series", label: u("kbSeriesTitle") }} title={<NavTitle k="knowledge" />} badge={<Tag>{total}</Tag>}
         actions={<><Link href="/fault-codes/import" className={btnGhost}>{u("kbImport")}</Link><Link href="/faults" className={btnGhost} target="_blank">{u("kbPublicSite")}</Link></>}
         newHref="/fault-codes/new" newLabel={u("kbNewCode")} />
       <Flash ok={sp.ok} error={sp.error} />

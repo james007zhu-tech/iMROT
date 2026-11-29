@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
  * 加班 (OPD, 2026-11-09). Everyone: apply before the work, confirm the actual hours after it, withdraw. Managers and the MD:
  * approve. The MD: the month-end results (closed automatically on the 1st, Bangkok time) — amounts are salary data, MD only.
  */
+import { NavTitle } from "@/components/NavTitle";
 export default async function Overtime({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; om?: string; os?: string; oe?: string }> }) {
   const sp = await searchParams, { ok, error } = sp;
   const [t, u, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), currentEmployee()]);
@@ -53,7 +54,7 @@ export default async function Overtime({ searchParams }: { searchParams: Promise
   const prevClosed = months.some((m) => m.month === previousMonth);
   return (
     <div className="space-y-4">
-      <PageHeader back={md ? { href: "/people", label: u("backToEmployees") } : { href: `/people/${me.code}`, label: me.code }} title={u("overtime")} badge={pending.length ? <Tag hot>{u("otPendingCount", { n: pending.length })}</Tag> : null} />
+      <PageHeader back={md ? { href: "/people", label: u("backToEmployees") } : { href: `/people/${me.code}`, label: me.code }} title={<NavTitle k="overtime" />} badge={pending.length ? <Tag hot>{u("otPendingCount", { n: pending.length })}</Tag> : null} />
       <Flash ok={ok} error={error} />
 
       <Card title={u("otApply")}>

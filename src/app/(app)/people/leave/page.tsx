@@ -17,6 +17,7 @@ export const dynamic = "force-dynamic";
  * three days or more), see the balance of the year, withdraw. The approver: one tap. HR and the MD: everyone's balance
  * and the month's sheet, unpaid days in red — the payroll takes those off by itself (月薪 ÷ 30 × 天数).
  */
+import { NavTitle } from "@/components/NavTitle";
 export default async function Leave({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; month?: string }> }) {
   const sp = await searchParams;
   const [t, u, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), currentEmployee()]);
@@ -35,7 +36,7 @@ export default async function Leave({ searchParams }: { searchParams: Promise<{ 
   const paid = LEAVE_TYPES.filter((k) => k !== "UNPAID");
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/me", label: me.code }} title={u("leaveTitle")} />
+      <PageHeader back={{ href: "/me", label: me.code }} title={<NavTitle k="leave" />} />
       <Flash ok={sp.ok} error={sp.error} />
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">

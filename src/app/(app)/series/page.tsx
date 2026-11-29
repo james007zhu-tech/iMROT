@@ -8,6 +8,7 @@ import { PageHeader, Table, Tag, btnGhost } from "@/components/ui";
 export const dynamic = "force-dynamic";
 
 /** 产品系列 — the data dictionary (mockup v0.1 screen 2): per series its models, machines on file and fault codes. */
+import { NavTitle } from "@/components/NavTitle";
 export default async function SeriesList({ searchParams }: { searchParams: Promise<{ brand?: string; all?: string; q?: string; life?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
@@ -15,7 +16,7 @@ export default async function SeriesList({ searchParams }: { searchParams: Promi
   const chip = (on: boolean) => `rounded-full border px-3 py-1 text-sm ${on ? "border-blue bg-tint font-semibold text-navy" : "border-navy/25 bg-white text-navy/80"}`;
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/assets", label: t("nav_alm") }} title={u("kbSeriesTitle")} badge={<Tag>{u("kbDictionary")}</Tag>}
+      <PageHeader back={{ href: "/assets", label: t("nav_alm") }} title={<NavTitle k="series" />} badge={<Tag>{u("kbDictionary")}</Tag>}
         actions={<><Link href="/fault-codes" className={btnGhost}>{u("kbLibrary")}</Link><Link href="/models" className={btnGhost}>{u("modelLibrary")}</Link></>}
         newHref="/series/new" newLabel={u("kbNewSeries")} />
       <Flash ok={sp.ok} error={sp.error} />

@@ -68,7 +68,7 @@ export default async function ServiceReports({ searchParams }: { searchParams: P
       <Table head={[so.th("no", r("reportNo")), so.th("date", r("date")), so.th("asset", t("assetCode")), so.th("customer", t("customer")), so.th("order", r("order")), so.th("engineer", r("engineer")), r(kind === "inspection" ? "gistInspection" : kind === "repair" ? "gistRepair" : "gistMaintenance")]}>
         {rows.map((x) => (
           <tr key={x.href + x.no}>
-            <td className="whitespace-nowrap font-mono"><Link href={x.href} className="text-blue hover:underline">{x.no}</Link>{x.draft ? <span className="ml-1 text-xs text-[#9A5B00]">{r("draft")}</span> : null}{x.old ? <OldTag /> : null}</td>
+            <td className="whitespace-nowrap font-mono"><Link href={x.old || x.draft ? x.href : `/doc/${x.no}`} className="text-blue hover:underline">{x.no}</Link>{x.draft ? <span className="ml-1 text-xs text-[#9A5B00]">{r("draft")}</span> : null}{x.old ? <OldTag /> : null}</td>
             <td className="whitespace-nowrap">{x.date}</td>
             <td>{x.asset.code ? <Link href={`/assets/${x.asset.code}`} className="font-mono hover:underline">{x.asset.code}</Link> : null}<span className="block text-xs text-navy/60">{x.asset.serialNumber}</span></td>
             <td>{x.customer}</td>

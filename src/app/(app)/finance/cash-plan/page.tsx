@@ -17,6 +17,7 @@ const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 
  * 现金计划: when, how much, to whom — and what comes in. Day by day, with the balance after each day when finance
  * has typed the bank balance of the 1st. `?v=first` shows the plan as it stood when the month began.
  */
+import { NavTitle } from "@/components/NavTitle";
 export default async function CashPlanPage({ searchParams }: { searchParams: Promise<{ month?: string; v?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
   const [t, u, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), currentEmployee()]);
@@ -48,7 +49,7 @@ export default async function CashPlanPage({ searchParams }: { searchParams: Pro
   const q = (m: string) => `/finance/cash-plan?month=${m}`;
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/finance", label: t("nav_fin") }} title={u("cashPlan")} badge={<Tag>{month}</Tag>}
+      <PageHeader back={{ href: "/finance", label: t("nav_fin") }} title={<NavTitle k="cashPlan" />} badge={<Tag>{month}</Tag>}
         actions={<><Link href={q(prevMonth(month))} className={btnGhost}>‹ {prevMonth(month)}</Link><Link href={q(nextMonth(month))} className={btnGhost}>{nextMonth(month)} ›</Link><Link href="/finance/cash-plan/fixed" className={btnGhost}>{u("cashFixed")}</Link><a href={`/api/cash-plan/${month}`} className={btnGhost}>⬇ CSV</a></>} />
       <Flash ok={sp.ok} error={sp.error} />
       {live.warnings.map((w) => <p key={w} className="rounded-lg border border-alert/50 bg-alert/10 px-3 py-2 text-sm text-navy">{u(`cashWarn_${w}`, { month: prevMonth(month) })} <Link href={`/people/payroll?month=${prevMonth(month)}`} className="text-blue">{u("cashGoPayroll")}</Link></p>)}

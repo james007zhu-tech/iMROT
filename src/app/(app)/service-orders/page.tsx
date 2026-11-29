@@ -17,6 +17,7 @@ import { can } from "@/lib/caps";
 export const dynamic = "force-dynamic";
 
 import { sortOf } from "@/lib/sort";
+import { NavTitle } from "@/components/NavTitle";
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string; mode?: string; sort?: string }> }) {
   const { status, q, page, mode, sort } = await searchParams;
   const so = sortOf<Prisma.ServiceOrderOrderByWithRelationInput>(sort, { date: (d) => ({ reportedAt: d }), no: (d) => ({ no: d }), customer: (d) => ({ customer: { name: d } }), status: (d) => ({ status: d }), mode: (d) => ({ mode: d }), total: (d) => ({ total: { sort: d, nulls: "last" as const } }) }, "-date", { q, status, mode });
@@ -46,7 +47,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const fmt = new Intl.DateTimeFormat(locale, { year: "2-digit", month: "2-digit", day: "2-digit" });
   return (
     <div className="space-y-4">
-      <PageHeader title={t("serviceOrders")} newHref="/service-orders/new" newLabel={u("newServiceOrder")} />
+      <PageHeader title={<NavTitle k="opportunities" />} newHref="/service-orders/new" newLabel={u("newServiceOrder")} />
       <form className="flex flex-wrap gap-2">
         <input name="q" defaultValue={q} placeholder={u("searchOrders")} className={`${inputCls} max-w-sm`} />
         <select name="mode" defaultValue={mode ?? ""} className={filterCls}><option value="">{u("businessMode")} ▾</option>{MODES.map((m) => <option key={m} value={m}>{u(`mode_${m}`)}</option>)}</select>
@@ -57,7 +58,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         <Table head={[so.th("no", "QTTH"), so.th("customer", t("customer")), t("assets"), t("symptom"), so.th("mode", u("businessMode")), so.th("date", t("reportedAt")), t("assignee"), so.th("status", t("status")), ...(seePrice ? [so.th("total", t("total"))] : [])]}>
           {orders.map((o) => (
             <tr key={o.id}>
-              <td><Link href={`/service-orders/${o.no}`} className="font-mono text-blue hover:underline">{o.no}</Link>{o.customerRef ? <span className="block font-mono text-xs text-navy/60">{o.customerRef}</span> : null}</td>
+              <td><Link href={`/doc/${o.no}`} className="font-mono text-blue hover:underline">{o.no}</Link>{o.customerRef ? <span className="block font-mono text-xs text-navy/60">{o.customerRef}</span> : null}</td>
               <td>{can.customerNames(me) ? o.customer.name : "—"}</td>
               <td className="font-mono">{o.assets.map((a) => a.asset.code).join(", ")}</td>
               <td className="max-w-xs">{o.reportedSymptom ? <FaultText>{o.reportedSymptom}{o.reportedAlarm ? ` ${o.reportedAlarm}` : ""}</FaultText> : ""}</td>

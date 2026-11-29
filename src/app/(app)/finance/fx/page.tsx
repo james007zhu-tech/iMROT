@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
  * reason; it then stands in front of the Bank of China rate of that day, and who, when, why and the rate it replaced are
  * kept. Documents already written keep their rate.
  */
+import { NavTitle } from "@/components/NavTitle";
 export default async function FxPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const { ok, error } = await searchParams;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
@@ -25,7 +26,7 @@ export default async function FxPage({ searchParams }: { searchParams: Promise<{
   const today = new Date().toISOString().slice(0, 10);
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/finance", label: t("nav_fin") }} title={u("fxTitle")} badge={<Tag>{u("fxBoc")}</Tag>} />
+      <PageHeader back={{ href: "/finance", label: t("nav_fin") }} title={<NavTitle k="fxRates" />} badge={<Tag>{u("fxBoc")}</Tag>} />
       <Flash ok={ok} error={error} />
       <p className="text-sm text-navy/80">{u("fxRule")}</p>
       <form action={overrideAction} className="grid max-w-3xl grid-cols-2 gap-2 rounded-xl border bg-white p-4 sm:grid-cols-4">

@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 import { sortOf } from "@/lib/sort";
 import { localIso } from "@/lib/dates";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function Parts({ searchParams }: { searchParams: Promise<{ q?: string; movement?: string; order?: string; page?: string; sort?: string }> }) {
   const { q, movement, order, page, sort } = await searchParams;
   const so = sortOf<Prisma.PartOrderByWithRelationInput>(sort, { sku: (d) => ({ sku: d }), name: (d) => ({ name: d }), brand: (d) => ({ brand: { name: d } }), cost: (d) => ({ lastCost: { sort: d, nulls: "last" } }),
@@ -41,7 +42,7 @@ export default async function Parts({ searchParams }: { searchParams: Promise<{ 
   const mvHref = `/parts/movement${movement || order ? `?${new URLSearchParams({ ...(movement ? { direction: movement } : {}), ...(order ? { order } : {}) })}` : ""}`;
   return (
     <div className="space-y-4">
-      <PageHeader title={t("parts")} badge={<Tag>{total}</Tag>} actions={<><Link href="/purchasing/inquiries" className="text-sm text-blue hover:underline">PRTH →</Link>{can.purchasing(me) && <><Link href="/purchasing/orders" className="text-sm text-blue hover:underline">POTH →</Link><Link href="/suppliers" className="text-sm text-blue hover:underline">{u("suppliers")} →</Link></>}<Link href={mvHref} className={btnGhost}>{u("newMovement")}</Link></>} newHref="/parts/new" newLabel={u("newPart")} />
+      <PageHeader title={<NavTitle k="stock" />} badge={<Tag>{total}</Tag>} actions={<><Link href="/purchasing/inquiries" className="text-sm text-blue hover:underline">PRTH →</Link>{can.purchasing(me) && <><Link href="/purchasing/orders" className="text-sm text-blue hover:underline">POTH →</Link><Link href="/suppliers" className="text-sm text-blue hover:underline">{u("suppliers")} →</Link></>}<Link href={mvHref} className={btnGhost}>{u("newMovement")}</Link></>} newHref="/parts/new" newLabel={u("newPart")} />
       <form className="flex gap-2">{so.key && <input type="hidden" name="sort" value={so.key} />}<input name="q" defaultValue={q} placeholder={u("searchParts")} className={`${inputCls} max-w-sm`} /><button className={btnGhost}>{t("search")}</button></form>
       <div className="rounded-xl border bg-white p-2">
         <Table head={[so.th("sku", t("sku")), so.th("name", t("name")), so.th("brand", t("brand")), so.th("onhand", t("onHand")), so.th("received", u("lastReceived")), t("inBoms"), ...(seeCost ? [so.th("cost", t("lastCost")), u("stockValue")] : [])]}>

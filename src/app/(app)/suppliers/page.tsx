@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 /** Suppliers — master data behind PRTH / POTH. */
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function Suppliers({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; sort?: string }> }) {
   const { ok, error, sort } = await searchParams;
   const so = sortOf<Prisma.SupplierOrderByWithRelationInput>(sort, { code: (d) => ({ code: d }), name: (d) => ({ name: d }), po: (d) => ({ orders: { _count: d } }) }, "code");
@@ -16,7 +17,7 @@ export default async function Suppliers({ searchParams }: { searchParams: Promis
   const suppliers = await prisma.supplier.findMany({ orderBy: so.orderBy, include: { _count: { select: { orders: true, quotes: true } } } });
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/parts", label: t("nav_scm") }} title={u("suppliers")} badge={<Tag>{suppliers.length}</Tag>} newHref="/suppliers/new" newLabel={u("newSupplier")} />
+      <PageHeader back={{ href: "/parts", label: t("nav_scm") }} title={<NavTitle k="suppliers" />} badge={<Tag>{suppliers.length}</Tag>} newHref="/suppliers/new" newLabel={u("newSupplier")} />
       <Flash ok={ok} error={error} />
       <div className="rounded-xl border bg-white p-2">
         <Table head={[so.th("code", "STH"), so.th("name", t("name")), t("taxId"), t("currency"), u("paymentTerms"), u("leadTime"), so.th("po", "POTH"), u("contactName")]}>

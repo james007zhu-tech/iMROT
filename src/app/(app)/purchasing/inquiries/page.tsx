@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 /** PRTH — purchase inquiries: what we asked suppliers to quote, and where each one stands. */
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function Inquiries({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; sort?: string }> }) {
   const { ok, error, sort } = await searchParams;
   const so = sortOf<Prisma.PurchaseInquiryOrderByWithRelationInput>(sort, { date: (d) => ({ createdAt: d }), no: (d) => ({ no: d }), status: (d) => ({ status: d }) }, "-date");
@@ -24,7 +25,7 @@ export default async function Inquiries({ searchParams }: { searchParams: Promis
   const rows = await prisma.purchaseInquiry.findMany({ where: own, orderBy: so.orderBy, take: 200, include: { serviceOrder: { select: { no: true } }, requestedBy: { select: { name: true } }, quotes: { select: { id: true, selected: true, subtotal: true, currency: true, supplier: { select: { name: true } } } }, orders: { select: { no: true } } } });
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/parts", label: t("nav_scm") }} title={u("inquiries")} badge={<Tag>{rows.length}</Tag>} actions={<>{can.purchase(me) && <><Link href="/purchasing/orders" className="text-sm text-blue hover:underline">POTH →</Link><Link href="/suppliers" className="text-sm text-blue hover:underline">{u("suppliers")} →</Link></>}</>} newHref="/purchasing/inquiries/new" newLabel={u("newInquiry")} />
+      <PageHeader back={{ href: "/parts", label: t("nav_scm") }} title={<NavTitle k="inquiries" />} badge={<Tag>{rows.length}</Tag>} actions={<>{can.purchase(me) && <><Link href="/purchasing/orders" className="text-sm text-blue hover:underline">POTH →</Link><Link href="/suppliers" className="text-sm text-blue hover:underline">{u("suppliers")} →</Link></>}</>} newHref="/purchasing/inquiries/new" newLabel={u("newInquiry")} />
       <Flash ok={ok} error={error} />
       <div className="rounded-xl border bg-white p-2">
         <Table head={[so.th("no", "PRTH"), so.th("status", t("status")), "QTTH", u("lines"), u("quotesReceived"), u("selectedQuote"), "POTH", u("requestedBy"), so.th("date", t("date"))]}>

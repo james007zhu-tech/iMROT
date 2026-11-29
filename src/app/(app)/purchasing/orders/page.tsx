@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 /** POTH — purchase orders and how much of each has arrived. */
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function PurchaseOrders({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; st?: string; sort?: string }> }) {
   const { ok, error, st, sort } = await searchParams;
   const so = sortOf<Prisma.PurchaseOrderOrderByWithRelationInput>(sort, { date: (d) => ({ createdAt: d }), no: (d) => ({ no: d }), status: (d) => ({ status: d }), supplier: (d) => ({ supplier: { name: d } }) }, "-date", { st });
@@ -25,7 +26,7 @@ export default async function PurchaseOrders({ searchParams }: { searchParams: P
   const rows = st ? all.filter((r) => stage(r) === st) : all;
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/parts", label: t("nav_scm") }} title={u("purchaseOrders")} badge={<Tag>{rows.length}</Tag>} actions={<><Link href="/purchasing/inquiries" className="text-sm text-blue hover:underline">PRTH →</Link><Link href="/suppliers" className="text-sm text-blue hover:underline">{u("suppliers")} →</Link></>} newHref="/purchasing/orders/new" newLabel={u("newPo")} />
+      <PageHeader back={{ href: "/parts", label: t("nav_scm") }} title={<NavTitle k="purchaseOrders" />} badge={<Tag>{rows.length}</Tag>} actions={<><Link href="/purchasing/inquiries" className="text-sm text-blue hover:underline">PRTH →</Link><Link href="/suppliers" className="text-sm text-blue hover:underline">{u("suppliers")} →</Link></>} newHref="/purchasing/orders/new" newLabel={u("newPo")} />
       <Flash ok={ok} error={error} />
       <div className="flex flex-wrap gap-2 text-sm">{["", "DRAFT", "WAIT_MD", "APPROVED", "SENT", "PARTIAL", "RECEIVED", "CANCELLED"].map((k) => <Link key={k} href={k ? `/purchasing/orders?st=${k}` : "/purchasing/orders"} className={`whitespace-nowrap rounded-full border px-3 py-1 ${(st ?? "") === k ? "border-navy bg-navy text-white" : "border-navy/30 bg-white text-navy"}`}>{k ? label(k) : t("all")} · {k ? all.filter((r) => stage(r) === k).length : all.length}</Link>)}</div>
       <div className="rounded-xl border bg-white p-2">

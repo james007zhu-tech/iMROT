@@ -288,7 +288,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
               {docs.map((d) => (
                 !docTypeAllowed(me, d.type) ? <tr key={d.id} className="text-navy/60"><td colSpan={6}>{u("finHandled")}</td></tr> :
                 <tr key={d.id}>
-                  <td className="font-mono">{d.no}</td>
+                  <td className="font-mono"><Link href={`/doc/${d.no}`} className="text-blue hover:underline">{d.no}</Link></td>
                   <td>{u(`docType_${d.type}`)}</td>
                   <td className="whitespace-nowrap">{stamp(d.issuedAt)}</td>
                   <td>{d.createdBy.name}</td>

@@ -10,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
+import { NavTitle } from "@/components/NavTitle";
 export default async function Customers({ searchParams }: { searchParams: Promise<{ q?: string; page?: string; sort?: string }> }) {
   const { q, page, sort } = await searchParams;
   const so = sortOf<Prisma.CustomerOrderByWithRelationInput>(sort, { code: (d) => ({ code: d }), name: (d) => ({ name: d }), plants: (d) => ({ plants: { _count: d } }), assets: (d) => ({ assets: { _count: d } }), orders: (d) => ({ serviceOrders: { _count: d } }) }, "code", { q });
@@ -25,7 +26,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
   const qs = (n: number) => `?${new URLSearchParams({ ...(q ? { q } : {}), ...(so.key ? { sort: so.key } : {}), page: String(n) })}`;
   return (
     <div className="space-y-4">
-      <PageHeader title={u("customers")} badge={<Tag>{total}</Tag>} newHref={can.customers(me) ? "/customers/new" : undefined} newLabel={u("newCustomer")} />
+      <PageHeader title={<NavTitle k="customers" />} badge={<Tag>{total}</Tag>} newHref={can.customers(me) ? "/customers/new" : undefined} newLabel={u("newCustomer")} />
       <form className="flex gap-2">{so.key && <input type="hidden" name="sort" value={so.key} />}<input name="q" defaultValue={q} placeholder={u("searchCustomers")} className={`${inputCls} max-w-sm`} /><button className={btnGhost}>{t("search")}</button></form>
       <div className="rounded-xl border bg-white p-2">
         <Table head={[so.th("code", "CTH"), so.th("name", t("customer")), ...(full ? [t("taxId")] : []), u("legalEntity"), so.th("plants", u("plants")), so.th("assets", t("assets")), so.th("orders", t("serviceOrders"))]}>

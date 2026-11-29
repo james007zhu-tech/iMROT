@@ -73,7 +73,7 @@ export async function StepPage({ order, title, badge, formId = "f", kind, upload
   const t = await getTranslations("common"); // error codes and field names are translated by Flash
   // every step knows what the order already holds: the upload box and the i assistant both get it (no retyping)
   const ctx = context ?? (order.no ? await orderContext(order as Order).catch(() => undefined) : undefined);
-  const back = order.back ?? { href: `/service-orders/${order.no}`, label: order.no ?? "" };
+  const back = order.back ?? { href: `/service-orders/${order.no}`, label: `${(await getTranslations("ui"))("orderOverview")} ${order.no ?? ""}` }; // a form is entered directly (朱总 2026-11-29): the way to the order's overview says what it is
   const card = brief && order.assets[0] ? await assetBriefing(order.assets[0].asset.code, { symptom: order.reportedSymptom, alarm: order.reportedAlarm, orderId: order.id }).catch(() => null) : null;
   return (
     <div className="space-y-4">
