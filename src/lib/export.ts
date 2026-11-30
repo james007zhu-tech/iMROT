@@ -64,6 +64,8 @@ export function chargeLabel(kind: ChargeKind, t: Pick<TradeTerms, "place" | "des
     case "IMPORT_CLEARANCE": return "Import clearance, duties and taxes";
   }
 }
+/** A cost in two or three words — for the note on the paper that says what is in the price of the goods. */
+export const CHARGE_SHORT: Record<ChargeKind, string> = { INLAND: "inland transport", EXPORT_CLEARANCE: "export clearance", ORIGIN_CHARGES: "origin handling", MAIN_CARRIAGE: "freight", INSURANCE: "insurance", DEST_DELIVERY: "destination delivery", UNLOADING: "unloading", IMPORT_CLEARANCE: "import clearance and duties" };
 /**
  * What the term asks for and the quote does not answer: the kinds that are neither a line with an amount nor ticked as
  * included in the goods. `lines` are the quote's cost lines ({charge, amount}).

@@ -19,6 +19,8 @@ import { RevealRows } from "@/components/RevealRows";
 import { Alert, Card, Field, btnGhost, inputCls } from "@/components/ui";
 import { marginFloor } from "@/server/modes";
 import { StepPage, loadOrder, num, str } from "../_shell";
+import { advanceOf, CHARGE_KINDS, chargeLabel, INCOTERM_CHARGES, INCOTERMS, incotermLine, type ChargeKind, type TradeTerms } from "@/lib/export";
+import { IncotermNeeds } from "@/components/IncotermNeeds";
 
 export const dynamic = "force-dynamic";
 const ROWS = 12;
@@ -29,7 +31,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const order = await loadOrder(no);
   const [t, u, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), currentEmployee()]);
   // 统一角色权限表: sales and the MD set the price; 内勤 and finance see it; the shop floor works on parts, quantities and wording only
-  const seePrice = can.price(me), seeCost = can.margin(me), edit = can.editPrice(me);
+  const seePrice = can.price(me), seeCost = can.margin(me);
+  let edit = can.editPrice(me);
   const seeHist = can.cost(me) || seeCost; // cost and what we paid before: MD, FIN (and PUR where it has the page). Sales sees neither (派修单 v4 第 2 条)
   const badCost = error?.startsWith("QUOTE_COST_REQUIRED:") || error?.startsWith("QUOTE_EST_REQUIRED:") || error?.startsWith("QUOTE_COST_PENDING:") ? error.split(":")[1].split("、").map(Number) : [];
   const items = !edit && hasRole(me, "ENGINEER") && ["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(order.status);
@@ -70,19 +73,54 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     for (const l of order.assets) lines.push({ assetCode: l.asset.code, description: "Repair", descriptionLocal: "ค่าซ่อม", qty: 1, unit: "set", unitCost: partnerCosts.get(l.asset.code) ?? null });
   }
   const fromInth = lines.some((l) => l.fromInth);
+  // 国际贸易 (朱总 2026-11-30): this page is the PFTH — the offer the customer gets. The goods are the lines below; what we
+  // bear under the Incoterm (freight, insurance …) is quoted on lines of its own, kept apart here and saved as lines
+  // that carry their kind. Until the customer agrees the terms can change with the offer; afterwards the page is read.
+  const intl = order.mode === "INTERNATIONAL_TRADE";
+  const terms = intl ? (order.tradeTerms as unknown as TradeTerms | null) : null;
+  const chargeOf = new Map<string, Row & { charge?: string | null }>();
+  if (intl) { for (const l of lines as (Row & { charge?: string | null })[]) if (l.charge) chargeOf.set(l.charge, l); lines = (lines as (Row & { charge?: string | null })[]).filter((l) => !l.charge); }
+  const pfDoc = intl ? await prisma.document.findFirst({ where: { serviceOrderId: order.id, type: "PF", voidedAt: null }, select: { no: true } }) : null;
+  const pfOwed = pfDoc ? (await prisma.invoice.count({ where: { no: pfDoc.no, cancelledAt: null } })) > 0 : false; // the customer agreed: the PFTH is owed and stays as it is
+  const termsOpen = intl && ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"].includes(order.status);
+  if (pfOwed) edit = false;
   async function save(f: FormData) {
     "use server";
     await guarded(async () => {
       const me = await currentEmployee(); await assertOrderAccess(me, no);
       const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`), partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? 0, unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`) })).filter((l) => l.description && l.qty > 0);
       if (!rows.length) throw new Error("QUOTE_NEEDS_LINE");
+      const cur0 = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { mode: true, documents: { where: { type: "PF", voidedAt: null }, select: { no: true } } } });
+      const pfi = cur0.mode === "INTERNATIONAL_TRADE" && can.editPrice(me) ? await import("@/server/export") : null;
+      let sigBefore: string | undefined;
+      if (pfi) {
+        // the costs of the Incoterm: a line each where an amount is written; what is ticked is in the price of the goods
+        const charges = CHARGE_KINDS.map((k, j) => ({ kind: k, description: str(f, `d${ROWS + j}`) ?? "", price: num(f, `p${ROWS + j}`) ?? 0, cost: num(f, `c${ROWS + j}`) })).filter((c) => c.price > 0);
+        const noCost = charges.filter((c) => c.cost == null).map((c) => c.kind);
+        if (noCost.length && (can.cost(me) || can.margin(me))) throw new Error(`CHARGE_COST:${noCost.join(",")}`); // Sales: the system keeps the cost it has, or asks for an estimate (setQuoteLines)
+        const t2 = { incoterm: str(f, "tIncoterm"), place: str(f, "tPlace"), destPort: f.has("tDestPort") ? String(f.get("tDestPort") ?? "") : undefined, paymentTerms: str(f, "tPaymentTerms"), paymentDays: num(f, "tPaymentDays"), advancePct: num(f, "tAdvancePct"), chargesIncluded: f.has("tIncoterm") ? CHARGE_KINDS.filter((k) => f.get(`inc_${k}`)) : undefined };
+        const next = await pfi.setProformaTerms({ no, actorCode: me.code, terms: t2, preview: true });
+        for (const c of charges) rows.push({ assetCode: undefined, partSku: undefined, description: c.description || chargeLabel(c.kind, next), descriptionLocal: undefined, qty: 1, unit: "lot", unitPrice: c.price, unitCost: c.cost, charge: c.kind } as (typeof rows)[number]);
+        const gaps = pfi.proformaGaps(next, rows as { charge?: string; qty: number; unitPrice: number }[]);
+        if (gaps.length) throw new Error(`INCOTERM_CHARGES:${next.incoterm}:${gaps.join(",")}`);
+        if (cur0.documents.length) sigBefore = await pfi.proformaSignature(no);
+        await pfi.setProformaTerms({ no, actorCode: me.code, terms: t2 });
+      }
       const r = await setQuoteLines({ serviceOrderNo: no, actorCode: me.code, lines: rows, warrantyDays: num(f, "warrantyDays") });
       if (r.costPending.length) throw new Error(`QUOTE_COST_PENDING:${r.costPending.join("、")}`); // the lines are saved; the quote waits for the cost
       if (!can.editPrice(me)) return { ok: "quoteItemsSaved", to: `/service-orders/${no}/quote` }; // saved for sales to price; the order does not move
       const cur = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { status: true } });
       if (["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(cur.status)) await catchUpOrder(no, "QUOTE_PENDING", me.code);
+      if (pfi) { // the offer is the proforma invoice: made out now, or the same number revised
+        const pf = await pfi.saveProforma(no, me.code, sigBefore);
+        if (r.marginApproval !== "NO_COST" && r.marginApproval !== "PENDING") return { ok: pf.rev ? `${pf.no} · Rev. ${pf.rev}` : pf.no, to: `/service-orders/${no}/quote` };
+      }
       return { ok: r.marginApproval === "NO_COST" ? "quoteNoCost" : r.marginApproval === "PENDING" ? "quoteNeedsMd" : no, to: `/service-orders/${no}` }; // 低于最低售价或毛利底线: the order page opens with the notice (2026-11-18)
     }, `/service-orders/${no}/quote`);
+  }
+  async function setAdvance(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await (await import("@/server/export")).setProformaTerms({ no, actorCode: me.code, terms: { advancePct: num(f, "tAdvancePct") ?? 0 } }); return { ok: "advanceSaved", to: `/service-orders/${no}/quote` }; }, `/service-orders/${no}/quote`);
   }
   async function hint(f: FormData) {
     "use server";
@@ -107,7 +145,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const estCol = edit && !seeCost && !partnerMode; // Sales: its own estimate, only where the system has no cost (朱总 2026-11-18)
   const cols = seeCost || estCol ? "md:grid-cols-4 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_100px_100px]" : seePrice ? "md:grid-cols-4 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_100px]" : "md:grid-cols-3 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px]";
   return (
-    <StepPage order={order} title={edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : !edit && !items ? <>{u("step_quote")} <span className="font-mono">{order.no}</span></> : u("step_quote")} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind={edit || items ? "quote" : undefined} uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
+    <StepPage order={order} title={intl ? <>{u("pfTitle")} {pfDoc ? <span className="font-mono">{pfDoc.no}</span> : null}{terms?.pfRev ? <span className="ml-2 text-base font-semibold text-navy/70">Rev. {terms.pfRev}</span> : null}</> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : !edit && !items ? <>{u("step_quote")} <span className="font-mono">{order.no}</span></> : u("step_quote")}
+      extraActions={pfDoc && seePrice ? <a href={`/api/documents/${pfDoc.no}/render?format=pdf`} className={btnGhost}>{u("pfPdf")}</a> : undefined} notice={intl ? (pfOwed ? u("pfOwedNote", { no: pfDoc!.no }) : pfDoc ? u("pfOfferNote", { no: pfDoc.no }) : edit ? u("pfNewNote") : undefined) : undefined} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind={edit || items ? "quote" : undefined} uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (intl ? u(pfDoc ? "pfSaveAgain" : "pfSave") : ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
       {/* 开票前可改价格和成本 (朱总 2026-11-28) */}
       {order.lockedAt ? <Alert>{u("requoteLocked")}</Alert> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(order.status) ? <Alert>{u("requoteAfterPo")}</Alert> : null}
       {/* whoever may not change the quote reads it: the same form, its fields greyed (朱总 2026-11-30: every role opens the form, not an overview) */}
@@ -120,7 +159,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
             return all.length ? <div role="alert" className="rounded-lg border border-[#C0392B] bg-[#FDECEC] px-3 py-2 text-sm font-semibold text-[#C0392B]">{seeCost ? u("costMissingBanner", { list: all.join("、") }) : u("estMissingBanner", { list: all.join("、") })}</div> : null; })()}
           {fromInth && <Alert>{u("quoteFromInth")}</Alert>}
           <p className="mb-2 text-xs text-navy/70">{u("quoteSkuOptional")}</p>
-          {!edit && <Alert>{u(items ? "quoteItemsNote" : "quoteReadOnly")}</Alert>}
+          {!edit && !pfOwed && <Alert>{u(items ? "quoteItemsNote" : "quoteReadOnly")}</Alert>}
           {edit && order.priceHint && <Alert>{u("priceHintFrom")}：{order.priceHint}</Alert>}
           {seeCost && order.marginPct != null && Number(order.marginPct) < floor && <Alert>{u("marginBelowFloor", { pct: (Number(order.marginPct) * 100).toFixed(1), floor: Math.round(floor * 100) })}</Alert>}
           {seeCost && <BelowMinAlert rows={ROWS} floor={floor} label={u("belowMinNote", { list: "{list}" })} initial={below.map((x) => `#${x.n} ${x.price.toFixed(2)} < ${x.min.toFixed(2)}`).join("、")} />}
@@ -148,7 +187,40 @@ export default async function Quote({ params, searchParams }: { params: Promise<
               </div>); })}
           </RevealRows>
           <PartDropdown formId="f" sku="s" name="d" local="l" unit="u" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }} parts={parts.map((p) => ({ sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit }))} />
-          {seePrice && <QuoteSum plain={!seeCost} rows={ROWS} vatRate={vatRate} floor={seeCost ? floor : 0} currency={order.currency} labels={{ subtotal: u("quoteSubtotal"), vat: t("vat"), total: u("quoteTotal"), cost: seeCost ? u("quoteCost") : "", margin: seeCost ? u("quoteMargin") : "", below: seeCost ? u("quoteBelowFloor", { floor: Math.round(floor * 100) }) : "", noCost: seeCost ? u("quoteNoCost") : "" }} />}
+          {intl && terms && seePrice && (() => {
+            const need = INCOTERM_CHARGES[terms.incoterm] ?? [];
+            const included = terms.chargesIncluded ?? [];
+            return (
+              <div className="mt-4 rounded-xl border border-navy/20 bg-[#F7FAFE] p-3">
+                <h3 className="font-semibold text-navy">{u("pfTermsTitle")} <span className="ml-1 font-normal text-navy/70">{incotermLine(terms)}</span></h3>
+                <p className="mb-2 text-xs text-navy/70">{u("pfTermsHint")}</p>
+                {termsOpen && edit ? (
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+                    <Field label={u("incoterms")}><select name="tIncoterm" defaultValue={terms.incoterm} className={inputCls}>{INCOTERMS.map((c) => <option key={c} value={c}>{c} · {u(`incoterm_${c}`)}</option>)}</select></Field>
+                    <Field label={u("incotermPlace")}><input name="tPlace" required defaultValue={terms.place} className={inputCls} /></Field>
+                    <Field label={u("destPort")}><input name="tDestPort" defaultValue={terms.destPort ?? ""} className={inputCls} /></Field>
+                    <Field label={u("paymentTerms")}><input name="tPaymentTerms" required defaultValue={terms.paymentTerms} className={inputCls} /></Field>
+                    <Field label={u("paymentDaysAfterCi")}><input name="tPaymentDays" type="number" min="0" defaultValue={terms.paymentDays} className={inputCls} /></Field>
+                    <Field label={u("advancePct")}><input name="tAdvancePct" type="number" min="0" max="100" step="1" defaultValue={terms.advancePct ?? 0} className={inputCls} /></Field>
+                  </div>
+                ) : <p className="text-sm">{terms.paymentTerms}{Number(terms.advancePct ?? 0) > 0 ? ` · ${u("advancePct")} ${Number(terms.advancePct)}${order.total != null ? ` = ${order.currency} ${advanceOf(Number(order.total), terms.advancePct).toLocaleString("en-US", { minimumFractionDigits: 2 })}` : ""}` : ""}</p>}
+                <h4 className="mt-3 text-sm font-semibold text-navy">{u("pfChargesTitle")}</h4>
+                <p className="mb-2 text-xs text-navy/70">{u("pfChargesHint")}</p>
+                <div className={`hidden gap-2 text-xs text-navy/70 md:grid ${seeCost || estCol ? "md:grid-cols-[170px_2fr_110px_110px_150px]" : "md:grid-cols-[170px_2fr_110px_150px]"}`}><span>{u("pfCharge")}</span><span>{u("pfChargeWording")}</span><span>{u("pfChargeAmount", { ccy: order.currency })}</span>{(seeCost || estCol) && <span>{u(seeCost ? "unitCost" : "estCost")}</span>}<span>{u("pfChargeIncluded")}</span></div>
+                <div className="space-y-2">
+                  {CHARGE_KINDS.map((k, j) => { const l = chargeOf.get(k); const i = ROWS + j; return (
+                    <div key={k} data-charge={k} className={`grid grid-cols-2 gap-2 max-md:rounded-xl max-md:border max-md:border-hair max-md:bg-white max-md:p-3 ${seeCost || estCol ? "md:grid-cols-[170px_2fr_110px_110px_150px]" : "md:grid-cols-[170px_2fr_110px_150px]"}`}>
+                      <div className="col-span-2 self-center text-sm md:col-span-1"><span className="font-semibold">{u(`charge_${k}`)}</span> <span data-need hidden={!need.includes(k)} className="ml-1 whitespace-nowrap rounded bg-alert/15 px-1.5 py-0.5 text-[11px] font-semibold text-alert-ink">{u("pfChargeNeeded")}</span></div>
+                      <input name={`d${i}`} defaultValue={l?.description ?? chargeLabel(k as ChargeKind, terms)} readOnly={!edit} className={`${inputCls} col-span-2 md:col-span-1`} />
+                      <input name={`p${i}`} type="number" step="0.01" min="0" readOnly={!edit} placeholder={u("pfChargeAmount", { ccy: order.currency })} defaultValue={l?.unitPrice != null ? Number(l.unitPrice) : ""} className={inputCls} />
+                      {(seeCost || estCol) && <input name={`c${i}`} type="number" step="0.01" min="0" readOnly={!edit} placeholder={u(seeCost ? "unitCost" : "estCost")} defaultValue={l?.unitCost != null && (seeCost || l.costEst) ? Number(l.unitCost) : ""} className={inputCls} />}
+                      <input type="hidden" name={`q${i}`} value="1" />
+                      <label className="col-span-2 flex items-center gap-2 self-center text-sm md:col-span-1"><input type="checkbox" name={`inc_${k}`} defaultChecked={included.includes(k as ChargeKind) && !l} disabled={!edit} className="h-4 w-4" />{u("pfChargeIncludedTick")}</label>
+                    </div>); })}
+                </div>
+                {termsOpen && edit && <IncotermNeeds select="tIncoterm" needs={INCOTERM_CHARGES} />}
+              </div>); })()}
+          {seePrice && <QuoteSum plain={!seeCost} rows={intl ? ROWS + CHARGE_KINDS.length : ROWS} vatRate={vatRate} floor={seeCost ? floor : 0} currency={order.currency} labels={{ subtotal: u("quoteSubtotal"), vat: t("vat"), total: u("quoteTotal"), cost: seeCost ? u("quoteCost") : "", margin: seeCost ? u("quoteMargin") : "", below: seeCost ? u("quoteBelowFloor", { floor: Math.round(floor * 100) }) : "", noCost: seeCost ? u("quoteNoCost") : "" }} />}
           <p className="text-xs text-navy/70">{u("estNote")}</p>
           {seeCost && <p className="text-xs text-navy/70">{u("quoteVatNote")} {u("marginRuleNote", { floor: Math.round(floor * 100) })}</p>}
           <div className="mt-2 max-w-xs"><Field label={u("customerWarrantyDays")}><input name="warrantyDays" type="number" min="0" defaultValue={order.warrantyDays ?? ""} placeholder={partner ? u("warrantyBackToBack") : ""} className={inputCls} /></Field></div>
@@ -163,6 +235,10 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           )}
         </Card>
       </fieldset></form>
+      {intl && pfOwed && hasRole(me, "MD") && !order.lockedAt && <Card title={u("advancePct")}>
+        <form action={setAdvance} className="flex flex-wrap items-end gap-2"><input name="tAdvancePct" type="number" min="0" max="100" step="1" defaultValue={terms?.advancePct ?? 0} className={`${inputCls} w-28`} /><button className={btnGhost}>{t("save")}</button></form>
+        <p className="mt-1 text-xs text-navy/70">{u("advanceMdNote")}</p>
+      </Card>}
       {!seePrice && <Card title={u("priceHintTitle")}>
         <form action={hint} className="flex flex-wrap gap-2"><input name="note" required defaultValue={order.priceHint ?? ""} placeholder={u("priceHintPh")} className={`${inputCls} min-w-0 flex-1`} /><button className={btnGhost}>{u("priceHintSend")}</button></form>
         <p className="mt-1 text-xs text-navy/70">{u("priceHintNote")}</p>

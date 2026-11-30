@@ -2,7 +2,7 @@
  * What an order needs next, and which report each document produces. Pure, shared by the order page and tests.
  * Report names are shown to people; template numbers (04…19) stay internal.
  */
-export type StepKey = "assign" | "inspect" | "quote" | "confirm" | "decline" | "receive" | "repair" | "maintain" | "stockOut" | "deliver" | "accept" | "invoice" | "payment" | "archive" | "contractDirect" | "partner" | "ship" | "plan" | "project" | "buy";
+export type StepKey = "assign" | "inspect" | "quote" | "confirm" | "decline" | "receive" | "repair" | "maintain" | "stockOut" | "deliver" | "accept" | "invoice" | "payment" | "archive" | "contractDirect" | "partner" | "ship" | "plan" | "project" | "buy" | "customs";
 
 export interface OrderShape {
   status: string; kind: string;
@@ -17,13 +17,16 @@ export interface OrderShape {
   buying?: "QUOTE" | "ORDER" | "RECEIVE"; /// 贸易: goods for this order are still on their way — supplier quotes awaited, a POTH to raise, or a POTH to receive
   simple?: boolean; /// 简易维修 (2026-11-29): the customer agreed without a PO — pick-up signature on the repair report, no DNTH
   taxDue?: boolean; /// 请款和税票分开 (2026-11-29): billed on an IVTH, the tax invoice is still to be written
+  pfMissing?: boolean; /// 国际贸易: no PFTH has been made out for the order yet
+  advanceOpen?: boolean; /// 国际贸易 (2026-11-30): the customer agreed, the advance on the PFTH is not in yet — nothing is ordered from the supplier before it
+  customsMissing?: number; /// 国际贸易: customs papers (packing list, B/L, export entry …) still to upload after the goods left
   declineOpen?: string[]; /// 客户拒绝报价: what still blocks closing (declineCloseBlockers) — present only on a declined order
 }
 
 const MAINT = new Set(["MAINTENANCE", "CONTRACT"]);
 
 export function stepHref(no: string, s: StepKey): string {
-  return s === "stockOut" ? `/parts/movement?direction=OUT&order=${no}` : `/service-orders/${no}/${s}`;
+  return s === "stockOut" ? `/parts/movement?direction=OUT&order=${no}` : s === "customs" ? `/service-orders/${no}#export-docs` : `/service-orders/${no}/${s}`;
 }
 
 /** The one thing to do next (shown as the blue button), plus what else makes sense in this status. */
@@ -58,12 +61,20 @@ export function nextSteps(o: OrderShape): { primary: StepKey | null; also: StepK
     }
   }
   if (o.trade && o.intl) {
-    // 国际贸易 (2026-11-09): quote → customer PO (PFTH proforma invoice) → OBTH → shipment (PL DNTH) → B/L → INVOICED → payment
+    // 国际贸易 (朱总 2026-11-30): 客户询价 → 向供应商询价 PRTH → PFTH 报价 → 客户确认 PFI 或下 PO → 收预付款、开收据 → POTH →
+    // 入库 → 出库 → 装箱单 DNTH → 确认出运 → 上传海关回执 → 收尾款 RCTH → 关单
     switch (o.status) {
-      case "RECEIVED": case "ASSIGNED": case "DIAGNOSING": return { primary: "quote", also: [] };
-      case "QUOTE_PENDING": return { primary: "confirm", also: ["quote"] };
-      case "IN_PROGRESS": case "ACCEPTANCE_PENDING": return o.stockOuts || o.deliveriesOpen ? { primary: "ship", also: [...(o.invoicesUnpaid ? (["payment"] as StepKey[]) : []), "stockOut"] } : { primary: "stockOut", also: ["ship"] };
-      case "ACCEPTED": case "INVOICED": return { primary: o.invoicesUnpaid > 0 ? "payment" : "archive", also: o.invoicesUnpaid > 0 ? ["ship", "archive"] : ["ship"] };
+      // the supplier's prices come first where an inquiry is open; the PFTH is the quote ("quote" opens it)
+      case "RECEIVED": case "ASSIGNED": case "DIAGNOSING": return o.buying === "QUOTE" ? { primary: "buy", also: ["quote"] } : { primary: "quote", also: [] };
+      // an order quoted before 2026-11-30 has prices but no PFTH yet: the PFTH is made out first, then the customer confirms it
+      case "QUOTE_PENDING": return o.pfMissing ? { primary: "quote", also: ["confirm"] } : { primary: "confirm", also: ["quote"] };
+      case "IN_PROGRESS": case "ACCEPTANCE_PENDING":
+        if (o.advanceOpen) return { primary: "payment", also: [] }; // nothing is ordered before the advance is in
+        if (o.buying) return { primary: "buy", also: ["stockOut", "ship"] };
+        return o.stockOuts || o.deliveriesOpen ? { primary: "ship", also: [...(o.invoicesUnpaid ? (["payment"] as StepKey[]) : []), "stockOut"] } : { primary: "stockOut", also: ["ship"] };
+      case "ACCEPTED": case "INVOICED":
+        if (o.customsMissing) return { primary: "customs", also: [...(o.invoicesUnpaid > 0 ? (["payment"] as StepKey[]) : []), "ship"] };
+        return { primary: o.invoicesUnpaid > 0 ? "payment" : "archive", also: o.invoicesUnpaid > 0 ? ["ship", "archive"] : ["ship"] };
       default: break;
     }
   }

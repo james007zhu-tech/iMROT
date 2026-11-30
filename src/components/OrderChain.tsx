@@ -37,7 +37,8 @@ export async function OrderChain({ no, here }: { no: string; here?: string[] }) 
     customs = missing.length ? null : `${need.length}/${need.length}`;
   }
   const slots = chainOf(o.mode, o.documents.map((d, i) => (docTypeAllowed(me, d.type) ? { no: d.no, type: d.type, date: localIso(d.issuedAt)?.slice(0, 10) } : { no: `·${i}`, type: d.type, hidden: true, date: ["TI", "IV", "RC", "CN"].includes(d.type) ? undefined : localIso(d.issuedAt)?.slice(0, 10) })), {
-    customerPo: o.quoteConfirmedAt ? (o.simpleFlow ? u("poAgreed") : o.customerRef || poFile || u("poConfirmed")) : null,
+    // an export order's customerRef is the customer's inquiry number from the start: under 客户确认 it would read as a PO, so the step only says it is confirmed
+    customerPo: o.quoteConfirmedAt ? (intl ? poFile || u("pfConfirmed") : o.simpleFlow ? u("poAgreed") : o.customerRef || poFile || u("poConfirmed")) : null,
     acceptance: o.acceptance ? (localIso(o.acceptance.acceptedAt)?.slice(0, 10) ?? u("step_accept")) : null,
     simple: o.simpleFlow, advance, customs,
   });
@@ -50,6 +51,6 @@ export function chainStepOf(path: string | null | undefined): string[] | undefin
   const seg = (path ?? "").split("?")[0].split("/").filter(Boolean);
   const step = seg[0] === "service-orders" ? seg[2] : seg[0];
   // an export order's quote page is its PFTH, its shipment page the packing list (the chain has no QT step there)
-  const map: Record<string, string[]> = { quote: ["QT", "PF"], receive: ["ER"], receiving: ["ER"], inspect: ["IN"], inspections: ["IN"], confirm: ["CPO"], repair: ["RP"], maintain: ["PM"], deliver: ["DN"], accept: ["AC"], invoice: ["IV", "TI"], payment: ["RC"], ship: ["DN"] };
+  const map: Record<string, string[]> = { quote: ["QT", "PF"], receive: ["ER"], receiving: ["ER"], inspect: ["IN"], inspections: ["IN"], confirm: ["CPO"], repair: ["RP"], maintain: ["PM"], deliver: ["DN"], accept: ["AC"], invoice: ["IV", "TI"], payment: ["RC", "ADV"], ship: ["DN"] };
   return step ? map[step] : undefined;
 }

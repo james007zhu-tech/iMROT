@@ -13,6 +13,7 @@ import { guarded } from "@/lib/action-result";
 import { businessClosureOn } from "@/lib/closure";
 import { prisma } from "@/lib/db";
 import { Alert, Card, Field, Grid, Table, Tag, btnGhost, inputCls } from "@/components/ui";
+import { advanceOpen } from "@/server/export";
 import { StepPage, atts, dayNow, loadOrder, num, str } from "../_shell";
 import { billsBeforeTax } from "@/lib/modes";
 
@@ -33,6 +34,8 @@ export default async function Payment({ params, searchParams }: { params: Promis
   const receipts = await prisma.receipt.findMany({ where: { invoiceId: { in: order.invoices.map((i) => i.id) } }, orderBy: { receivedAt: "asc" }, include: { invoice: { select: { no: true } } } });
   // 收款三步、两人 (朱总 2026-11-18): ask → the MD approves → confirm with the bank slip
   const requests = await prisma.receiptRequest.findMany({ where: { invoiceId: { in: order.invoices.map((i) => i.id) } }, orderBy: { requestedAt: "asc" }, include: { invoice: { select: { no: true, currency: true } } } });
+  // 国际贸易 (朱总 2026-11-30): the advance is received on the PFTH first — the page says how much it is and what is still to come
+  const adv = order.mode === "INTERNATIONAL_TRADE" ? await advanceOpen(order.id) : null;
   const back = `/service-orders/${no}/payment`;
   async function ask(f: FormData) {
     "use server";
@@ -79,11 +82,12 @@ export default async function Payment({ params, searchParams }: { params: Promis
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawVoidRequest({ no: String(f.get("docNo")), actorCode: me.code }); return "voidWithdrawn"; }, `/service-orders/${no}/payment`);
   }
   return (
-    <StepPage order={order} title={u("step_payment")} ok={ok === "rcAsked" ? u("rcAsked") : ok === "rcApproved" ? u("rcApproved") : ok === "rcRefused" ? u("rcRefused") : ok === "rcWithdrawn" ? u("rcWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} kind={businessClosureOn() && fin && toConfirm.length ? "payment" : undefined} uploadTitle={u("upPaymentTitle")} uploadHint={u("upPaymentHint")} saveLabel={businessClosureOn() && fin && toConfirm.length ? u("rcConfirmBtn") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={u(adv ? (adv.open > 0.004 ? "step_advance" : "step_balance") : "step_payment")} ok={ok === "rcAsked" ? u("rcAsked") : ok === "rcApproved" ? u("rcApproved") : ok === "rcRefused" ? u("rcRefused") : ok === "rcWithdrawn" ? u("rcWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} kind={businessClosureOn() && fin && toConfirm.length ? "payment" : undefined} uploadTitle={u("upPaymentTitle")} uploadHint={u("upPaymentHint")} saveLabel={businessClosureOn() && fin && toConfirm.length ? u("rcConfirmBtn") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+      {adv && adv.due > 0 && <div className={`rounded-lg border px-4 py-2 text-sm ${adv.open > 0.004 ? "border-alert bg-alert/10 text-alert-ink" : "border-navy/20 bg-white text-navy"}`}>{u(adv.open > 0.004 ? "advanceDueNote" : "advanceInNote", { no: adv.pfNo ?? "PFTH", due: `${adv.currency} ${adv.due.toLocaleString("en-US", { minimumFractionDigits: 2 })}`, got: adv.received.toLocaleString("en-US", { minimumFractionDigits: 2 }), open: adv.open.toLocaleString("en-US", { minimumFractionDigits: 2 }) })}</div>}
       {businessClosureOn() && !liveNumbers() && <Alert>{u("testSeriesNotice")}</Alert>}
-      <Card title={u("invoiceIv")}>
-        <Table head={["IVTH", u("dueDate"), u("receivable"), t("paid"), t("wht"), u("outstanding"), "PDF"]}>
-          {order.invoices.map((i) => <tr key={i.id}><td className="font-mono">{i.no}</td><td>{localIso(i.dueAt)?.slice(0, 10) ?? ""}</td><td>{i.currency} {Number(i.amountDue).toFixed(2)}</td><td>{Number(i.paidAmount ?? 0).toFixed(2)}</td><td>{Number(i.whtAmount ?? 0).toFixed(2)}</td><td className={outstanding(i) > 0.004 ? "font-semibold text-alert-ink" : ""}>{outstanding(i).toFixed(2)}</td><td className="space-x-2 text-xs"><a className="text-blue hover:underline" href={`/api/documents/${i.no}/render?format=pdf`}>IVTH</a>{i.taxInvoice && <a className="text-blue hover:underline" href={`/api/documents/${i.taxInvoice.no}/render?format=pdf`}>TITH</a>}</td></tr>)}
+      <Card title={adv ? `${u("pfTitle")} PFTH` : u("invoiceIv")}>
+        <Table head={[adv ? "PFTH" : "IVTH", u("dueDate"), u("receivable"), t("paid"), t("wht"), u("outstanding"), "PDF"]}>
+          {order.invoices.map((i) => <tr key={i.id}><td className="font-mono">{i.no}</td><td>{localIso(i.dueAt)?.slice(0, 10) ?? ""}</td><td>{i.currency} {Number(i.amountDue).toFixed(2)}</td><td>{Number(i.paidAmount ?? 0).toFixed(2)}</td><td>{Number(i.whtAmount ?? 0).toFixed(2)}</td><td className={outstanding(i) > 0.004 ? "font-semibold text-alert-ink" : ""}>{outstanding(i).toFixed(2)}</td><td className="space-x-2 text-xs"><a className="text-blue hover:underline" href={`/api/documents/${i.no}/render?format=pdf`}>{adv ? "PFTH" : "IVTH"}</a>{i.taxInvoice && <a className="text-blue hover:underline" href={`/api/documents/${i.taxInvoice.no}/render?format=pdf`}>TITH</a>}</td></tr>)}
         </Table>
       </Card>
       {receipts.length > 0 && <Card title={u("receiptsRc")}>
@@ -131,10 +135,10 @@ export default async function Payment({ params, searchParams }: { params: Promis
       {unpaid.length > 0 && fin && <form id="start" action={ask}>
         <Card title={u("rcStart")}>
           <Grid>
-            <Field label="IVTH" required><select name="invoiceNo" className={inputCls}>{unpaid.map((i) => <option key={i.id} value={i.no}>{i.no} · {u("outstanding")} {receivableOpen(i, requests.filter((q) => q.invoiceId === i.id)).toFixed(2)}</option>)}</select></Field>
+            <Field label={adv ? "PFTH" : "IVTH"} required><select name="invoiceNo" className={inputCls}>{unpaid.map((i) => <option key={i.id} value={i.no}>{i.no} · {u("outstanding")} {receivableOpen(i, requests.filter((q) => q.invoiceId === i.id)).toFixed(2)}</option>)}</select></Field>
             <Field label={u("paidOn")} required><input name="paidAt" type="date" required defaultValue={today} className={inputCls} /></Field>
             <Field label={u("rcAccount")} required><select name="account" required defaultValue="" className={inputCls}><option value="" disabled>—</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></Field>
-            <Field label={t("cashReceived")} required><input name="paidAmount" type="number" step="0.01" required className={inputCls} /></Field>
+            <Field label={t("cashReceived")} required><input name="paidAmount" type="number" step="0.01" required defaultValue={adv && adv.open > 0.004 ? adv.open.toFixed(2) : undefined} className={inputCls} /></Field>
             <Field label={t("whtWithheld")}><input name="whtAmount" type="number" step="0.01" className={inputCls} /></Field>
             <Field label={t("whtCert")}><input name="whtCertRef" className={inputCls} /></Field>
           </Grid>

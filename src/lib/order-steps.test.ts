@@ -47,6 +47,15 @@ describe("next step", () => {
     expect(nextSteps({ ...t, status: "IN_PROGRESS", stockOuts: 2 }).primary).toBe("ship");
     expect(nextSteps({ ...t, status: "IN_PROGRESS", stockOuts: 2, deliveriesOpen: 1, invoicesUnpaid: 1 })).toEqual({ primary: "ship", also: ["payment", "stockOut"] });
     expect(nextSteps({ ...t, status: "INVOICED", invoicesUnpaid: 1 }).primary).toBe("payment");
+    // 朱总 2026-11-30: 向供应商询价 → PFTH → 客户确认 → 收预付款 → POTH → … → 海关回执 → 尾款
+    expect(nextSteps({ ...t, status: "RECEIVED", buying: "QUOTE" })).toEqual({ primary: "buy", also: ["quote"] }); // the supplier's prices first
+    expect(nextSteps({ ...t, status: "RECEIVED" }).primary).toBe("quote"); // the quote is the PFTH
+    expect(nextSteps({ ...t, status: "QUOTE_PENDING" }).primary).toBe("confirm");
+    expect(nextSteps({ ...t, status: "QUOTE_PENDING", pfMissing: true })).toEqual({ primary: "quote", also: ["confirm"] }); // quoted before the change: the PFTH first
+    expect(nextSteps({ ...t, status: "IN_PROGRESS", advanceOpen: true, buying: "ORDER" })).toEqual({ primary: "payment", also: [] }); // the advance before anything is ordered
+    expect(nextSteps({ ...t, status: "IN_PROGRESS", buying: "ORDER" }).primary).toBe("buy");
+    expect(nextSteps({ ...t, status: "INVOICED", invoicesUnpaid: 1, customsMissing: 3 })).toEqual({ primary: "customs", also: ["payment", "ship"] }); // the customs papers, then the balance
+    expect(reportsFor({ type: "QT", templateCode: "30" }, false, true, "INTERNATIONAL_TRADE")).toEqual([]); // no QTTH quotation goes to an export customer
     expect(reportsFor({ type: "PF", templateCode: "35" }, false).map((r) => r.key)).toEqual(["rpt35", "rpt33"]);
     expect(reportsFor({ type: "DN", templateCode: "34" }, false)[0].key).toBe("rpt34");
   });

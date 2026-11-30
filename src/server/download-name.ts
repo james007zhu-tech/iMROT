@@ -18,7 +18,7 @@ const assetSel = { select: { model: { select: { code: true, series: { select: { 
 const lineItem = (l: { partSku?: string; sku?: string; vendorPartNo?: string; description?: string }) => l.partSku || l.sku || l.vendorPartNo || cut(l.description);
 
 /** Which reports of a number are "the form itself": every other report of the same number adds its name (QTTH: 06, 12, 13 …). */
-export const isMainReport = (type: string, template: string | null | undefined): boolean => !template || !["QT", "PF"].includes(type) || ["04", "30", "35"].includes(template);
+export const isMainReport = (type: string, template: string | null | undefined): boolean => !template || !["QT", "PF"].includes(type) || ["04", "30", "35", "35A"].includes(template);
 
 export async function downloadParts(no: string, opts?: { supplierId?: string }): Promise<Parts> {
   const type = typeOf(no);

@@ -3,7 +3,21 @@ import { CHAINS, chainOf } from "./doc-chain";
 
 describe("单据链", () => {
   it("every mode starts at the QTTH and ends at the receipt", () => {
-    for (const steps of Object.values(CHAINS)) { expect(steps[0].key).toBe("QT"); expect(steps.at(-1)!.key).toBe("RC"); }
+    // an export order starts at the customer's inquiry: its QTTH number stays inside the company (朱总 2026-11-30)
+    for (const [mode, steps] of Object.entries(CHAINS)) { expect(steps[0].key).toBe(mode === "INTERNATIONAL_TRADE" ? "ENQ" : "QT"); expect(steps.at(-1)!.key).toBe("RC"); }
+  });
+  it("国际贸易: 客户询价 → PRTH → PFTH → 客户确认 → 预付款 → POTH → 入库 → 出库 → 装箱单 → 海关回执 → 尾款 (朱总 2026-11-30)", () => {
+    expect(CHAINS.INTERNATIONAL_TRADE.map((x) => x.key).join(">")).toBe("ENQ>PR>PF>CPO>ADV>PO>IB>OB>DN>CUS>RC");
+    const docs = [{ no: "QTTH1", type: "QT" }, { no: "PFTH1", type: "PF" }];
+    const offer = chainOf("INTERNATIONAL_TRADE", docs, { advance: { asked: true, nos: [] } });
+    expect(offer[0].docs[0].no).toBe("QTTH1"); expect(offer.find((x) => x.next)!.key).toBe("CPO"); // the PFTH is out: the customer's confirmation is next
+    const agreed = chainOf("INTERNATIONAL_TRADE", docs, { customerPo: "PFI", advance: { asked: true, nos: [], open: true } });
+    expect(agreed.find((x) => x.next)!.key).toBe("ADV"); // then the advance, before anything is ordered
+    const part = chainOf("INTERNATIONAL_TRADE", [...docs, { no: "RCTH1", type: "RC" }], { customerPo: "PFI", advance: { asked: true, nos: ["RCTH1"], open: true } });
+    expect(part.find((x) => x.key === "ADV")!.done).toBe(false); // part of the advance: its receipt shows, the step is not done
+    const paid = chainOf("INTERNATIONAL_TRADE", [...docs, { no: "RCTH1", type: "RC" }, { no: "RCTH2", type: "RC" }], { customerPo: "PFI", advance: { asked: true, nos: ["RCTH1"] }, customs: "3/3" });
+    expect(paid.find((x) => x.key === "ADV")!.docs.map((d) => d.no)).toEqual(["RCTH1"]); expect(paid.find((x) => x.key === "RC")!.docs.map((d) => d.no)).toEqual(["RCTH2"]); expect(paid.find((x) => x.key === "CUS")!.done).toBe(true);
+    expect(chainOf("INTERNATIONAL_TRADE", docs, { advance: { asked: false, nos: [] } }).some((x) => x.key === "ADV")).toBe(false); // terms without an advance
   });
   it("export orders carry no tax invoice", () => {
     expect(CHAINS.INTERNATIONAL_TRADE.some((x) => x.key === "TI")).toBe(false);

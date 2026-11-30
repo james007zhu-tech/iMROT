@@ -75,7 +75,7 @@ export const ProformaTerms = z.object({
 const beforeCustomer = (status: string) => ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"].includes(status);
 
 /** The terms as the PFTH page sent them, laid over what the order has. Before the customer agrees only; afterwards the MD may still change the advance. */
-export async function setProformaTerms(input: { no: string; actorCode: string; terms: z.input<typeof ProformaTerms> }): Promise<TradeTerms> {
+export async function setProformaTerms(input: { no: string; actorCode: string; terms: z.input<typeof ProformaTerms>; /** only say what the terms would be — nothing is written (the page checks the costs of the term against them first) */ preview?: boolean }): Promise<TradeTerms> {
   const o = await intlOrder(input.no);
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (!can.editPrice(actor)) throw new Error("NO_PERMISSION");
@@ -94,7 +94,7 @@ export async function setProformaTerms(input: { no: string; actorCode: string; t
     if (!(d.advancePct >= 0 && d.advancePct <= 100)) throw new Error(`BAD_ADVANCE:${d.advancePct}`);
     next.advancePct = Math.round(d.advancePct * 100) / 100;
   }
-  if (JSON.stringify(next) === JSON.stringify(was)) return was;
+  if (input.preview || JSON.stringify(next) === JSON.stringify(was)) return next;
   await prisma.serviceOrder.update({ where: { id: o.id }, data: { tradeTerms: next as unknown as Prisma.InputJsonValue } });
   await audit(actor.id, "TRADE_TERMS_CHANGED", o.no, { from: was, to: next } as unknown as Record<string, unknown>);
   return next;

@@ -95,7 +95,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         createdByEmployeeCode: me.code, customerId, plantId: first?.plantId ?? s("plantId"), assetCodes: codes,
         requestLines: Array.from({ length: 12 }, (_, i) => ({ sku: s(`ls${i}`), description: s(`ld${i}`), qty: Number(s(`lq${i}`) ?? 0), unit: s(`lu${i}`), neededBy: s(`ln${i}`), hsCode: s(`lh${i}`), origin: s(`lo${i}`) })),
         project: mode === "AUTOMATION_PROJECT" ? { name: s("projectName") ?? "", dueDate: s("projectDue"), scope: s("projectScope") } : undefined,
-        tradeTerms: mode === "INTERNATIONAL_TRADE" ? { currency: s("tCurrency"), incoterm: s("tIncoterm"), place: s("tPlace"), destCountry: s("tDestCountry"), destPort: s("tDestPort"), shipMode: s("tShipMode"), paymentTerms: s("tPaymentTerms"), paymentDays: Number(s("tPaymentDays") ?? 0) } : undefined,
+        tradeTerms: mode === "INTERNATIONAL_TRADE" ? { currency: s("tCurrency"), incoterm: s("tIncoterm"), place: s("tPlace"), destCountry: s("tDestCountry"), destPort: s("tDestPort"), shipMode: s("tShipMode"), paymentTerms: s("tPaymentTerms"), paymentDays: Number(s("tPaymentDays") ?? 0), advancePct: Number(s("tAdvancePct") ?? 0) } : undefined,
         mode, kind: s("kind") as "REPAIR" | undefined, partnerReason: s("partnerReason"), reportedSymptom: s("reportedSymptom"), reportedAlarm: s("reportedAlarm"), productionImpact: s("productionImpact"),
         customerRef: s("customerRef"), reportedByContactId: contactId, reportedAt: s("reportedAt") ? new Date(s("reportedAt")!) : undefined,
         currency: "THB", attachments: [...boxed, ...po],
@@ -164,6 +164,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
             <Field label={u("destCountry")} required><input name="tDestCountry" required placeholder="Indonesia" className={inputCls} /></Field>
             <Field label={u("destPort")}><input name="tDestPort" placeholder="Jakarta" className={inputCls} /></Field>
             <Field label={u("paymentTerms")} required><input name="tPaymentTerms" required placeholder="T/T 30% advance, 70% before shipment" className={inputCls} /></Field>
+            <Field label={u("advancePct")}><input name="tAdvancePct" type="number" min="0" max="100" step="1" defaultValue="30" className={inputCls} /><span className="mt-1 block text-xs text-navy/60">{u("advancePctHint")}</span></Field>
             <Field label={u("paymentDaysAfterCi")}><input name="tPaymentDays" type="number" min="0" defaultValue="0" className={inputCls} /></Field>
           </Grid>
           <p className="text-xs text-navy/70">{u("tradeTermsHint")}</p>

@@ -30,7 +30,11 @@ export default async function Confirm({ params, searchParams }: { params: Promis
   }
   // 简易维修 (朱总 2026-11-29): most repairs have no PO of the customer's — one click says the customer agreed and the work
   // starts. The PO form stays below for the customers who send one (中策): that order keeps the DNTH and the acceptance.
-  const simple = simpleFlowAllowed(order.mode);
+  // 国际贸易 (朱总 2026-11-30: "客户确认 PFI 或下 PO"): the same two ways — one click when the customer confirmed the
+  // proforma invoice, the PO form when they sent a PO of their own. Either way the PFTH becomes what is owed.
+  const intl = order.mode === "INTERNATIONAL_TRADE";
+  const pf = intl ? order.documents?.find((d) => d.type === "PF")?.no : undefined;
+  const simple = simpleFlowAllowed(order.mode) || intl;
   async function agree(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -60,18 +64,18 @@ export default async function Confirm({ params, searchParams }: { params: Promis
       </form>
   );
   return (
-    <StepPage order={order} title={u(simple ? "step_confirmOrAgree" : "step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={simple ? "" : u("confirmStart")}>
-      {simple && <Card title={u("agreeTitle")} accent>
-        <p className="text-sm">{u("agreeSay")}</p>
+    <StepPage order={order} title={u(intl ? "step_confirmPfi" : simple ? "step_confirmOrAgree" : "step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={simple ? "" : u("confirmStart")}>
+      {simple && <Card title={intl ? u("pfAgreeTitle", { no: pf ?? "PFTH" }) : u("agreeTitle")} accent>
+        <p className="text-sm">{u(intl ? "pfAgreeSay" : "agreeSay")}</p>
         <form action={agree} data-nodraft className="mt-3 space-y-3">
           <Grid>
             <Field label={u("agreeHow")}><input name="how" placeholder={u("agreeHowPh")} className={inputCls} /></Field>
             <Field label={u("agreeProof")}><input name="proof" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
           </Grid>
-          <button className={btnPrimary}>{u("agreeBtn")}</button>
+          <button className={btnPrimary}>{u(intl ? "pfAgreeBtn" : "agreeBtn")}</button>
         </form>
       </Card>}
-      {simple ? <details open={!!order.customerRef} className="rounded-xl border bg-white"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">{u("poFormalTitle")}</summary><div className="space-y-4 px-4 pb-4"><p className="text-sm text-navy/75">{u("poFormalSay")}</p>{poForm}</div></details> : poForm}
+      {simple ? <details open={!!order.customerRef} className="rounded-xl border bg-white"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold">{u("poFormalTitle")}</summary><div className="space-y-4 px-4 pb-4"><p className="text-sm text-navy/75">{u(intl ? "pfPoSay" : "poFormalSay")}</p>{poForm}</div></details> : poForm}
     </StepPage>
   );
 }

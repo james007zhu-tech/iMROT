@@ -7,7 +7,7 @@ import { localIso } from "@/lib/dates";
 import { bankLines, type BankDetails } from "@/lib/bank";
 import { PHASE_NAME, paymentScheduleLines, type ProjectInfo } from "@/lib/project";
 import type { RequestLine } from "@/lib/modes";
-import { advanceOf, chargeLabel, EXPORT_VAT_RATE, INCOTERM_CHARGES, incotermLine, shipTotals, transportDoc, type Shipping, type TradeTerms } from "@/lib/export";
+import { advanceOf, CHARGE_SHORT, EXPORT_VAT_RATE, INCOTERM_CHARGES, incotermLine, shipTotals, transportDoc, type Shipping, type TradeTerms } from "@/lib/export";
 import { readFile, writeFile, mkdir, mkdtemp, rm, copyFile } from "node:fs/promises";
 import { convertToPdf } from "./office";
 import path from "node:path";
@@ -26,7 +26,7 @@ const TEMPLATE_FILES: Record<string, string> = {
   "11": "11_Preventive_Maintenance_Record.docx", "12": "12_Service_Completion.docx", "13": "13_Customer_Acceptance.docx", "19": "19_Delivery_Note.docx",
   "20": "20_Tax_Invoice.docx", "21": "21_Invoice.docx", "22": "22_Receipt.docx", "23": "23_Statement.docx",
   "24": "24_Purchase_Inquiry.docx", "25": "25_Purchase_Order.docx", "26": "26_Goods_Receipt.docx", "27": "27_Stock_Issue.docx",
-  "30": "30_Sales_Quotation.docx", "31": "31_Sales_Order_Confirmation.docx", "33": "33_Commercial_Invoice.docx", "34": "34_Packing_List.docx", "35": "35_Proforma_Invoice.docx",
+  "30": "30_Sales_Quotation.docx", "31": "31_Sales_Order_Confirmation.docx", "33": "33_Commercial_Invoice.docx", "34": "34_Packing_List.docx", "35": "35_Proforma_Invoice.docx", "35A": "35A_Proforma_Offer.docx",
   "28": "28_Subcontract_Dispatch.docx", "29": "29_Subcontract_Return.docx",
 };
 
@@ -230,8 +230,8 @@ async function commercialInvoiceFields(no: string, doc: ExportDoc, o: ExportOrde
   const adv = tt ? advanceOf(total, tt.advancePct) : 0;
   const included = (tt?.chargesIncluded ?? []).filter((k) => tt && INCOTERM_CHARGES[tt.incoterm].includes(k) && !charges.some((l) => l.charge === k));
   return { ...common, ...party, ISSUE_DATE: lines_(d(iv?.issuedAt ?? doc.issuedAt), tt?.pfRev ? `Rev. ${tt.pfRev}` : ""), CUSTOMER_PO: o.customerRef || "—", // the customer sees the PFTH number only: our internal QTTH number is not on the paper
-    INCOTERMS: tt ? lines_(incotermLine(tt), included.length ? `Included in the price of the goods: ${included.map((k) => chargeLabel(k, tt).toLowerCase()).join("; ")}` : "") : "—", INCOTERM_CODE: tt ? `${tt.incoterm} ${tt.place}` : "",
-    PAYMENT_TERMS: tt ? lines_(tt.paymentTerms, adv > 0 ? `Advance ${Number(tt.advancePct)}% = ${currency} ${money(adv)} on confirmation` : "", adv > 0 && adv < total ? `Balance ${currency} ${money(round2(total - adv))}` : "", iv?.dueAt ? `Due ${d(iv.dueAt)}` : "") : "—", PACKING_LIST_NO: ship?.no ?? "—",
+    INCOTERMS: tt ? lines_(incotermLine(tt), included.length ? `Goods price includes: ${included.map((k) => CHARGE_SHORT[k]).join(", ")}` : "") : "—", INCOTERM_CODE: tt ? `${tt.incoterm} ${tt.place}` : "",
+    PAYMENT_TERMS: tt ? lines_(tt.paymentTerms, adv > 0 ? `Advance ${Number(tt.advancePct)}% ${currency} ${money(adv)}${adv < total ? `, balance ${currency} ${money(round2(total - adv))}` : ""}` : "", iv?.dueAt ? `Due ${d(iv.dueAt)}` : "") : "—", PACKING_LIST_NO: ship?.no ?? "—",
     L_NO: rows.map((r) => r.no), L_DESC: rows.map((r) => r.desc), L_SKU: rows.map((r) => r.sku), L_HS: rows.map((r) => r.hs), L_ORIGIN: rows.map((r) => r.origin),
     L_QTY: rows.map((r) => r.qty), L_UNIT: rows.map((r) => r.unit), L_PRICE: rows.map((r) => r.price), L_AMOUNT: rows.map((r) => r.amount),
     SUBTOTAL: money(subtotal), VAT_LABEL: vat ? pctLabel(vat / subtotal) : `${pctLabel(EXPORT_VAT_RATE)} export (s.80/1)`, VAT_AMOUNT: money(vat), CURRENCY: currency, TOTAL: money(total), TOTAL_WORDS_EN: englishAmount(total, currency),
@@ -355,7 +355,9 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
         RECEIVED_BY: "", ISSUED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "", VAT_REG_DATE: d(e.vatRegisteredFrom) } };
     }
     case "PF": // 国际贸易: the proforma invoice (35); for customs the same PFTH prints as a commercial invoice (33)
-      return { template: templateHint === "33" ? "33" : "35", values: await commercialInvoiceFields(no, doc, o!, common, party) };
+      // 35A (2026-11-30): the same paper without the shipment block — as the offer and until the goods are packed that block
+      // is a table of dashes, and with the cost lines of the Incoterm it pushed the totals onto a second page
+      return { template: templateHint === "33" ? "33" : templateHint === "35" || (await shipmentOf(o!.id)) ? "35" : "35A", values: await commercialInvoiceFields(no, doc, o!, common, party) };
     case "IV": {
       const iv = await prisma.invoice.findUniqueOrThrow({ where: { no }, include: { taxInvoice: true, receipts: true } });
       const c = o!.customer; const e = doc.entity;

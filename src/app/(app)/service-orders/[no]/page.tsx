@@ -25,7 +25,8 @@ import { businessClosureOn } from "@/lib/closure";
 import { pdfAvailable } from "@/server/office";
 import { marginFloor } from "@/server/modes";
 import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, reopenBlocker, billsBeforeTax, simpleFlowAllowed } from "@/lib/modes";
-import { exportCloseBlockers, incotermLine, requiredExportDocs, type TradeTerms } from "@/lib/export";
+import { exportCloseBlockers, incotermLine, missingExportDocs, requiredExportDocs, type TradeTerms } from "@/lib/export";
+import { advanceOpen } from "@/server/export";
 import { invoiceDue, nextMilestone, type ProjectInfo } from "@/lib/project";
 import { declineCloseBlockers, feeTotal, undoDeclineBlocker, type DeclineFee } from "@/lib/decline";
 import { closeDeclinedAction, exportDocAction, reopenAsPartnerAction, undoDeclineAction } from "./actions";
@@ -68,6 +69,10 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const openPo = order.purchaseOrders.find((x) => !["RECEIVED", "CANCELLED"].includes(x.status));
   const buying = !isTradeMode(order.mode) ? undefined : openInq ? ("QUOTE" as const) : toOrder ? ("ORDER" as const) : openPo ? ("RECEIVE" as const) : undefined;
   const buyHref = openInq ? `/purchasing/inquiries/${openInq.no}` : toOrder ? `/purchasing/inquiries/${toOrder.no}` : openPo ? `/purchasing/orders/${openPo.no}` : "";
+  // 国际贸易 (朱总 2026-11-30): the advance comes before the purchase; the customs papers before the balance
+  const intlOrder = order.mode === "INTERNATIONAL_TRADE";
+  const adv = intlOrder ? await advanceOpen(order.id) : null;
+  const customsMissing = intlOrder && ["ACCEPTED", "INVOICED"].includes(order.status) ? missingExportDocs((order.tradeTerms as TradeTerms | null)?.incoterm, order.attachments as { kind?: string }[] | null).length : 0;
   const shape = {
     status: order.status, kind: order.kind, hasInspection: order.inspections.length > 0, hasQuote: order.lines.length > 0, hasJob: jobs.length > 0, jobFinished: jobs.some((j) => j.finishedAt),
     workshop: jobs.some((j) => j.location === "WORKSHOP") || order.documents.some((d) => d.type === "ER"),
@@ -76,7 +81,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     partner: order.mode === "PARTNER_REPAIR",
     project: order.mode === "AUTOMATION_PROJECT" ? { planned: !!(order.project as ProjectInfo | null)?.solution || ((order.requestLines as unknown[] | null) ?? []).length > 0, invoiceDue: invoiceDue(msShape).length } : undefined,
     consulting: isConsultingMode(order.mode), trade: isTradeMode(order.mode), intl: order.mode === "INTERNATIONAL_TRADE", stockOuts: order.stockMovements.filter((m) => m.direction === "OUT").length,
-    declineOpen, buying,
+    declineOpen, buying, advanceOpen: !!adv && adv.open > 0.004, customsMissing, pfMissing: intlOrder && !order.documents.some((d) => d.type === "PF" && !d.voidedAt),
     simple: order.simpleFlow, // 简易维修 (朱总 2026-11-29)
     taxDue: billsBeforeTax(order.mode) && !order.decline && order.invoices.some((i) => !i.cancelledAt && !i.taxInvoiceId), // billed on the IVTH, tax invoice still to come
   };
@@ -109,7 +114,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   if (revise && !also.includes("quote") && primary !== "quote") also.push("quote");
   // 成本决算 (朱总 2026-11-28): before the invoice the real cost is settled — the step says so and opens on that card
   const settleFirst = order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline;
-  const stepLabel = (s: StepKey) => (s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && simpleFlowAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
+  const stepLabel = (s: StepKey) => (intlOrder && s === "quote" ? u("step_pfi") : intlOrder && s === "confirm" ? u("step_confirmPfi") : intlOrder && s === "payment" ? u(shape.advanceOpen ? "step_advance" : "step_balance") : s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && simpleFlowAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
   const hrefOf = (s: StepKey) => (s === "buy" ? buyHref : s === "invoice" && order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline ? `${stepHref(order.no, s)}#cost` : stepHref(order.no, s));
   // a quote for machines is declined (its own step), not cancelled; a declined order closes from its own card
   const transitions = dec ? [] : ORDER_TRANSITIONS[order.status as OrderStatus].filter((s) => (s !== "CLOSED" || mayClose) && s === "CLOSED" || (s === "CANCELLED" && !(order.status === "QUOTE_PENDING" && !quoteJustCancels(order.mode))));
@@ -223,6 +228,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
         </div></div>}
       {seePrice && order.fxRateToCny != null && <FxDoc kind="order" no={order.no} back={`/service-orders/${order.no}`} canEdit={can.finance(me) && order.status !== "INVOICED" && order.status !== "CLOSED"} pending={order.fxPending as never} isMd={hasRole(me, "MD")} currency={order.currency} current={Number(order.fxRateToCny)} note={await docRateNote(order.no, order)} />}
       {gaps.length > 0 && <Alert>{u("buyNeedsSku")}：{gaps.map((g) => `${g.lineNo ? `#${g.lineNo} ` : ""}${g.description}`).join("；")}。 <Link href={`/service-orders/${no}/quote`} className="font-semibold underline">{u("buyNeedsSkuGo")} →</Link></Alert>}
+      {shape.advanceOpen && adv && <Alert>{u("advanceWaits", { amount: `${adv.currency} ${adv.open.toLocaleString("en-US", { minimumFractionDigits: 2 })}`, no: adv.pfNo ?? "PFTH" })} <Link href={`/service-orders/${no}/payment`} className="font-semibold underline">{u("step_advance")} →</Link></Alert>}
       {order.status === "ACCEPTANCE_PENDING" && order.mode !== "DOMESTIC_TRADE" && order.mode !== "INTERNATIONAL_TRADE" && !(order.acceptSheet as { files?: unknown[] } | null)?.files?.length && <Alert>{u(order.simpleFlow ? "waitsHandover" : "waitsAcceptSheet")} <Link href={`/service-orders/${no}/accept`} className="font-semibold underline">{u(order.simpleFlow ? "step_handover" : "acceptSheetUpload")}</Link></Alert>}
       {order.poStaleAt && !dec && <Alert>{u("poStale")} {can.confirmPo(me) && <Link href={`/service-orders/${no}/confirm`} className="font-semibold underline">{u("poStaleGo")}</Link>}</Alert>}
       {dec && <Alert>{u("declinedBanner", { date: localIso(dec.toldAt)!.slice(0, 10), reason: u(`declineReason_${dec.reason}`) })}{dec.note ? ` ${dec.note}` : ""} · {!seePrice ? "" : dec.waivedReason ? u("feeWaivedLine", { reason: dec.waivedReason }) : u("feeLine", { amount: `${order.currency} ${feeTotal(decFees).toFixed(2)}` })}</Alert>}
