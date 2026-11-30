@@ -174,7 +174,7 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
 
   const bubble = (m: Msg, i: number) => (
     <div key={i} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-2xl bg-blue/10 px-3 py-2" : m.proposals?.length ? "w-full rounded-2xl bg-[#F4F7FB] py-2 md:px-3" : "mr-auto max-w-[95%] rounded-2xl bg-[#F4F7FB] px-3 py-2"}>
-      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{m.follow ? ti("followLead") : ti("lead", { n: m.proposals.length })}</div> : <Md text={m.content} />}
+      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{m.follow ? ti("followLead") : ti("lead", { n: Math.max(m.proposals.length, m.proposals.reduce((k, p) => k + p.files.length, 0)) })}</div> : <Md text={m.content} />}
       {m.proposals?.map((p, k) => <IntakeCard key={k} p={p} onDecide={(b, go, answers) => void decideProposal(i, k, b, go, answers)} />)}
       {m.actions?.map((a, j) =>
         a.type === "fill_form" && a.fields ? <button key={j} onClick={() => fillForm(a.fields!)} className="mt-2 rounded bg-navy px-2 py-1 text-xs text-white">{t("fillForm")}</button>

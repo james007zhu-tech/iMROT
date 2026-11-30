@@ -96,7 +96,7 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
               ) : (
                 <>
                   <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("ask.customerHint")} className="mt-1 w-full rounded-lg border border-navy/30 bg-white px-2 py-1.5 text-[13px]" />
-                  <div className="mt-1 flex flex-wrap gap-1.5">{matchCustomers(q, a.options ?? []).slice(0, 6).map((c) => <button key={c.id} type="button" onClick={() => setVals((v) => ({ ...v, [a.key]: c.id }))} className="rounded-full border border-navy/25 bg-white px-2.5 py-1 text-left hover:border-blue hover:text-blue">{c.name}{c.nameLocal && c.nameLocal !== c.name ? ` · ${c.nameLocal}` : ""}</button>)}</div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">{(q.trim() ? matchCustomers(q, a.options ?? []) : []).slice(0, 6).map((c) => <button key={c.id} type="button" onClick={() => setVals((v) => ({ ...v, [a.key]: c.id }))} className="rounded-full border border-navy/25 bg-white px-2.5 py-1 text-left hover:border-blue hover:text-blue">{c.name}{c.nameLocal && c.nameLocal !== c.name ? ` · ${c.nameLocal}` : ""}</button>)}</div>
                   {q.trim() && matchCustomers(q, a.options ?? []).length === 0 && <a href="/customers/new" className="mt-1 inline-block text-blue hover:underline">{t("ask.newCustomer")} →</a>}
                 </>
               )}

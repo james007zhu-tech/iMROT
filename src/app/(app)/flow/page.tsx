@@ -11,6 +11,8 @@ import { Card, PageHeader, Table, Tag, btnGhost } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
+/** the longest overdue come first; beyond this many the page says how many more there are */
+const SHOW = 200;
 const LATE = ["", "bg-[#FFF6E5] text-[#8A5A12]", "bg-[#FDE7D3] text-[#9A4A00]", "bg-alert/15 text-alert-ink"] as const;
 
 /**
@@ -60,11 +62,11 @@ export default async function Flow({ searchParams }: { searchParams: Promise<{ w
       )}
       <Card title={<span className="flex flex-wrap items-center gap-2">{t("board")}<span className="flex gap-1 text-xs font-normal"><Link href="/flow" className={`rounded-full border px-2 py-0.5 ${mineOnly ? "border-navy/25 text-navy/70" : "border-navy bg-navy text-white"}`}>{t("all")} {all.length}</Link><Link href="/flow?who=me" className={`rounded-full border px-2 py-0.5 ${mineOnly ? "border-navy bg-navy text-white" : "border-navy/25 text-navy/70"}`}>{t("mine")} {all.filter((r) => r.ownerId === me.id).length}</Link></span></span>}>
         <div className="overflow-x-auto"><Table head={[t("colOrder"), t("colCustomer"), t("colStep"), t("colHolder"), t("colSince"), t("colDays"), t("colUsual"), ""]}>
-          {rows.map((r) => (
+          {rows.slice(0, SHOW).map((r) => (
             <tr key={r.no} className={LATE[r.late]}>
-              <td className="whitespace-nowrap font-mono"><Link href={`/service-orders/${r.no}`} className="text-blue hover:underline">{r.no}</Link></td>
+              <td className="whitespace-nowrap font-mono"><Link prefetch={false} href={`/service-orders/${r.no}`} className="text-blue hover:underline">{r.no}</Link></td>
               <td className="min-w-32">{r.customer}</td>
-              <td className="whitespace-nowrap"><Link href={r.href} className="font-semibold text-navy hover:underline">{t(`step.${r.step}`)}</Link>{r.cat ? <span className="ml-1.5 rounded border border-navy/25 px-1 text-[11px] text-navy/65">{t(`cat.${r.cat}`)}</span> : null}</td>
+              <td className="whitespace-nowrap"><Link prefetch={false} href={r.href} className="font-semibold text-navy hover:underline">{t(`step.${r.step}`)}</Link>{r.cat ? <span className="ml-1.5 rounded border border-navy/25 px-1 text-[11px] text-navy/65">{t(`cat.${r.cat}`)}</span> : null}</td>
               <td className="whitespace-nowrap">{r.holder === "SYSTEM" ? t("holder.SYSTEM") : r.holderName || t(`holder.${r.holder}`)}{(r.holder === "SUPPLIER" || r.holder === "CUSTOMER") && r.ownerName ? <span className="ml-1 text-xs text-navy/60">{t("chasedBy", { who: r.ownerName })}</span> : null}</td>
               <td className="whitespace-nowrap font-mono text-navy/70">{day(r.since)}</td>
               <td className="whitespace-nowrap text-right font-mono font-semibold">{num(r.daysIn)}</td>
@@ -74,6 +76,7 @@ export default async function Flow({ searchParams }: { searchParams: Promise<{ w
           ))}
         </Table></div>
         {!rows.length && <p className="py-4 text-center text-sm text-navy/60">{t("none")}</p>}
+        {rows.length > SHOW && <p className="mt-2 text-sm text-navy/60">{t("moreRows", { n: rows.length - SHOW })}</p>}
         <p className="mt-2 text-xs text-navy/55">{t("starNote")}</p>
       </Card>
       <Card title={t("books")}>

@@ -3131,7 +3131,7 @@
     "err_RETURN_ON_POTH": "已经下了 {detail}，设备要在这张 POTH 上收回",
     "err_BATCH_CUSTOMER_REQUIRED": "先选这几台是谁的",
     "cashLearnedTag": "学到的",
-    "cashLearnedBasis": "流水里近 {n} 个月都有",
+    "cashLearnedBasis": "流水里近半年有 {n} 个月付过",
     "cashLearnedRange": "近三个月 {low} – {high}",
     "cashLastDay": "月底",
     "cashLearnParty_PAYROLL": "员工",
@@ -4145,6 +4145,7 @@
     "briefLine": "{step}，已 {days} 天（通常 {usual} 天）",
     "briefAll": "全场 {n} 张单在走，{late} 张停得太久",
     "briefOpen": "看全部",
-    "briefMore": "还有 {n} 件"
+    "briefMore": "还有 {n} 件",
+    "moreRows": "还有 {n} 张没有列出（按停得最久的排在前面）"
   }
 }

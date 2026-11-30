@@ -3131,7 +3131,7 @@
     "err_RETURN_ON_POTH": "ออก {detail} แล้ว ต้องรับคืนบน POTH นั้น",
     "err_BATCH_CUSTOMER_REQUIRED": "ระบุก่อนว่าเครื่องเป็นของใคร",
     "cashLearnedTag": "เรียนรู้เอง",
-    "cashLearnedBasis": "พบในสมุดเงินสด {n} เดือนล่าสุด",
+    "cashLearnedBasis": "จ่ายใน {n} จากหกเดือนล่าสุดของสมุดเงินสด",
     "cashLearnedRange": "สามเดือนล่าสุด {low} – {high}",
     "cashLastDay": "สิ้นเดือน",
     "cashLearnParty_PAYROLL": "พนักงาน",
@@ -4145,6 +4145,7 @@
     "briefLine": "{step} — {days} วัน (ปกติ {usual})",
     "briefAll": "เปิดอยู่ {n} ใบ ค้างนาน {late} ใบ",
     "briefOpen": "ดูทั้งหมด",
-    "briefMore": "อีก {n} เรื่อง"
+    "briefMore": "อีก {n} เรื่อง",
+    "moreRows": "อีก {n} ใบไม่ได้แสดง (เรียงจากค้างนานที่สุด)"
   }
 }

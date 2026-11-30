@@ -36,7 +36,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
           {mine.slice(0, 4).map((r) => (
             <li key={r.no} className="flex gap-2">
               <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${r.late >= 2 ? "bg-alert" : r.late === 1 ? "bg-[#F2A33A]" : "bg-navy/25"}`} />
-              <Link href={r.href} className="min-w-0 hover:underline"><span className="font-mono text-[12.5px]">{r.no}</span> <span className="text-navy/70">{r.customer}</span>：{f("briefLine", { step: f(`step.${r.step}`), days: num(r.daysIn), usual: num(r.usual) })}</Link>
+              <Link prefetch={false} href={r.href} className="min-w-0 hover:underline"><span className="font-mono text-[12.5px]">{r.no}</span> <span className="text-navy/70">{r.customer}</span>：{f("briefLine", { step: f(`step.${r.step}`), days: num(r.daysIn), usual: num(r.usual) })}</Link>
             </li>
           ))}
           {mine.length > 4 && <li className="pl-4 text-xs text-navy/55">{f("briefMore", { n: mine.length - 4 })}</li>}

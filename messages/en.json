@@ -3131,7 +3131,7 @@
     "err_RETURN_ON_POTH": "{detail} is raised: the machines come back on that POTH",
     "err_BATCH_CUSTOMER_REQUIRED": "Say whose the machines are first",
     "cashLearnedTag": "learned",
-    "cashLearnedBasis": "in the cash book in {n} recent months",
+    "cashLearnedBasis": "paid in {n} of the last six months of the cash book",
     "cashLearnedRange": "last three months {low} – {high}",
     "cashLastDay": "last day",
     "cashLearnParty_PAYROLL": "Staff",
@@ -4145,6 +4145,7 @@
     "briefLine": "{step} — {days} d (usually {usual})",
     "briefAll": "{n} orders open, {late} standing too long",
     "briefOpen": "See all",
-    "briefMore": "{n} more"
+    "briefMore": "{n} more",
+    "moreRows": "{n} more not listed (longest standing first)"
   }
 }

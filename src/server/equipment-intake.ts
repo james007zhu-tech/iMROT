@@ -39,11 +39,13 @@ const park = async (name: string, input: In, code: string, summary: string) => (
 
 async function knownAssets(codes: string[], me: Employee) {
   if (!codes.length) return [];
-  const rows = await prisma.asset.findMany({ where: { code: { in: codes } }, select: { id: true, code: true, type: true, serialNumber: true, customerId: true, customer: { select: { name: true } }, model: { select: { code: true, series: { select: { name: true, brand: { select: { name: true } } } } } } } });
+  const rows = await prisma.asset.findMany({ where: { code: { in: codes } }, select: { id: true, code: true, type: true, serialNumber: true, customerId: true, configuration: true, customer: { select: { name: true } }, model: { select: { code: true, series: { select: { name: true, brand: { select: { name: true } } } } } } } });
   const mine = new Set((await prisma.asset.findMany({ where: { AND: [await assetScope(me)], id: { in: rows.map((a) => a.id) } }, select: { id: true } })).map((a) => a.id));
   return rows.map((a) => ({ ...a, shown: mine.has(a.id) }));
 }
-const rowOfAsset = (a: Awaited<ReturnType<typeof knownAssets>>[number], state: Machine["state"] = "known"): Machine => ({ type: a.type, brand: a.model?.series.brand.name, model: a.model?.code, serial: a.serialNumber ?? undefined, state, code: a.code, owner: a.shown ? a.customer?.name : undefined });
+// a machine filed from its plate without a model in the library still says what the plate said
+const plateOf = (a: { configuration: unknown }) => ((a.configuration as { nameplate?: { brand?: string; model?: string } } | null)?.nameplate ?? {});
+const rowOfAsset = (a: Awaited<ReturnType<typeof knownAssets>>[number], state: Machine["state"] = "known"): Machine => ({ type: a.type, brand: a.model?.series.brand.name ?? plateOf(a).brand, model: a.model?.code ?? plateOf(a).model, serial: a.serialNumber ?? undefined, state, code: a.code, owner: a.shown ? a.customer?.name : undefined });
 
 /** The customer the person named in what they wrote ("这几台是 XX 的"), when exactly one of theirs fits. */
 function namedCustomer(text: string, all: { id: string; code: string; name: string; nameLocal: string | null }[]): string | undefined {
@@ -211,7 +213,6 @@ export async function routeBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   const partner = i.route === "PARTNER";
   const order = await createServiceOrder({ createdByEmployeeCode: me.code, customerId: customers[0], mode: partner ? "PARTNER_REPAIR" : "REPAIR", assetCodes: codes, reportedSymptom: str(i.fault), partnerReason: partner ? "MOTOR" : undefined });
   if (partner) return { ok: true, summary: `${order.no}${str(i.partner) ? ` · ${str(i.partner)}` : ""}`, href: `/service-orders/${order.no}/partner` };
-  let assigned = "";
-  if (str(i.engineerCode)) try { await advanceServiceOrder(order.no, "ASSIGNED", me.code, undefined, str(i.engineerCode)); assigned = str(i.engineerCode)!; } catch { /* the order stands; assigning is done on its page */ }
-  return { ok: true, summary: `${order.no}${assigned ? ` → ${assigned}` : ""}`, href: `/service-orders/${order.no}` };
+  if (str(i.engineerCode)) try { await advanceServiceOrder(order.no, "ASSIGNED", me.code, undefined, str(i.engineerCode)); } catch { /* the order stands; assigning is done on its page */ }
+  return { ok: true, summary: order.no, href: `/service-orders/${order.no}` };
 }
