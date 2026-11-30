@@ -3139,7 +3139,7 @@
     "cashLearnParty_EVERYDAY": "各处",
     "cashLearnWhat_PAYROLL": "一个月的工资（按流水估）",
     "cashLearnWhat_TAX": "一个月的税和社保（按流水估）",
-    "cashLearnWhat_EVERYDAY": "一个月的日常费用：招待、燃油、交通、办公等（按流水估）"
+    "cashLearnWhat_EVERYDAY": "其他运营费用和财务费用，一个月合计（按流水估；不含上面单列的固定付款）"
   },
   "role": {
     "MD": "MD 董事总经理",

@@ -3139,7 +3139,7 @@
     "cashLearnParty_EVERYDAY": "Various",
     "cashLearnWhat_PAYROLL": "A month of wages (from the cash book)",
     "cashLearnWhat_TAX": "A month of taxes and social security (from the cash book)",
-    "cashLearnWhat_EVERYDAY": "A month of running expenses: meals, fuel, travel, office (from the cash book)"
+    "cashLearnWhat_EVERYDAY": "All other operating and finance expenses of a month, together (from the cash book; without the fixed payments listed above)"
   },
   "role": {
     "MD": "MD Managing Director",
