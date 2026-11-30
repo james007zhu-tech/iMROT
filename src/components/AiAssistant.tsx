@@ -6,8 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { readForm, type FormInfo } from "@/lib/form-read";
 import { useDictation } from "@/lib/dictation";
+import { IntakeCard, type IntakeProposal } from "@/components/IntakeCard";
 
-type Msg = { role: "user" | "assistant"; content: string; actions?: Action[] };
+type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; proposals?: IntakeProposal[] };
 type Action = { type: "navigate" | "fill_form" | "dashboard" | "confirm" | "done"; href?: string; fields?: Record<string, string>; id?: string; summary?: string; state?: "done" | "cancelled" | "failed"; note?: string };
 
 /**
@@ -17,6 +18,7 @@ type Action = { type: "navigate" | "fill_form" | "dashboard" | "confirm" | "done
 const MAX_FILES = 8; // per message: a company's papers come as several files (certificate, ภ.พ.20, bank book, cards)
 export function AiAssistant({ scope, variant = "float", suggestions = [], seed, greeting }: { scope: "staff" | "portal"; variant?: "float" | "page"; suggestions?: string[]; seed?: string; greeting?: string }) {
   const t = useTranslations("ai");
+  const ti = useTranslations("intake");
   const locale = useLocale();
   const path = usePathname();
   const router = useRouter();
@@ -57,7 +59,23 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
     try {
       const payload = { messages: next.map(({ role, content }) => ({ role, content })), path, attachments: kept.current, form: variant === "float" && scope === "staff" ? readForm() ?? undefined : undefined, fields: variant === "page" ? [] : Array.from(document.querySelectorAll<HTMLElement>("main form [name]")).map((el) => el.getAttribute("name")).filter((n, i, a): n is string => !!n && !n.startsWith("$") && a.indexOf(n) === i).slice(0, 80) };
       let r: Response;
-      if (sent.length) { const fd = new FormData(); fd.append("payload", JSON.stringify(payload)); for (const f of sent) fd.append("file", f); r = await fetch("/api/ai/assist", { method: "POST", body: fd }); }
+      // 一个入口 (2026-11-30): papers handed over outside a form are first read for what they are and come back as
+      // proposals to confirm; when there is nothing to propose the conversation takes the saved files as before
+      let upload = sent;
+      if (sent.length && scope === "staff" && !onForm) {
+        const fd = new FormData(); fd.append("payload", JSON.stringify({ text: text.trim() })); for (const f of sent) fd.append("file", f);
+        const ir = await fetch("/api/ai/intake", { method: "POST", body: fd }).catch(() => null);
+        const ij = ir ? await ir.json().catch(() => null) : null;
+        if (Array.isArray(ij?.files) && ij.files.length) { kept.current = [...kept.current.filter((k) => !ij.files.some((f: { url: string }) => f.url === k.url)), ...ij.files].slice(-8); payload.attachments = kept.current; upload = []; }
+        if (ir?.ok && ij && !ij.fallback && Array.isArray(ij.proposals) && ij.proposals.length) {
+          const ps = ij.proposals as IntakeProposal[];
+          const lines = ps.map((p) => `${ti.has(`kind.${p.kind}`) ? ti(`kind.${p.kind}`) : p.kind}: ${p.summary}`);
+          if (Array.isArray(ij.unknown) && ij.unknown.length) lines.push(ti("unknown", { list: ij.unknown.join("、") }));
+          setMsgs([...next, { role: "assistant", content: lines.join("\n"), proposals: ps }]);
+          return;
+        }
+      }
+      if (upload.length) { const fd = new FormData(); fd.append("payload", JSON.stringify(payload)); for (const f of upload) fd.append("file", f); r = await fetch("/api/ai/assist", { method: "POST", body: fd }); }
       else r = await fetch("/api/ai/assist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? r.statusText);
@@ -83,6 +101,23 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
       if (!r.ok) throw new Error(j.error ?? r.statusText);
       patch({ state: go ? "done" : "cancelled", note: go ? j.summary : undefined, href: j.href });
     } catch (e) { patch({ state: "failed", note: (e as Error).message }); }
+  }
+
+  /** The person presses a button on a proposal card: that one runs, the card's other parked actions are dropped. */
+  async function decideProposal(mi: number, pi: number, bi: number, go: boolean) {
+    const p = msgs[mi]?.proposals?.[pi];
+    if (!p) return;
+    const patch = (k: number, x: Partial<IntakeProposal["buttons"][number]>) => setMsgs((m) => m.map((msg, i) => (i === mi ? { ...msg, proposals: msg.proposals?.map((q, j) => (j === pi ? { ...q, buttons: q.buttons.map((b, n) => (n === k ? { ...b, ...x } : b)) } : q)) } : msg)));
+    const call = async (id: string, yes: boolean) => { const r = await fetch("/api/ai/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, go: yes }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j as { summary?: string; href?: string }; };
+    const others = p.buttons.map((b, k) => ({ b, k })).filter(({ b, k }) => b.id && !b.state && k !== bi);
+    if (go && bi >= 0) {
+      const b = p.buttons[bi];
+      if (!b?.id || b.state) return;
+      patch(bi, { state: "busy" });
+      try { const j = await call(b.id, true); patch(bi, { state: "done", note: j.summary, doneHref: j.href }); }
+      catch (e) { patch(bi, { state: "failed", note: (e as Error).message }); return; }
+    }
+    for (const { b, k } of others) { try { await call(b.id!, false); } catch { /* already decided */ } patch(k, { state: "cancelled" }); }
   }
 
   /** Write values into the page's form; each written field turns orange until the person touches it. */
@@ -139,7 +174,8 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
 
   const bubble = (m: Msg, i: number) => (
     <div key={i} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-2xl bg-blue/10 px-3 py-2" : "mr-auto max-w-[95%] rounded-2xl bg-[#F4F7FB] px-3 py-2"}>
-      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : <Md text={m.content} />}
+      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{ti("lead", { n: m.proposals.length })}</div> : <Md text={m.content} />}
+      {m.proposals?.map((p, k) => <IntakeCard key={k} p={p} onDecide={(b, go) => void decideProposal(i, k, b, go)} />)}
       {m.actions?.map((a, j) =>
         a.type === "fill_form" && a.fields ? <button key={j} onClick={() => fillForm(a.fields!)} className="mt-2 rounded bg-navy px-2 py-1 text-xs text-white">{t("fillForm")}</button>
         : a.type === "navigate" ? <a key={j} href={a.href} className="mt-2 flex items-center gap-2 rounded-lg border border-blue/40 bg-white px-3 py-2 text-[13px] font-semibold text-blue hover:bg-blue hover:text-white"><span className="flex-1">{t("openPage")}</span><span>→</span></a>

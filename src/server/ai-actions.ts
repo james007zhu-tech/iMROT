@@ -16,7 +16,7 @@ import { addContact, createCustomer } from "@/server/crm";
 import { onboardAsset, findModelByCode } from "@/server/alm";
 import { advanceServiceOrder, catchUpOrder, confirmCustomerPo, createServiceOrder, poLinesFromQuote } from "@/server/slm";
 import { setQuoteLines } from "@/server/slm-docs";
-import { autoInquiryForOrder, createSupplier } from "@/server/purchasing";
+import { addSupplierQuote, autoInquiryForOrder, createSupplier, receivePurchaseOrder } from "@/server/purchasing";
 import { deliveryPlan, issueDelivery, signDelivery } from "@/server/delivery";
 import { issueProforma } from "@/server/export";
 import { issueInvoice, issueTaxInvoice } from "@/server/to";
@@ -152,8 +152,9 @@ const TOOLS: ActionTool[] = [
       if (["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(cur.status)) await catchUpOrder(no, "QUOTE_PENDING", ctx.employeeCode);
       return { ok: true, summary: `${no} quote ${o.currency} ${Number(o.total).toFixed(2)} incl. VAT, margin ${o.marginPct == null ? "?" : `${Math.round(Number(o.marginPct) * 100)}%`}${o.marginApproval === "PENDING" ? " — below the floor, waits for the MD" : ""}`, href: `/service-orders/${no}/quote` };
     } },
-  { name: "confirm_customer_po", tier: "auto", description: "The customer accepted the quote: record their PO number and start the work. PO lines are taken from the quote.", input_schema: obj({ no: S, customerRef: S, note: S }, ["no"]),
-    run: async (i, ctx) => { const no = str(i.no)!; await confirmCustomerPo({ no, actorCode: ctx.employeeCode, customerRef: str(i.customerRef), poLines: await poLinesFromQuote(no), note: str(i.note) }); return { ok: true, summary: `${no}: PO ${str(i.customerRef) ?? ""} confirmed, work started`, href: `/service-orders/${no}` }; } },
+  { name: "confirm_customer_po", tier: "auto", description: "The customer accepted the quote: record their PO number and start the work. PO lines are taken from the quote. files = the {name, url} of the customer's PO as attached, kept on the order.", input_schema: obj({ no: S, customerRef: S, note: S, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["no"]),
+    summarize: (i) => `${str(i.no)}: confirm customer PO ${str(i.customerRef) ?? ""}`,
+    run: async (i, ctx) => { const no = str(i.no)!; const files = supplierFiles(i.files).map((f) => ({ ...f, kind: "PO" })); await confirmCustomerPo({ no, actorCode: ctx.employeeCode, customerRef: str(i.customerRef), poLines: await poLinesFromQuote(no), note: str(i.note), attachments: files.length ? files : undefined }); return { ok: true, summary: `${no}: PO ${str(i.customerRef) ?? ""} confirmed, work started${files.length ? ` + ${files.length} file(s)` : ""}`, href: `/service-orders/${no}` }; } },
   { name: "request_supplier_quotes", tier: "auto", description: "Send what the shelf cannot cover on an order out for supplier quotes (PRTH).", input_schema: obj({ no: S }, ["no"]),
     run: async (i, ctx) => { const pr = await autoInquiryForOrder(str(i.no)!, ctx.employeeCode); return pr ? { ok: true, summary: `${pr} for ${str(i.no)}`, href: `/purchasing/inquiries/${pr}` } : { ok: true, summary: `${str(i.no)}: nothing short, or an inquiry is already open`, href: `/service-orders/${str(i.no)}` }; } },
   { name: "issue_delivery", tier: "auto", description: "Issue the delivery note (DNTH) for everything still due on an order.", input_schema: obj({ no: S, deliverOn: { type: "string", description: "YYYY-MM-DD, default today" }, remark: S }, ["no"]),
@@ -165,8 +166,9 @@ const TOOLS: ActionTool[] = [
       const dn = await issueDelivery({ serviceOrderNo: no, actorCode: ctx.employeeCode, deliverOn: new Date(str(i.deliverOn) ?? localIso(new Date())!.slice(0, 10)), delivered, remark: str(i.remark) });
       return { ok: true, summary: `${dn.no} for ${no}`, href: `/service-orders/${no}/deliver/${dn.no}`, data: { no: dn.no } };
     } },
-  { name: "sign_delivery", tier: "auto", description: "The customer signed the delivery note: record who and when.", input_schema: obj({ dn: S, signedBy: S, signedAt: S }, ["dn", "signedBy"]),
-    run: async (i, ctx) => { const dn = await signDelivery({ no: str(i.dn)!, actorCode: ctx.employeeCode, signedBy: str(i.signedBy)!, signedAt: str(i.signedAt) ? new Date(str(i.signedAt)!) : undefined }); return { ok: true, summary: `${dn.no} signed by the customer` }; } },
+  { name: "sign_delivery", tier: "auto", description: "The customer signed the delivery note: record who and when. files = the {name, url} of the signed paper as attached.", input_schema: obj({ dn: S, signedBy: S, signedAt: S, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["dn", "signedBy"]),
+    summarize: (i) => `${str(i.dn)}: signed by ${str(i.signedBy)}`,
+    run: async (i, ctx) => { const files = supplierFiles(i.files).map((f) => ({ ...f, kind: "SIGNED_DN" })); const dn = await signDelivery({ no: str(i.dn)!, actorCode: ctx.employeeCode, signedBy: str(i.signedBy)!, signedAt: str(i.signedAt) ? new Date(str(i.signedAt)!) : undefined, attachments: files.length ? files : undefined }); const o = await prisma.serviceOrder.findUnique({ where: { id: dn.serviceOrderId }, select: { no: true } }); return { ok: true, summary: `${dn.no} signed by the customer${files.length ? ` + ${files.length} file(s)` : ""}`, href: o ? `/service-orders/${o.no}/deliver/${dn.no}` : undefined }; } },
   { name: "issue_proforma", tier: "auto", description: "International trade: issue the pro-forma invoice (PFTH) for an order whose PO is confirmed.", input_schema: obj({ no: S }, ["no"]),
     run: async (i, ctx) => { const pf = await issueProforma(str(i.no)!, ctx.employeeCode); return { ok: true, summary: `${pf} for ${str(i.no)}`, href: `/service-orders/${str(i.no)}/ship` }; } },
   { name: "update_employee_profile", tier: "auto",
@@ -216,6 +218,36 @@ const TOOLS: ActionTool[] = [
       const n = await recordTraining({ actorCode: ctx.employeeCode, employeeCodes: who.map((e) => e.code), title: str(i.title)!, kind: str(i.kind)?.toUpperCase() ?? "INTERNAL", provider: str(i.provider), startedOn: new Date(str(i.startedOn)!), endedOn: d(i.endedOn), hours: num(i.hours), result: (str(i.result) ?? "ATTENDED") as "ATTENDED", level: str(i.level) as "L1" | undefined, score: num(i.score), certificateNo: str(i.certificateNo), expiresAt: d(i.expiresAt), note: str(i.note), attachments: f?.url ? [{ name: f.name ?? "certificate", url: f.url }] : [] });
       return { ok: true, summary: `${str(i.title)} × ${n}: ${who.map((e) => e.name).join(", ")}`, href: "/people/training" };
     } },
+  { name: "enter_supplier_quote", tier: "confirm",
+    description: "Enter a supplier's quotation into the comparison table of one of our inquiries (PRTH…). supplier = code STH… or name; when the supplier has no file yet, give newSupplier {name, nameLocal, taxId, branchCode, address, contactName, phone, email} and the file is opened with it. lines: lineNo is the line of the PRTH the price answers; unitPrice before VAT. vatRate as a fraction (0.07). files = the {name, url} of the quotation as attached. For the MD and purchasing; the person confirms first.",
+    input_schema: obj({ inquiryNo: S, supplier: S, newSupplier: obj({ name: S, nameLocal: S, taxId: S, branchCode: S, address: S, contactName: S, phone: S, email: S }, ["name"]), quoteNo: S, quoteDate: S, validUntil: S, currency: S, vatRate: N, leadTimeDays: N, paymentTerms: S,
+      lines: { type: "array", items: obj({ lineNo: N, vendorPartNo: S, description: S, qty: N, unit: S, unitPrice: N }, ["lineNo", "qty", "unitPrice"]) }, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["inquiryNo", "lines"]),
+    summarize: (i) => `${str(i.inquiryNo)}: enter the quote ${str(i.quoteNo) ?? ""} of ${str(i.supplier) ?? str((i.newSupplier as In | undefined)?.name) ?? "?"} (${(i.lines as unknown[] | undefined)?.length ?? 0} lines)`,
+    run: async (i, ctx) => {
+      const files = supplierFiles(i.files);
+      const q = str(i.supplier), ns = i.newSupplier as In | undefined;
+      let sp = q ? await prisma.supplier.findUnique({ where: { code: q.toUpperCase() } }) ?? await prisma.supplier.findFirst({ where: { name: { equals: q, mode: "insensitive" } } }) : null;
+      if (!sp && str(ns?.taxId)) sp = await prisma.supplier.findUnique({ where: { taxId: str(ns?.taxId)!.replace(/\D/g, "") } });
+      let opened = false;
+      if (!sp) {
+        if (!str(ns?.name)) throw new Error(`no supplier matches "${q ?? ""}" — give newSupplier, or create it first`);
+        sp = await createSupplier({ actorCode: ctx.employeeCode, name: str(ns!.name)!, nameLocal: str(ns!.nameLocal), taxId: str(ns!.taxId)?.replace(/\D/g, ""), branchCode: str(ns!.branchCode), address: str(ns!.address), contactName: str(ns!.contactName), phone: str(ns!.phone), email: str(ns!.email), currency: str(i.currency) ?? "THB", paymentTerms: str(i.paymentTerms) });
+        opened = true;
+      }
+      const d = (v: unknown) => (str(v) ? new Date(str(v)!) : undefined);
+      const sq = await addSupplierQuote({ inquiryNo: str(i.inquiryNo)!, actorCode: ctx.employeeCode, supplierId: sp.id, quoteNo: str(i.quoteNo), quoteDate: d(i.quoteDate), validUntil: d(i.validUntil), currency: str(i.currency) ?? sp.currency, vatRate: num(i.vatRate), leadTimeDays: num(i.leadTimeDays) == null ? undefined : Math.round(num(i.leadTimeDays)!), paymentTerms: str(i.paymentTerms),
+        lines: (i.lines as In[]).map((l) => ({ lineNo: Number(l.lineNo), vendorPartNo: str(l.vendorPartNo), description: str(l.description), qty: Number(l.qty), unit: str(l.unit), unitPrice: Number(l.unitPrice) })), attachments: files.length ? files.map((f) => ({ ...f, kind: "QUOTE" })) : undefined });
+      return { ok: true, summary: `${str(i.inquiryNo)} ← ${sp.code} ${sp.name}${opened ? " (new supplier file)" : ""}: ${str(i.quoteNo) ?? "quote"}, ${(i.lines as unknown[]).length} line(s), ${sq.currency} ${Number(sq.subtotal).toFixed(2)} before VAT`, href: `/purchasing/inquiries/${str(i.inquiryNo)}` };
+    } },
+  { name: "receive_purchase_order", tier: "confirm",
+    description: "Goods arrived on one of our purchase orders (POTH…): take them into stock (IBTH). received = [{lineNo of the POTH, qty}]; supplierRef = the supplier's delivery note / invoice number, verbatim; files = the {name, url} of that paper as attached. Only lines whose part is in the parts library; the person confirms first.",
+    input_schema: obj({ poNo: S, supplierRef: S, received: { type: "array", items: obj({ lineNo: N, qty: N }, ["lineNo", "qty"]) }, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["poNo", "received"]),
+    summarize: (i) => `${str(i.poNo)}: receive ${(i.received as unknown[] | undefined)?.length ?? 0} line(s) into stock${str(i.supplierRef) ? ` (${str(i.supplierRef)})` : ""}`,
+    run: async (i, ctx) => {
+      const files = supplierFiles(i.files);
+      const r = await receivePurchaseOrder({ poNo: str(i.poNo)!, actorCode: ctx.employeeCode, supplierRef: str(i.supplierRef), received: (i.received as In[]).map((l) => ({ lineNo: Number(l.lineNo), qty: Number(l.qty) })), attachments: files.length ? files.map((f) => ({ ...f, kind: "SUPPLIER_DN" })) : undefined });
+      return { ok: true, summary: `${r.ibthNo} · ${str(i.poNo)} ${r.status === "RECEIVED" ? "received in full" : "received in part"}`, href: `/purchasing/orders/${str(i.poNo)}` };
+    } },
   { name: "issue_tax_invoice", tier: "confirm", description: "Issue the tax invoice (TITH) and the invoice (IVTH) for an accepted order. A tax invoice number cannot be taken back, so the person confirms first.", input_schema: obj({ no: S }, ["no"]),
     summarize: (i) => `Issue tax invoice + invoice for ${str(i.no)}`,
     run: async (i, ctx) => { const ti = await issueTaxInvoice({ serviceOrderNo: str(i.no)!, actorCode: ctx.employeeCode }); const iv = await issueInvoice({ serviceOrderNo: str(i.no)!, actorCode: ctx.employeeCode, taxInvoiceNo: ti.no }); return { ok: true, summary: `${ti.no} + ${iv.no} · ${ti.currency} ${Number(ti.total).toFixed(2)}`, href: `/service-orders/${str(i.no)}/invoice` }; } },
@@ -241,6 +273,18 @@ export async function runAction(name: string, input: In, ctx: ActionCtx): Promis
   await prisma.aiAction.create({ data: { employeeId: actor.id, tool: name, input: input as Prisma.InputJsonValue, summary: r.summary, status: "DONE", result: r as unknown as Prisma.InputJsonValue, decidedAt: new Date() } });
   await audit(actor.id, `AI:${name}`, r.summary.slice(0, 120), { input } as Record<string, unknown>);
   return r;
+}
+
+/**
+ * 一个入口 (2026-11-30): what the intake proposes from a paper is never run at once, whatever the tool's tier — it is
+ * parked with the summary the card shows, and runs when the person presses confirm (decideAction).
+ */
+export async function parkAction(name: string, input: In, ctx: ActionCtx, summary?: string): Promise<string> {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) throw new Error(`unknown action ${name}`);
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  const p = await prisma.aiAction.create({ data: { employeeId: actor.id, tool: name, input: input as Prisma.InputJsonValue, summary: (summary ?? tool.summarize?.(input) ?? name).slice(0, 400) } });
+  return p.id;
 }
 
 /** The person pressed confirm (or cancel) on a parked action. Only its owner may decide; it runs once. */

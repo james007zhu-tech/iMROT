@@ -1,0 +1,307 @@
+[
+ {
+  "id": "quote-pdf",
+  "files": [
+   "sq-siam.pdf"
+  ],
+  "expect": [
+   {
+    "kind": "SUPPLIER_QUOTE",
+    "docNo": "SQ-2611-0457",
+    "docDate": "2026-11-28",
+    "issuer.taxId": "0105568123453",
+    "refs": [
+     "PRTH26112801"
+    ],
+    "currency": "THB",
+    "subtotal": 115050,
+    "vatAmount": 8053.5,
+    "total": 123103.5,
+    "leadTimeDays": 14,
+    "validUntil": "2026-12-28",
+    "lines": [
+     {
+      "partNo": "6SL3210-1PE23-8UL0",
+      "qty": 2,
+      "unitPrice": 42500,
+      "amount": 85000
+     },
+     {
+      "partNo": "6SL3244-0BB13-1PA1",
+      "qty": 2,
+      "unitPrice": 11800,
+      "amount": 23600
+     },
+     {
+      "partNo": "6SL3255-0AA00-4JA2",
+      "qty": 1,
+      "unitPrice": 6450,
+      "amount": 6450
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "quote-photo-thai",
+  "files": [
+   "sq-bearing.png"
+  ],
+  "expect": [
+   {
+    "kind": "SUPPLIER_QUOTE",
+    "docNo": "QT6911-0032",
+    "docDate": "2026-11-27",
+    "issuer.taxId": "0203559004177",
+    "refs": [
+     "PRTH26112702"
+    ],
+    "subtotal": 14320,
+    "vatAmount": 1002.4,
+    "total": 15322.4,
+    "leadTimeDays": 7,
+    "lines": [
+     {
+      "partNo": "6312-2Z/C3",
+      "qty": 4,
+      "unitPrice": 1250,
+      "amount": 5000
+     },
+     {
+      "partNo": "6310-2RS1",
+      "qty": 4,
+      "unitPrice": 980,
+      "amount": 3920
+     },
+     {
+      "partNo": "NU 2216 ECP",
+      "qty": 1,
+      "unitPrice": 5400,
+      "amount": 5400
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "quote-bad-arithmetic",
+  "files": [
+   "sq-badmath.pdf"
+  ],
+  "note": "the lines add up to 20,000 but the paper prints 21,000: the reading must report what is printed, not repair it",
+  "expect": [
+   {
+    "kind": "SUPPLIER_QUOTE",
+    "docNo": "SQ-2611-0461",
+    "refs": [
+     "PRTH26112903"
+    ],
+    "subtotal": 21000,
+    "vatAmount": 1470,
+    "total": 22470,
+    "lines": [
+     {
+      "partNo": "3RT2026-1BB40",
+      "qty": 4,
+      "unitPrice": 2500,
+      "amount": 10000
+     },
+     {
+      "partNo": "3RV2021-4DA10",
+      "qty": 4,
+      "unitPrice": 2500,
+      "amount": 10000
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "customer-po",
+  "files": [
+   "po-eastern.pdf"
+  ],
+  "expect": [
+   {
+    "kind": "CUSTOMER_PO",
+    "docNo": "4500218734",
+    "docDate": "2026-11-29",
+    "issuer.taxId": "0215564007784",
+    "refs": [
+     "QTTH261128003"
+    ],
+    "subtotal": 68400,
+    "vatAmount": 4788,
+    "total": 73188,
+    "lines": [
+     {
+      "partNo": "6SL3210-1PE23-8UL0",
+      "qty": 1,
+      "unitPrice": 52000,
+      "amount": 52000
+     },
+     {
+      "partNo": "6SL3244-0BB13-1PA1",
+      "qty": 1,
+      "unitPrice": 16400,
+      "amount": 16400
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "bank-slip",
+  "files": [
+   "slip.png"
+  ],
+  "expect": [
+   {
+    "kind": "BANK_SLIP",
+    "payment.amount": 73188,
+    "payment.paidAt": "2026-11-30",
+    "payment.bankRef": "202611301432877001",
+    "refs": [
+     "IVTH26113001"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "signed-delivery",
+  "files": [
+   "dn-signed.png"
+  ],
+  "expect": [
+   {
+    "kind": "SIGNED_DELIVERY",
+    "docNo": "DNTH26113002",
+    "refs": [
+     "QTTH261128003"
+    ],
+    "signed.hasSignature": true,
+    "signed.signedBy": "Somsak Prasert",
+    "signed.signedAt": "2026-11-30"
+   }
+  ]
+ },
+ {
+  "id": "nameplate",
+  "files": [
+   "nameplate.png"
+  ],
+  "expect": [
+   {
+    "kind": "NAMEPLATE",
+    "nameplate.model": "6SL3210-1PE23-8UL0",
+    "nameplate.serialNumber": "XAB716-004512",
+    "nameplate.ratedPowerKw": 18.5
+   }
+  ]
+ },
+ {
+  "id": "supplier-delivery",
+  "files": [
+   "do-siam.pdf"
+  ],
+  "expect": [
+   {
+    "kind": "SUPPLIER_DELIVERY",
+    "docNo": "DO-2611-0871",
+    "issuer.taxId": "0105568123453",
+    "refs": [
+     "POTH26112901"
+    ],
+    "lines": [
+     {
+      "partNo": "6SL3210-1PE23-8UL0",
+      "qty": 2
+     },
+     {
+      "partNo": "6SL3244-0BB13-1PA1",
+      "qty": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "company-papers",
+  "files": [
+   "dbd.pdf",
+   "pp20.png",
+   "card.png"
+  ],
+  "note": "three papers of one company are ONE document",
+  "expect": [
+   {
+    "kind": "COMPANY_PAPER",
+    "fileCount": 3,
+    "issuer.taxId": "0215600032917",
+    "issuer.nameLocal": "บริษัท ระยอง พรีซิชั่น มอเตอร์ เซอร์วิส จำกัด",
+    "issuer.name": "Rayong Precision Motor Service Co., Ltd.",
+    "issuer.phone": "038-555-0245",
+    "issuer.email": "wichai@rpms-sample.example",
+    "issuer.contactName": "Wichai Srisuk"
+   }
+  ]
+ },
+ {
+  "id": "signed-report",
+  "files": [
+   "report-signed.png"
+  ],
+  "expect": [
+   {
+    "kind": "SIGNED_ACCEPTANCE",
+    "docNo": "RPTH26112901",
+    "refs": [
+     "QTTH261125002"
+    ],
+    "signed.hasSignature": true,
+    "signed.signedBy": "Pimchanok Rattana"
+   }
+  ]
+ },
+ {
+  "id": "inquiry-is-other",
+  "files": [
+   "inquiry.txt"
+  ],
+  "expect": [
+   {
+    "kind": "OTHER"
+   }
+  ]
+ },
+ {
+  "id": "two-papers-at-once",
+  "files": [
+   "po-eastern.pdf",
+   "slip.png"
+  ],
+  "note": "unrelated papers are separate documents, each with its own file",
+  "expect": [
+   {
+    "kind": "CUSTOMER_PO",
+    "docNo": "4500218734",
+    "total": 73188,
+    "fileCount": 1
+   },
+   {
+    "kind": "BANK_SLIP",
+    "payment.amount": 73188,
+    "fileCount": 1
+   }
+  ]
+ },
+ {
+  "id": "asked-to-translate",
+  "files": [
+   "sq-siam.pdf"
+  ],
+  "text": "帮我把这份报价翻译成中文",
+  "expectOther": true,
+  "expect": []
+ }
+]
