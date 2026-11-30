@@ -39,12 +39,25 @@ async function readOnce(files: InFile[], text: string | undefined, us: Us): Prom
   return parseReading(toolInput(await res.json()), files.length);
 }
 
+/**
+ * A phone photo is often larger than the model takes (5 MB an image): it is turned upright and scaled to 2400 px on the
+ * long side — still far more than a printed line needs. Left as it is when small, or when the image library is missing.
+ */
+async function fitImage(f: IntakeFile): Promise<{ mediaType: string; bytes: Buffer }> {
+  if (!/^image\/(jpeg|png|webp)$/.test(f.mediaType) || f.bytes.length < 3_500_000) return f;
+  try {
+    const sharp = (await import("sharp")).default;
+    const bytes = await sharp(f.bytes).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
+    return { mediaType: "image/jpeg", bytes };
+  } catch (e) { console.warn(`[intake] image not scaled: ${(e as Error).message.slice(0, 120)}`); return f; }
+}
+
 export async function intake(files: IntakeFile[], text: string | undefined, actorCode: string, locale = "zh"): Promise<IntakeResult> {
   const none: IntakeResult = { proposals: [], fallback: true, unknown: [], usedModel: false };
   if (!process.env.ANTHROPIC_API_KEY || !files.length) return none;
   const me = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode }, include: { entity: true } });
   const us: Us = { name: me.entity.nameEn, nameLocal: me.entity.nameLocal ?? undefined, taxId: me.entity.taxId ?? undefined, locale };
-  const inFiles: InFile[] = files.map((f) => ({ name: f.name, mediaType: f.mediaType, base64: f.bytes.toString("base64") }));
+  const inFiles: InFile[] = await Promise.all(files.map(async (f) => { const img = await fitImage(f); return { name: f.name, mediaType: img.mediaType, base64: img.bytes.toString("base64") }; }));
   const texts = await Promise.all(files.map((f) => (f.mediaType === "application/pdf" ? pdfText(f.bytes) : f.mediaType.startsWith("text/") ? Promise.resolve(f.bytes.toString("utf8")) : Promise.resolve(""))));
   // a scan or a photo carries no text to check the reading against: it is read twice and the two must agree
   const twice = texts.some((t) => t.replace(/\s/g, "").length < 40) && process.env.INTAKE_READS !== "1";

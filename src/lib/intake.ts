@@ -121,7 +121,8 @@ export function readingRequest(files: InFile[], text: string | undefined, us: Us
     content.push({ type: "text", text: `File ${i}: ${f.name}` });
     if (f.mediaType === "application/pdf") content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: f.base64 } });
     else if (IMAGE.includes(f.mediaType)) content.push({ type: "image", source: { type: "base64", media_type: f.mediaType, data: f.base64 } });
-    else content.push({ type: "text", text: Buffer.from(f.base64, "base64").toString("utf8").slice(0, 30000) });
+    else if (f.mediaType.startsWith("text/") || /\.(txt|csv|eml|md)$/i.test(f.name)) content.push({ type: "text", text: Buffer.from(f.base64, "base64").toString("utf8").slice(0, 30000) });
+    else content.push({ type: "text", text: "(a file of a type that cannot be read here — report it as OTHER)" });
   });
   content.push({ type: "text", text: text?.trim() ? `The person wrote with these files: ${text.trim().slice(0, 2000)}` : "The person handed these files over without a message." });
   // no forced tool_choice: the current models refuse it ("type tool and any are not supported for this model" — found with
