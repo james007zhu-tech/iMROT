@@ -24,7 +24,8 @@ export const DEFAULT_MODEL = "claude-sonnet-5-5";
 export async function callClaude(body: Record<string, unknown>): Promise<Response> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
-  const send = (model: string) => fetch("https://api.anthropic.com/v1/messages", {
+  // ANTHROPIC_BASE_URL: a gateway in front of the API, or a recorded-answer server when testing without a key
+  const send = (model: string) => fetch(`${process.env.ANTHROPIC_BASE_URL?.replace(/\/+$/, "") || "https://api.anthropic.com"}/v1/messages`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
     body: JSON.stringify({ ...body, model }),

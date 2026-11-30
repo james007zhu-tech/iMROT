@@ -269,7 +269,8 @@ function verbatim(d: Reading): [string, string][] {
   d.lines.forEach((l, i) => out.push([`lines.${i}.partNo`, l.partNo]));
   return out.filter((x): x is [string, string] => !!x[1]);
 }
-const amounts = (d: Reading): [string, number][] => ([["subtotal", d.subtotal], ["vatAmount", d.vatAmount], ["total", d.total], ["payment.amount", d.payment?.amount]] as [string, number | undefined][]).concat(d.lines.flatMap((l, i) => [[`lines.${i}.unitPrice`, l.unitPrice], [`lines.${i}.qty`, l.qty]] as [string, number | undefined][])).filter((x): x is [string, number] => x[1] != null);
+// a bank slip has one amount: some readings also repeat it as "total", which is not a second figure to compare
+const amounts = (d: Reading): [string, number][] => ((d.kind === "BANK_SLIP" ? [["payment.amount", d.payment?.amount ?? d.total]] : [["subtotal", d.subtotal], ["vatAmount", d.vatAmount], ["total", d.total]]) as [string, number | undefined][]).concat(d.lines.flatMap((l, i) => [[`lines.${i}.unitPrice`, l.unitPrice], [`lines.${i}.qty`, l.qty]] as [string, number | undefined][])).filter((x): x is [string, number] => x[1] != null);
 
 /**
  * 读两遍取一致 (方案第 2 项): the paths on which two independent readings of the same files differ. A scan or a photo has
