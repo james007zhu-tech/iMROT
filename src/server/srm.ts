@@ -20,7 +20,7 @@ import { createInquiry } from "@/server/purchasing";
 import { averageScore, custodyOf, defaultPaymentMode, MANUAL_STAGES, missingAccessories, payableDueDate, revisionNeedsConsent, whtRateFor, type PartnerStageKind } from "@/lib/srm";
 import { canTransitionAsset, canTransitionOrder } from "@/lib/lifecycle";
 import { reopenBlocker } from "@/lib/modes";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { audit } from "@/server/audit";
 import { latestRate } from "@/server/fx";
 import { accrualNo, mismatch, overLimit } from "@/lib/pay-rules";
@@ -104,6 +104,133 @@ export async function createSubcontractInquiry(input: { no: string; actorCode: s
   return createInquiry({ actorCode: input.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: input.neededBy, note: input.note, lines, attachments: input.attachments });
 }
 
+// ───────────── 交接: the machines go to the partner on the PRTH (朱总 2026-11-30) ─────────────
+/**
+ * 供应商门户 第一步 — 追踪 (朱总 2026-11-30 14:28, decisions 14:36). A motor sent out for repair could not be followed:
+ * which machine is with whom, on which paper, since when. The chain is now ATH → ERTH → PRTH → QTTH → 客户 PO → POTH →
+ * 交付 (IBTH) and no link may be missing:
+ *  · the machines are handed to the partner BEFORE the quote (the partner opens them to quote). The handover is part
+ *    of the PRTH — no number of its own: who gave, who took, when, where; per machine the serial number, at least one
+ *    photo, the accessories. A machine without an ERTH, a serial number or a photo does not go on it;
+ *  · one partner per PRTH (a machine is in one pair of hands): quotes of another supplier are refused on it;
+ *  · when the customer has ordered and the POTH is raised from the PRTH, the POTH takes the custody over (the machines
+ *    are "sent" on it since the handover) — nothing is carried out twice;
+ *  · the partner gives back in as many deliveries as it likes; each is an IBTH whose every machine is tied to its ATH,
+ *    ERTH, PRTH and POTH (returnFromPartner). Declined by the customer: back unrepaired on the PRTH, nothing is paid
+ *    for the inspection (returnFromHandover);
+ *  · the POTH closes when it is paid in full; the warranty — as many days as the customer was promised — runs from then.
+ * A handover may carry a past date: the motors already out there are entered the same way.
+ */
+export type HandoverItem = { assetCode: string; assetId: string; serial: string; erNo: string; photos: AttT[]; accessories: { item: string; qty: number }[]; condition?: string };
+export type Handover = { supplierId: string; supplierName: string; deliveredBy: string; receivedBy: string; at: string; place: string; note?: string; sheet?: AttT[]; items: HandoverItem[]; returned?: { assetCode: string; ibNo: string; at: string }[] };
+export const HandoverInput = z.object({
+  no: z.string(), actorCode: z.string(), supplierId: z.string().min(1, "HANDOVER_NEEDS_PARTNER"),
+  deliveredBy: z.string().trim().min(1, "HANDOVER_NEEDS:deliveredBy"), receivedBy: z.string().trim().min(1, "HANDOVER_NEEDS:receivedBy"),
+  at: z.coerce.date(), place: z.string().trim().min(1, "HANDOVER_NEEDS:place"), note: z.string().optional(), sheet: z.array(Att).optional(), neededBy: z.coerce.date().optional(),
+  items: z.array(z.object({ assetCode: z.string(), photos: z.array(Att), accessories: z.string().optional(), condition: z.string().optional() })).min(1, "HANDOVER_NEEDS_MACHINE"),
+});
+/** The ERTH a machine came in on (the latest), or null. */
+async function erthOf(assetId: string): Promise<string | null> {
+  const ev = await prisma.assetEvent.findFirst({ where: { assetId, type: "RECEIVED_WORKSHOP", sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } });
+  return ev?.sourceDocNo && /^(TEST-)?ER[A-Z]{2}\d/.test(ev.sourceDocNo) ? ev.sourceDocNo : null;
+}
+export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
+  const d = HandoverInput.parse(input);
+  const [order, actor, supplier] = await Promise.all([
+    prisma.serviceOrder.findUniqueOrThrow({ where: { no: d.no }, include: { assets: { include: { asset: { include: { model: { include: { series: { include: { brand: true } } } } } } } }, inspections: { where: { draft: false }, orderBy: { inspectedAt: "desc" } } } }),
+    actorOf(d.actorCode), prisma.supplier.findUniqueOrThrow({ where: { id: d.supplierId } }),
+  ]);
+  if (order.mode !== "PARTNER_REPAIR") throw new Error(`NOT_PARTNER_ORDER:${order.no}`);
+  assertNotLocked(order);
+  if (!supplier.isPartner) throw new Error(`NOT_A_PARTNER:${supplier.code ?? supplier.name}`);
+  const open = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: order.id, kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] } } });
+  if (open) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`);
+  if (d.at.getTime() > Date.now() + 86_400_000) throw new Error("HANDOVER_IN_FUTURE");
+  const items: HandoverItem[] = [];
+  for (const it of d.items) {
+    const link = order.assets.find((a) => a.asset.code === it.assetCode);
+    if (!link) throw new Error(`ASSET_NOT_ON_ORDER:${it.assetCode}`);
+    if (items.some((x) => x.assetCode === it.assetCode)) throw new Error(`HANDOVER_TWICE:${it.assetCode}`);
+    if (!link.asset.serialNumber?.trim()) throw new Error(`HANDOVER_NEEDS_SERIAL:${it.assetCode}`);
+    const erNo = await erthOf(link.assetId);
+    if (!erNo) throw new Error(`HANDOVER_NEEDS_ERTH:${it.assetCode}`);
+    if (!it.photos.length) throw new Error(`HANDOVER_NEEDS_PHOTO:${it.assetCode}`);
+    items.push({ assetCode: it.assetCode, assetId: link.assetId, serial: link.asset.serialNumber, erNo, photos: it.photos, accessories: parseAccessories(it.accessories), condition: it.condition?.trim() || undefined });
+  }
+  const lines = items.map((it) => {
+    const a = order.assets.find((x) => x.assetId === it.assetId)!.asset, insp = order.inspections.find((i) => i.assetId === a.id);
+    const make = a.model ? `${a.model.series.brand.name} ${a.model.code}` : a.type;
+    const detail = [insp?.symptoms ?? order.reportedSymptom, insp?.findings, insp?.probableCause].filter(Boolean).join(" / ");
+    return { description: `Repair ${make} · S/N ${a.serialNumber}${detail ? ` — ${detail}` : ""}`, qty: 1, unit: "set", assetCode: a.code };
+  });
+  const inq = await createInquiry({ actorCode: d.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: d.neededBy, note: d.note, lines, attachments: [...(d.sheet ?? []), ...items.flatMap((i) => i.photos)] });
+  const handover: Handover = { supplierId: supplier.id, supplierName: supplier.name, deliveredBy: d.deliveredBy, receivedBy: d.receivedBy, at: d.at.toISOString(), place: d.place, note: d.note?.trim() || undefined, sheet: d.sheet, items };
+  await prisma.$transaction(async (tx) => {
+    await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { supplierId: supplier.id, handover: handover as unknown as Prisma.InputJsonValue } });
+    for (const it of items) await tx.assetEvent.create({ data: { assetId: it.assetId, type: "STATUS_CHANGED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: inq.no, occurredAt: d.at, summary: `交给合作伙伴 ${supplier.code ?? supplier.name} · ${inq.no} · ${d.receivedBy}`, attachments: it.photos as unknown as Prisma.InputJsonValue, payload: { custody: "AT_PARTNER", inquiry: inq.no, receiving: it.erNo, supplier: supplier.code, deliveredBy: d.deliveredBy, receivedBy: d.receivedBy, place: d.place, accessories: it.accessories } as unknown as Prisma.InputJsonValue } });
+    await audit(actor.id, "PARTNER_HANDOVER", inq.no, { order: order.no, supplier: supplier.code, machines: items.map((i) => i.assetCode), at: handover.at, place: d.place }, tx);
+  });
+  return { no: inq.no, machines: items.length };
+}
+/** The handover a machine went out on, for this order: the PRTH and its item. */
+async function handoverOf(orderId: string, assetId: string) {
+  const inqs = await prisma.purchaseInquiry.findMany({ where: { serviceOrderId: orderId, kind: "SUBCONTRACT", status: { not: "CANCELLED" }, handover: { not: Prisma.AnyNull } }, orderBy: { createdAt: "desc" }, select: { id: true, no: true, handover: true } });
+  for (const q of inqs) { const h = q.handover as unknown as Handover; const item = h.items.find((i) => i.assetId === assetId); if (item) return { inquiry: q, handover: h, item }; }
+  return null;
+}
+
+/**
+ * 客户不接受报价 (朱总 2026-11-30: 拆检费不付): the partner gives the machines back as they are, on the PRTH they went out
+ * on — an IBTH tied to ATH, ERTH and PRTH, with no POTH and nothing owed.
+ */
+export async function returnFromHandover(input: { inquiryNo: string; actorCode: string; assetCodes: string[]; partnerSigned?: string; movedAt?: Date; note?: string; attachments?: AttT[] }) {
+  const [inq, actor] = await Promise.all([prisma.purchaseInquiry.findUniqueOrThrow({ where: { no: input.inquiryNo }, include: { serviceOrder: true, orders: { where: { status: { not: "CANCELLED" } }, select: { no: true } } } }), actorOf(input.actorCode)]);
+  const h = inq.handover as unknown as Handover | null;
+  if (!h || !inq.serviceOrder) throw new Error(`NO_HANDOVER:${inq.no}`);
+  if (inq.orders.length) throw new Error(`RETURN_ON_POTH:${inq.orders[0].no}`); // once ordered, the machines come back on the POTH
+  const back = h.returned ?? [];
+  const take = [...new Set(input.assetCodes)];
+  if (!take.length) throw new Error("HANDOVER_NEEDS_MACHINE");
+  for (const c of take) { if (!h.items.some((i) => i.assetCode === c)) throw new Error(`ASSET_NOT_ON_ORDER:${c}`); if (back.some((b) => b.assetCode === c)) throw new Error(`ALREADY_RETURNED:${c}`); }
+  const order = inq.serviceOrder, at = input.movedAt ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    const no = await allocateNumber(tx, { prefix: "IB", createdByEmployeeCode: actor.code, entityId: inq.entityId, date: input.movedAt });
+    for (const [i, c] of take.entries()) {
+      const it = h.items.find((x) => x.assetCode === c)!;
+      await tx.stockMovement.create({ data: { no, lineNo: i + 1, direction: "IN", kind: "SUBCONTRACT_RETURN", qty: 1, assetId: it.assetId, serviceOrderId: order.id, movedAt: input.movedAt, byName: actor.name, accessories: it.accessories as unknown as Prisma.InputJsonValue, attachments: input.attachments as Prisma.InputJsonValue | undefined, counterpartySigned: input.partnerSigned, refNo: inq.no, oldPartDisposition: "returned unrepaired" } });
+      await tx.assetEvent.create({ data: { assetId: it.assetId, type: "RECEIVED_WORKSHOP", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: no, occurredAt: input.movedAt, summary: `未修退回 ${inq.no}`, payload: { custody: "RETURNED", inquiry: inq.no, receiving: it.erNo, unrepaired: true, note: input.note } as unknown as Prisma.InputJsonValue } });
+    }
+    await tx.document.create({ data: { no, type: "IB", entityId: inq.entityId, countryCode: no.slice(2, 4), customerId: order.customerId, serviceOrderId: order.id, createdById: actor.id, templateCode: "29", issuedAt: input.movedAt } });
+    const returned = [...back, ...take.map((c) => ({ assetCode: c, ibNo: no, at: at.toISOString() }))];
+    await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { handover: { ...h, returned } as unknown as Prisma.InputJsonValue, ...(returned.length >= h.items.length ? { status: "CANCELLED" as const } : {}) } });
+    await audit(actor.id, "PARTNER_RETURN_UNREPAIRED", no, { inquiry: inq.no, machines: take }, tx);
+    return { no };
+  });
+}
+
+/**
+ * 在供应商处的设备: every machine that is with a partner now — handed over on a PRTH and not back yet, or sent on a POTH
+ * (the first time, for rework, under warranty) and not returned. One row per machine with the papers it hangs on.
+ */
+export async function machinesAtPartners(scope: Prisma.ServiceOrderWhereInput = {}) {
+  const inqs = await prisma.purchaseInquiry.findMany({ where: { kind: "SUBCONTRACT", handover: { not: Prisma.AnyNull }, serviceOrder: { is: scope } }, orderBy: { createdAt: "asc" },
+    include: { serviceOrder: { select: { no: true, status: true } }, orders: { where: { status: { not: "CANCELLED" } }, include: { milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true, at: true } } } } } });
+  const rows: { assetCode: string; serial: string; supplierName: string; orderNo: string; erNo: string; prNo: string; poNo: string | null; since: Date; days: number; state: "AT_PARTNER" | "WARRANTY" ; lastStage: string | null; expectedAt: Date | null }[] = [];
+  for (const q of inqs) {
+    const h = q.handover as unknown as Handover, po = q.orders[0];
+    for (const it of h.items) {
+      if (h.returned?.some((b) => b.assetCode === it.assetCode)) continue;
+      const ms = po?.milestones.filter((m) => m.assetId === it.assetId) ?? [];
+      const state = po ? custodyOf(ms.map((m) => m.stage as PartnerStageKind)) : "AT_PARTNER";
+      if (state !== "AT_PARTNER") continue;
+      const sent = [...ms].reverse().find((m) => m.stage === "SENT");
+      const since = sent?.at ?? new Date(h.at);
+      rows.push({ assetCode: it.assetCode, serial: it.serial, supplierName: h.supplierName, orderNo: q.serviceOrder?.no ?? "", erNo: it.erNo, prNo: q.no, poNo: po?.no ?? null, since, days: Math.max(0, Math.floor((Date.now() - since.getTime()) / 86_400_000)), state: po?.closedAt ? "WARRANTY" : "AT_PARTNER", lastStage: ms.at(-1)?.stage ?? null, expectedAt: po?.expectedAt ?? null });
+    }
+  }
+  return rows.sort((a, b) => b.days - a.days);
+}
+
 // ───────────── custody: 外送 OBTH · 返回 IBTH ─────────────
 
 async function poForCustody(poNo: string) {
@@ -176,34 +303,53 @@ export async function addMilestone(input: z.input<typeof MilestoneInput>) {
 }
 
 export const ReturnInput = z.object({
-  poNo: z.string(), actorCode: z.string(), assetCode: z.string(),
-  returned: z.string().optional(), /// accessories back, one per line "item × qty"; omitted = everything that went out
+  poNo: z.string(), actorCode: z.string(), assetCode: z.string().optional(),
+  assetCodes: z.array(z.string()).optional(), /// 分批交付 (朱总 2026-11-30): several machines of the POTH come back on one delivery
+  returned: z.string().optional(), /// accessories back, one per line "item × qty"; omitted = everything that went out (one machine only)
   shortAccepted: z.string().optional(), /// why we accept a missing accessory (MD/engineer note) — otherwise a shortage refuses the return
   partnerSigned: z.string().optional(), movedAt: z.coerce.date().optional(), note: z.string().optional(), attachments: z.array(Att).optional(),
 });
 
-/** 我方取回: IBTH of kind SUBCONTRACT_RETURN (template 29), referencing the 外送 OBTH; accessories checked back. */
+/**
+ * 我方取回: IBTH of kind SUBCONTRACT_RETURN (template 29). One delivery of the partner — one machine or several of the
+ * POTH; the partner may deliver in as many batches as it likes. 每个交付单必须与 ATH、ERTH、PRTH 结合 (朱总 2026-11-30):
+ * a machine comes back only tied to the ERTH it came in on and the PRTH (or, before 2026-11-30, the 外送 OBTH) it went
+ * out on — a machine without them is refused, so none can come back unaccounted for. Accessories are checked back.
+ */
 export async function returnFromPartner(input: z.input<typeof ReturnInput>) {
   const d = ReturnInput.parse(input);
   const [po, actor] = await Promise.all([poForCustody(d.poNo), actorOf(d.actorCode)]);
-  const link = po.serviceOrder.assets.find((a) => a.asset.code === d.assetCode);
-  if (!link) throw new Error(`ASSET_NOT_ON_ORDER:${d.assetCode}`);
-  if (custodyOf(assetStages(po, link.assetId)) !== "AT_PARTNER") throw new Error(`NOT_AT_PARTNER:${d.assetCode}`);
-  const out = await prisma.stockMovement.findFirstOrThrow({ where: { purchaseOrderId: po.id, assetId: link.assetId, kind: "SUBCONTRACT_OUT" }, orderBy: { movedAt: "desc" } });
-  const sent = (out.accessories as { item: string; qty: number }[] | null) ?? [];
-  const back = d.returned !== undefined ? parseAccessories(d.returned) : sent;
-  const missing = missingAccessories(sent, back);
-  if (missing.length && !d.shortAccepted?.trim()) throw new Error(`ACCESSORIES_MISSING:${missing.map((m) => `${m.item}×${m.qty}`).join(",")}`);
+  const codes = [...new Set([...(d.assetCodes ?? []), ...(d.assetCode ? [d.assetCode] : [])])];
+  if (!codes.length) throw new Error("HANDOVER_NEEDS_MACHINE");
+  const rows: { link: (typeof po.serviceOrder.assets)[number]; ref: string; erNo: string; sent: { item: string; qty: number }[]; back: { item: string; qty: number }[]; missing: { item: string; qty: number }[] }[] = [];
+  for (const code of codes) {
+    const link = po.serviceOrder.assets.find((a) => a.asset.code === code);
+    if (!link) throw new Error(`ASSET_NOT_ON_ORDER:${code}`);
+    if (custodyOf(assetStages(po, link.assetId)) !== "AT_PARTNER") throw new Error(`NOT_AT_PARTNER:${code}`);
+    const out = await prisma.stockMovement.findFirst({ where: { purchaseOrderId: po.id, assetId: link.assetId, kind: "SUBCONTRACT_OUT" }, orderBy: { movedAt: "desc" } });
+    const ho = await handoverOf(po.serviceOrder.id, link.assetId);
+    if (!out && !ho) throw new Error(`CHAIN_BROKEN:${code}:PRTH`); // went out on no paper we know
+    const erNo = ho?.item.erNo ?? (await erthOf(link.assetId));
+    if (!erNo) throw new Error(`CHAIN_BROKEN:${code}:ERTH`);
+    const sent = out ? ((out.accessories as { item: string; qty: number }[] | null) ?? []) : ho!.item.accessories;
+    const back = d.returned !== undefined && codes.length === 1 ? parseAccessories(d.returned) : sent;
+    rows.push({ link, ref: out?.no ?? ho!.inquiry.no, erNo, sent, back, missing: missingAccessories(sent, back) });
+  }
+  const short = rows.flatMap((r) => r.missing);
+  if (short.length && !d.shortAccepted?.trim()) throw new Error(`ACCESSORIES_MISSING:${short.map((m) => `${m.item}×${m.qty}`).join(",")}`);
+  const inq = po.inquiryId ? await prisma.purchaseInquiry.findUnique({ where: { id: po.inquiryId }, select: { no: true } }) : null;
   return prisma.$transaction(async (tx) => {
     const no = await allocateNumber(tx, { prefix: "IB", createdByEmployeeCode: actor.code, entityId: po.entityId, date: d.movedAt });
-    await tx.stockMovement.create({ data: { no, lineNo: 1, direction: "IN", kind: "SUBCONTRACT_RETURN", qty: 1, assetId: link.assetId, serviceOrderId: po.serviceOrder.id, purchaseOrderId: po.id, movedAt: d.movedAt, byName: actor.name, accessories: back as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, counterpartySigned: d.partnerSigned, refNo: out.no, oldPartDisposition: missing.length ? `short accepted: ${d.shortAccepted}` : undefined } });
+    for (const [i, r] of rows.entries()) {
+      await tx.stockMovement.create({ data: { no, lineNo: i + 1, direction: "IN", kind: "SUBCONTRACT_RETURN", qty: 1, assetId: r.link.assetId, serviceOrderId: po.serviceOrder.id, purchaseOrderId: po.id, movedAt: d.movedAt, byName: actor.name, accessories: r.back as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, counterpartySigned: d.partnerSigned, refNo: r.ref, oldPartDisposition: r.missing.length ? `short accepted: ${d.shortAccepted}` : undefined } });
+      await tx.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: r.link.assetId, stage: "RETURNED", at: d.movedAt ?? new Date(), note: [d.note, r.missing.length ? `missing ${r.missing.map((m) => `${m.item}×${m.qty}`).join(", ")} — ${d.shortAccepted}` : ""].filter(Boolean).join(" · ") || undefined, attachments: d.attachments as Prisma.InputJsonValue | undefined, sourceDocNo: no, byId: actor.id } });
+      await tx.assetEvent.create({ data: { assetId: r.link.assetId, type: "RECEIVED_WORKSHOP", actorId: actor.id, serviceOrderId: po.serviceOrder.id, sourceDocNo: no, occurredAt: d.movedAt, summary: `返回 ${po.no}${r.missing.length ? ` · missing ${r.missing.length}` : ""}`, payload: { custody: "RETURNED", purchaseOrder: po.no, inquiry: inq?.no, receiving: r.erNo, dispatch: r.ref, missing: r.missing } as unknown as Prisma.InputJsonValue } });
+    }
     await tx.document.create({ data: { no, type: "IB", entityId: po.entityId, countryCode: no.slice(2, 4), customerId: po.serviceOrder.customerId, serviceOrderId: po.serviceOrder.id, createdById: actor.id, templateCode: "29", issuedAt: d.movedAt } });
-    await tx.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage: "RETURNED", at: d.movedAt ?? new Date(), note: [d.note, missing.length ? `missing ${missing.map((m) => `${m.item}×${m.qty}`).join(", ")} — ${d.shortAccepted}` : ""].filter(Boolean).join(" · ") || undefined, attachments: d.attachments as Prisma.InputJsonValue | undefined, sourceDocNo: no, byId: actor.id } });
     const others = await tx.subcontractMilestone.findMany({ where: { purchaseOrderId: po.id }, orderBy: { at: "asc" }, select: { assetId: true, stage: true } });
     const allBack = po.serviceOrder.assets.every((a) => { const st = custodyOf(others.filter((m) => m.assetId === a.assetId).map((m) => m.stage as PartnerStageKind)); return st !== "AT_PARTNER"; });
     if (allBack) await tx.purchaseOrder.update({ where: { id: po.id }, data: { status: "RECEIVED" } });
-    await tx.assetEvent.create({ data: { assetId: link.assetId, type: "RECEIVED_WORKSHOP", actorId: actor.id, serviceOrderId: po.serviceOrder.id, sourceDocNo: no, occurredAt: d.movedAt, summary: `返回 ${out.no}${missing.length ? ` · missing ${missing.length}` : ""}`, payload: { custody: "RETURNED", purchaseOrder: po.no, dispatch: out.no, missing } as unknown as Prisma.InputJsonValue } });
-    return { no, missing };
+    return { no, missing: short, machines: rows.map((r) => ({ assetCode: r.link.asset.code, erNo: r.erNo, prNo: inq?.no ?? null, ref: r.ref })) };
   });
 }
 
@@ -320,6 +466,12 @@ export async function registerSupplierInvoice(input: z.input<typeof SupplierInvo
   const already = po.invoices.reduce((s, i) => s + Number(i.subtotal), 0);
   if (round2(already + d.subtotal) > Number(po.subtotal) + 0.01) throw new Error(`INVOICE_EXCEEDS_PO:${round2(already + d.subtotal)}>${Number(po.subtotal)}`);
   if (po.kind === "SUBCONTRACT" && !po.milestones.some((m) => m.stage === "RETEST_PASSED")) throw new Error(`NOT_ACCEPTED_YET:${po.no}`);
+  // 付款不要太随意 (朱总 2026-11-30): part deliveries may be invoiced as they pass our retest, but the invoice that
+  // completes the POTH waits until every machine of it is back and has passed
+  if (po.kind === "SUBCONTRACT" && round2(already + d.subtotal) >= Number(po.subtotal) - 0.01) {
+    const out = await machinesOutstanding(po.id);
+    if (out.length) throw new Error(`LAST_INVOICE_WAITS:${out.join(",")}`);
+  }
   if (po.kind === "PARTS" && receivedValue(po.lines) <= 0) throw new Error(`NOT_RECEIVED_YET:${po.no}`);
   const vatAmount = d.vatAmount ?? round2(d.subtotal * Number(po.vatRate));
   const whtRate = d.whtRate ?? whtRateFor(po.supplier.countryCode, po.kind);
@@ -330,6 +482,32 @@ export async function registerSupplierInvoice(input: z.input<typeof SupplierInvo
   await audit(actor.id, "SUPPLIER_INVOICE", inv.invoiceNo, { po: po.no, subtotal: d.subtotal, matchDiff });
   if (po.kind === "PARTS") await syncAccrual(po.id);
   return inv;
+}
+
+/** The machines of a partner POTH that are not back and passed yet. */
+export async function machinesOutstanding(poId: string, db: Prisma.TransactionClient | typeof prisma = prisma): Promise<string[]> {
+  const po = await db.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, select: { serviceOrderId: true, inquiryId: true, milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true } } } });
+  const inq = po.inquiryId ? await db.purchaseInquiry.findUnique({ where: { id: po.inquiryId }, select: { handover: true } }) : null;
+  const h = inq?.handover as unknown as Handover | null;
+  const assets = h ? h.items.map((i) => ({ assetId: i.assetId, code: i.assetCode })) : po.serviceOrderId ? (await db.serviceOrderAsset.findMany({ where: { serviceOrderId: po.serviceOrderId }, include: { asset: { select: { code: true } } } })).map((a) => ({ assetId: a.assetId, code: a.asset.code })) : [];
+  return assets.filter((a) => custodyOf(po.milestones.filter((m) => m.assetId === a.assetId).map((m) => m.stage as PartnerStageKind)) !== "PASSED").map((a) => a.code);
+}
+/**
+ * POTH 以付款完毕为关闭节点，同时开始质保期 (朱总 2026-11-30). Called when a payment is confirmed: a partner POTH whose
+ * invoices cover it and are all paid, with every machine back and passed, closes now; the warranty runs from now for
+ * as many days as the customer was promised (背靠背 — 90 when nothing was written) and is written on each machine.
+ */
+export async function closePurchaseOrderIfPaid(tx: Prisma.TransactionClient, poId: string, actorId: string): Promise<Date | null> {
+  const po = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId }, include: { invoices: { where: { status: { not: "CANCELLED" }, accrued: false } }, supplier: { select: { code: true, name: true } } } });
+  if (po.kind !== "SUBCONTRACT" || po.closedAt || po.status === "CANCELLED") return null;
+  if (!po.invoices.length || po.invoices.some((i) => i.status !== "PAID") || po.invoices.reduce((s, i) => s + Number(i.subtotal), 0) < Number(po.subtotal) - 0.01) return null;
+  if ((await machinesOutstanding(po.id, tx)).length) return null;
+  const now = new Date(), days = po.warrantyDays ?? 90, until = new Date(now.getTime() + days * 86_400_000);
+  await tx.purchaseOrder.update({ where: { id: po.id }, data: { closedAt: now, warrantyUntil: until } });
+  const ms = await tx.subcontractMilestone.findMany({ where: { purchaseOrderId: po.id, stage: "RETEST_PASSED" }, select: { assetId: true } });
+  for (const assetId of new Set(ms.map((m) => m.assetId).filter((x): x is string => !!x))) await tx.assetEvent.create({ data: { assetId, type: "STATUS_CHANGED", actorId, serviceOrderId: po.serviceOrderId, sourceDocNo: po.no, summary: `${po.no} 付清关闭 · 供应商质保至 ${until.toISOString().slice(0, 10)}`, payload: { purchaseOrder: po.no, closed: now.toISOString(), partnerWarrantyUntil: until.toISOString(), warrantyDays: days, partner: po.supplier.code } as unknown as Prisma.InputJsonValue } });
+  await audit(actorId, "PO_CLOSED_PAID", po.no, { warrantyDays: days, warrantyUntil: until.toISOString() }, tx);
+  return until;
 }
 
 /** What has come through the door on a POTH, at the POTH's prices. */

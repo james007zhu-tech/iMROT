@@ -138,6 +138,7 @@ export async function confirmPayment(input: { id: string; actorCode: string; pay
   return prisma.$transaction(async (tx) => {
     const done = await tx.supplierPayment.update({ where: { id: p.id }, data: { status: "PAID", paidBy: actor.code, paidAt: input.paidAt ?? new Date(), paymentRef: input.paymentRef.trim(), slip: input.slip as unknown as Prisma.InputJsonValue } });
     const settled = await resync(tx, inv.id);
+    if (settled && inv.purchaseOrderId) await (await import("@/server/srm")).closePurchaseOrderIfPaid(tx, inv.purchaseOrderId, actor.id); // 付清即关闭、起算质保 (朱总 2026-11-30)
     await audit(actor.id, "PAYABLE_PAID", inv.invoiceNo, { no: p.no, amount: Number(p.amount), wht: Number(p.whtAmount), account: p.account, settled }, tx);
     return done;
   });

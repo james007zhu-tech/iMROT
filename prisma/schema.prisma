@@ -1282,6 +1282,10 @@ model PurchaseInquiry {
   lines          Json /// [{lineNo, partSku?, vendorPartNo?, description, qty, unit, assetCode?}]
   attachments    Json?
   createdAt      DateTime      @default(now())
+  /// 合作维修交接 (朱总 2026-11-30): a partner-repair PRTH goes to ONE partner and carries the handover of the machines —
+  /// who gave, who took, when, where, and per machine the serial number, photos and accessories (src/server/srm.ts)
+  supplierId     String?
+  handover       Json? /// {supplierId, supplierName, deliveredBy, receivedBy, at, place, note?, sheet?, items:[{assetCode, assetId, serial, erNo, photos, accessories, condition?}], returned?:[{assetCode, ibNo, at}]}
 
   quotes SupplierQuote[]
   orders PurchaseOrder[]
@@ -1344,6 +1348,8 @@ model PurchaseOrder {
   kind            PurchaseKind        @default(PARTS)
   warrantyDays    Int? /// SUBCONTRACT: = the customer's warranty (back-to-back)
   scope           String? /// SUBCONTRACT: repair scope / acceptance criteria the partner signed up to
+  closedAt        DateTime? /// 朱总 2026-11-30: a POTH closes when it is paid in full (every machine back and passed) — the warranty runs from that day
+  warrantyUntil   DateTime? /// closedAt + warrantyDays (back-to-back with what the customer was promised; 90 days when nothing was written)
   version         Int                 @default(1) /// a change (extra cost, new date) bumps the version — same number
   revisions       Json? /// [{version, at, by, reason, subtotalFrom, subtotalTo, expectedFrom, expectedTo, customerConsent}]
   orderedAt       DateTime            @default(now())

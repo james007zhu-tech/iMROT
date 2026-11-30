@@ -157,6 +157,8 @@ export async function addSupplierQuote(input: z.input<typeof QuoteInput>) {
   const d = QuoteInput.parse(input);
   const inq = await prisma.purchaseInquiry.findUniqueOrThrow({ where: { no: d.inquiryNo } });
   if (inq.status === "CANCELLED" || inq.status === "ORDERED") throw new Error(`INQUIRY_CLOSED:${inq.no}`);
+  // 合作维修交接 (朱总 2026-11-30): the machines of this PRTH are in one partner's hands — only that partner quotes on it
+  if (inq.supplierId && inq.supplierId !== d.supplierId) throw new Error(`PRTH_ONE_PARTNER:${inq.no}`);
   const lines = d.lines.map((l) => ({ ...l, amount: round2(l.qty * l.unitPrice) }));
   const sub = round2(lines.reduce((s, l) => s + l.amount, 0));
   const total = d.vatRate != null ? round2(sub * (1 + d.vatRate)) : undefined;
@@ -259,6 +261,9 @@ export async function createPurchaseOrder(input: z.input<typeof PurchaseOrderInp
     const po = await tx.purchaseOrder.create({ data: { no, entityId: order?.entityId ?? actor.entityId, supplierId: d.supplierId, inquiryId: inq?.id, serviceOrderId: order?.id, kind, warrantyDays: d.warrantyDays, scope: d.scope, expectedAt: d.expectedAt, currency: d.currency, ...fxFields(fxr), subtotal: t.subtotal, vatRate, vatAmount: t.vatAmount, total: t.total, totalCny: fx ? round2(t.total * fx) : undefined, supplierRef: d.supplierRef, paymentTerms, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, createdById: actor.id } });
     await tx.document.create({ data: { no, type: "PO", entityId: po.entityId, countryCode: no.slice(2, 4), customerId: order?.customerId, serviceOrderId: order?.id, createdById: actor.id } });
     if (inq) await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { status: "ORDERED" } });
+    // the machines went to the partner on the PRTH: the POTH takes their custody over from that day (nothing is sent twice)
+    const ho = inq?.handover as { at: string; items: { assetId: string; assetCode: string }[]; returned?: { assetCode: string }[] } | null | undefined;
+    if (ho && kind === "SUBCONTRACT") for (const it of ho.items) if (!ho.returned?.some((b) => b.assetCode === it.assetCode)) await tx.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: it.assetId, stage: "SENT", at: new Date(ho.at), note: `handed over on ${inq!.no}`, sourceDocNo: inq!.no, byId: actor.id } });
     for (const a of order?.assets ?? []) await tx.assetEvent.create({ data: { assetId: a.assetId, type: "STATUS_CHANGED", actorId: actor.id, serviceOrderId: order!.id, sourceDocNo: no, summary: `${no} · ${d.currency} ${t.total.toFixed(2)}`, payload: { purchaseOrder: no, total: t.total } as Prisma.InputJsonValue } });
     return po;
   });
