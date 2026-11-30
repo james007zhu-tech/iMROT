@@ -108,12 +108,12 @@ const ALM = ["series", "assets", "knowledge"], REPORTS = ["inspectionReports", "
 // 六角色的默认权限写在这里 (需求清单 v4 V4-P0-04): a new employee has them the moment a role is chosen — nobody ticks boxes.
 export const ROLE_MENU: Record<Exclude<Role, "MD">, string[]> = {
   HR: [...HOME, ...SELF],
-  FINANCE: [...HOME, ...DOCS, ...SELF, "customers", "opportunities", "deliveryNotes", "acceptance", "suppliers", "inquiries", "purchaseOrders", "stock", "stockIn", "stockOut",
+  FINANCE: [...HOME, ...DOCS, ...SELF, "customers", "opportunities", "deliveryNotes", "acceptance", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut",
     "ledger", "paymentVouchers", "statements", "cashPlan", "finReports", "fxRates", "proforma", "billing", "taxInvoices", "receipts", "wht", "entities"],
-  PURCHASING: [...HOME, ...DOCS, ...SELF, "knowledge", "opportunities", "deliveryNotes", "suppliers", "inquiries", "purchaseOrders", "stock", "stockIn", "stockOut", "dictionary"],
-  SALES: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "deliveryNotes", "acceptance", "projects", "customers", "opportunities", "inquiries", "purchaseOrders", "stock",
+  PURCHASING: [...HOME, ...DOCS, ...SELF, "knowledge", "opportunities", "deliveryNotes", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut", "dictionary"],
+  SALES: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "deliveryNotes", "acceptance", "projects", "customers", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock",
     "statements", "proforma", "billing", "taxInvoices", "receipts"],
-  ENGINEER: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "acceptance", "projects", "customers", "opportunities", "inquiries", "purchaseOrders", "stock", "stockIn", "stockOut"], // 出入库 since 2026-11-27
+  ENGINEER: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "acceptance", "projects", "customers", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut"], // 出入库 since 2026-11-27
 };
 export const menuAllows = (who: Who, key: string) => rolesOf(who).some((r) => r === "MD" || (ROLE_MENU[r as Exclude<Role, "MD">] ?? HOME).includes(key));
 /** The roles a menu entry belongs to — for 「无权限，此功能属于 XX 角色」. */

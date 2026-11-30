@@ -131,8 +131,9 @@ export const HandoverInput = z.object({
 });
 /** The ERTH a machine came in on (the latest), or null. */
 async function erthOf(assetId: string): Promise<string | null> {
-  const ev = await prisma.assetEvent.findFirst({ where: { assetId, type: "RECEIVED_WORKSHOP", sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } });
-  return ev?.sourceDocNo && /^(TEST-)?ER[A-Z]{2}\d/.test(ev.sourceDocNo) ? ev.sourceDocNo : null;
+  // a machine's "received" events are also written by the partner's deliveries (IBTH): only the ERTH ones count here
+  const evs = await prisma.assetEvent.findMany({ where: { assetId, type: "RECEIVED_WORKSHOP", sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } });
+  return evs.find((e) => /^(TEST-)?ER[A-Z]{2}\d/.test(e.sourceDocNo!))?.sourceDocNo ?? null;
 }
 export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
   const d = HandoverInput.parse(input);

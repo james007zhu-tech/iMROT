@@ -3,14 +3,14 @@ import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
-import { recommendPartners } from "@/server/srm";
+import { recommendPartners, type Handover } from "@/server/srm";
 import { custodyOf, MANUAL_STAGES, type PartnerStageKind } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
 import { UploadRecognize } from "@/components/UploadRecognize";
 import { OrderStatusBadge } from "@/components/StatusBadge";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnBlue, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { OrderBrief, loadOrder } from "../_shell";
-import { dispatchAction, inquiryAction, milestoneAction, rateAction, retestAction, returnAction, reviseAction, supplierInvoiceAction } from "./actions";
+import { batchReturnAction, dispatchAction, handoverAction, inquiryAction, unrepairedReturnAction, milestoneAction, rateAction, retestAction, returnAction, reviseAction, supplierInvoiceAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -59,15 +59,52 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
           {inquiries.length > 0 && <Table head={["PRTH", t("status"), u("quotesIn"), u("selectedQuote")]}>
             {inquiries.map((i) => <tr key={i.id}><td><Link href={`/purchasing/inquiries/${i.no}`} className="font-mono text-blue hover:underline">{i.no}</Link></td><td>{tInq(i.status)}</td><td>{i.quotes.length}</td><td>{i.quotes.find((q) => q.selected) ? `${i.quotes.find((q) => q.selected)!.supplier.name} · ${Number(i.quotes.find((q) => q.selected)!.subtotal).toFixed(2)} · ${i.quotes.find((q) => q.selected)!.warrantyDays ?? "—"} d` : "—"}</td></tr>)}
           </Table>}
-          {!openInquiry && !locked && !pos.length && <form action={inquiryAction.bind(null, order.no)} className="mt-2 space-y-2">
+          {/* 交接 (朱总 2026-11-30): the machines go to ONE partner on the PRTH, before the quote — who gave, who took, when, where, and per machine its serial number and photos */}
+          {inquiries.filter((i) => i.handover).map((i) => { const h = i.handover as unknown as Handover; const backNos = new Set((h.returned ?? []).map((b) => b.assetCode)); return (
+            <div key={i.id} className="mt-3 rounded-lg border p-3 text-sm">
+              <p className="font-semibold">{u("handoverOf", { no: i.no })} · {h.supplierName}</p>
+              <p className="text-navy/75">{u("handoverLine", { by: h.deliveredBy, to: h.receivedBy, at: localIso(new Date(h.at))!.slice(0, 16).replace("T", " "), place: h.place })}</p>
+              <div className="mt-2 overflow-x-auto"><Table head={[t("asset"), u("serialNumber"), "ERTH", u("accessoriesList"), u("handoverPhotos"), t("status")]}>
+                {h.items.map((it) => <tr key={it.assetCode}><td className="font-mono"><Link href={`/assets/${it.assetCode}`} className="text-blue hover:underline">{it.assetCode}</Link></td><td className="font-mono">{it.serial}</td><td className="font-mono"><Link href={`/doc/${it.erNo}`} className="text-blue hover:underline">{it.erNo}</Link></td><td className="text-xs">{it.accessories.map((x) => `${x.item} × ${x.qty}`).join("、") || "—"}</td><td className="space-x-2 text-xs">{it.photos.map((p) => <a key={p.url} href={p.url} target="_blank" className="text-blue hover:underline">{p.name}</a>)}</td><td>{backNos.has(it.assetCode) ? <Tag>{u("custody_RETURNED")}</Tag> : <Tag hot>{u("custody_AT_PARTNER")}</Tag>}</td></tr>)}
+              </Table></div>
+              {!locked && !pos.length && i.status !== "CANCELLED" && h.items.some((it) => !backNos.has(it.assetCode)) && <details className="mt-2 rounded-lg border p-3"><summary className="cursor-pointer font-semibold">{u("unrepairedReturn")}</summary>
+                <form action={unrepairedReturnAction.bind(null, order.no)} className="mt-2 space-y-2">
+                  <input type="hidden" name="inquiryNo" value={i.no} />
+                  <p className="text-xs text-navy/70">{u("unrepairedReturnHint")}</p>
+                  <div className="flex flex-wrap gap-3">{h.items.filter((it) => !backNos.has(it.assetCode)).map((it) => <label key={it.assetCode} className="flex items-center gap-2"><input type="checkbox" name="machine" value={it.assetCode} defaultChecked className="h-4 w-4" /><span className="font-mono">{it.assetCode}</span> S/N {it.serial}</label>)}</div>
+                  <Grid><Field label={u("returnedAt")}><input name="movedAt" type="datetime-local" defaultValue={now} className={inputCls} /></Field><Field label={u("partnerSigned")}><input name="partnerSigned" className={inputCls} /></Field><Field label={t("note")}><input name="note" className={inputCls} /></Field></Grid>
+                  <button className={btnGhost}>{u("unrepairedReturnBtn")}</button>
+                </form>
+              </details>}
+            </div>); })}
+          {!openInquiry && !locked && !pos.length && <form action={handoverAction.bind(null, order.no)} className="mt-3 space-y-3 rounded-lg border border-blue/40 p-3">
+            <p className="font-semibold">{u("handoverTitle")}</p>
+            <p className="text-xs text-navy/70">{u("handoverHint")}</p>
             <Grid>
+              <Field label={u("handoverPartner")} required><select name="supplierId" required className={inputCls}><option value="">—</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select></Field>
+              <Field label={u("handoverAt")} required><input name="at" type="datetime-local" required defaultValue={now} className={inputCls} /></Field>
+              <Field label={u("handoverPlace")} required><input name="place" required className={inputCls} /></Field>
+              <Field label={u("handoverBy")} required><input name="deliveredBy" required className={inputCls} /></Field>
+              <Field label={u("handoverTo")} required><input name="receivedBy" required className={inputCls} /></Field>
               <Field label={u("neededBy")}><input name="neededBy" type="date" className={inputCls} /></Field>
+            </Grid>
+            {order.assets.map((l) => (
+              <div key={l.assetId} className="rounded-lg border p-3">
+                <label className="mb-2 flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="machine" value={l.asset.code} defaultChecked className="h-4 w-4" /><span className="font-mono font-semibold">{l.asset.code}</span><span>S/N {l.asset.serialNumber || "—"}</span></label>
+                <Grid>
+                  <Field label={u("handoverPhotos")} required><input name={`ph_${l.asset.code}`} type="file" multiple accept="image/*" className={inputCls} /></Field>
+                  <Field label={u("accessoriesList")}><textarea name={`acc_${l.asset.code}`} rows={2} defaultValue={erAccessories(l.assetId)} placeholder={u("accessoriesPh")} className={inputCls} /></Field>
+                  <Field label={u("conditionOut")}><textarea name={`cond_${l.asset.code}`} rows={2} className={inputCls} /></Field>
+                </Grid>
+              </div>))}
+            <Grid cols={2}>
+              <Field label={u("handoverSheet")}><input name="sheet" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
               <Field label={t("note")}><input name="note" className={inputCls} /></Field>
             </Grid>
-            <p className="text-xs text-navy/70">{u("partnerInquiryHint")}</p>
-            <button className={btnBlue}>{u("sendPartnerInquiry")}</button>
+            <button className={btnBlue}>{u("handoverBtn")}</button>
           </form>}
           {openInquiry && <p className="mt-2 text-sm"><Link href={`/purchasing/inquiries/${openInquiry.no}`} className={btnGhost}>{u("comparePartnerQuotes")} → {openInquiry.no}</Link></p>}
+          <p className="mt-2 text-sm"><Link href="/purchasing/at-partners" className="text-blue underline">{u("atPartnersLink")} →</Link></p>
           <p className="mt-2 text-xs text-navy/70">{u("partnerFlowHint", { floor: 33 })}{order.warrantyDays != null ? ` · ${u("customerPromise", { days: order.warrantyDays })}` : ""}</p>
         </Card>
 
@@ -88,6 +125,17 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
               {po.scope && <p className="mt-1 text-sm"><span className="text-navy/60">{u("partnerSolution")}:</span> {po.scope}</p>}
               <div className="mt-1 flex flex-wrap gap-3 text-sm">{report(po.no, "rpt25")}{po.receipts.map((m) => report(m.no, m.kind === "SUBCONTRACT_OUT" ? "rpt28" : "rpt29"))}</div>
 
+              {po.closedAt && <p className="mt-2 rounded-lg border border-navy/20 bg-tint px-3 py-2 text-sm">{u("poClosedPaid", { date: day(po.closedAt), until: day(po.warrantyUntil) })}</p>}
+              {(() => { const out = order.assets.filter((l) => custodyOf(stagesOf(l.assetId)) === "AT_PARTNER"); return !locked && out.length > 1 ? (
+                <details className="mt-3 rounded-lg border border-blue/40 p-3"><summary className="cursor-pointer text-sm font-semibold">{u("batchReturn", { n: out.length })}</summary>
+                  <form action={batchReturnAction.bind(null, order.no)} className="mt-2 space-y-2">
+                    <input type="hidden" name="poNo" value={po.no} />
+                    <p className="text-xs text-navy/70">{u("batchReturnHint")}</p>
+                    <div className="flex flex-wrap gap-3 text-sm">{out.map((l) => <label key={l.assetId} className="flex items-center gap-2"><input type="checkbox" name="machine" value={l.asset.code} className="h-4 w-4" /><span className="font-mono">{l.asset.code}</span> S/N {l.asset.serialNumber}</label>)}</div>
+                    <Grid><Field label={u("returnedAt")}><input name="movedAt" type="datetime-local" defaultValue={now} className={inputCls} /></Field><Field label={u("partnerSigned")}><input name="partnerSigned" className={inputCls} /></Field><Field label={t("note")}><input name="note" className={inputCls} /></Field></Grid>
+                    <button className={btnPrimary}>{u("takeBack")}</button>
+                  </form>
+                </details>) : null; })()}
               {order.assets.map((l) => {
                 const state = custodyOf(stagesOf(l.assetId));
                 const lastOut = [...po.receipts].reverse().find((m) => m.assetId === l.assetId && m.kind === "SUBCONTRACT_OUT");

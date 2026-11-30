@@ -3,7 +3,8 @@
 import { assertOrderAccess } from "@/server/scope";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
-import { addMilestone, createSubcontractInquiry, dispatchToPartner, rateSupplier, recordRetest, registerSupplierInvoice, returnFromPartner, revisePurchaseOrder } from "@/server/srm";
+import { saveUpload } from "@/lib/uploads";
+import { addMilestone, createSubcontractInquiry, dispatchToPartner, handOverToPartner, returnFromHandover, rateSupplier, recordRetest, registerSupplierInvoice, returnFromPartner, revisePurchaseOrder } from "@/server/srm";
 
 const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v || undefined; };
 const num = (f: FormData, k: string) => { const v = str(f, k); return v === undefined ? undefined : Number(v); };
@@ -63,5 +64,34 @@ export async function supplierInvoiceAction(no: string, f: FormData) {
     const me = await currentEmployee(); await assertOrderAccess(me, no);
     const inv = await registerSupplierInvoice({ poNo: String(f.get("poNo")), actorCode: me.code, invoiceNo: String(f.get("invoiceNo") ?? ""), invoiceDate: date(f, "invoiceDate") ?? new Date(), subtotal: Number(f.get("subtotal")), vatAmount: num(f, "vatAmount"), attachments: atts(f) });
     return inv.invoiceNo;
+  }, back(no));
+}
+
+/** 交接给合作伙伴 (朱总 2026-11-30): the handover form of the PRTH — one partner, who gave and who took, when, where, and per machine its photos. */
+export async function handoverAction(no: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee(); await assertOrderAccess(me, no);
+    const files = async (k: string, kind: string) => { const out: { name: string; url: string; kind: string }[] = []; for (const x of f.getAll(k)) if (x instanceof File && x.size > 0) out.push({ ...(await saveUpload(x, "handover")), name: x.name, kind }); return out; };
+    const codes = f.getAll("machine").map(String);
+    const items = [];
+    for (const c of codes) items.push({ assetCode: c, photos: await files(`ph_${c}`, "HANDOVER_PHOTO"), accessories: str(f, `acc_${c}`), condition: str(f, `cond_${c}`) });
+    const r = await handOverToPartner({ no, actorCode: me.code, supplierId: String(f.get("supplierId") ?? ""), deliveredBy: String(f.get("deliveredBy") ?? ""), receivedBy: String(f.get("receivedBy") ?? ""), at: date(f, "at") ?? new Date(), place: String(f.get("place") ?? ""), note: str(f, "note"), neededBy: date(f, "neededBy"), sheet: await files("sheet", "HANDOVER_SHEET"), items });
+    return { ok: r.no, to: back(no) };
+  }, back(no));
+}
+/** 客户不接受报价: the partner gives the machines back unrepaired, on the PRTH. */
+export async function unrepairedReturnAction(no: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee(); await assertOrderAccess(me, no);
+    const r = await returnFromHandover({ inquiryNo: String(f.get("inquiryNo")), actorCode: me.code, assetCodes: f.getAll("machine").map(String), partnerSigned: str(f, "partnerSigned"), movedAt: date(f, "movedAt"), note: str(f, "note"), attachments: atts(f) });
+    return r.no;
+  }, back(no));
+}
+/** 分批交付: several machines of one POTH come back on one delivery. */
+export async function batchReturnAction(no: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee(); await assertOrderAccess(me, no);
+    const r = await returnFromPartner({ poNo: String(f.get("poNo")), actorCode: me.code, assetCodes: f.getAll("machine").map(String), partnerSigned: str(f, "partnerSigned"), movedAt: date(f, "movedAt"), note: str(f, "note"), shortAccepted: str(f, "shortAccepted"), attachments: atts(f) });
+    return r.no;
   }, back(no));
 }

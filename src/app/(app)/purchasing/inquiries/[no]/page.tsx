@@ -12,6 +12,7 @@ import { UploadRecognize } from "@/components/UploadRecognize";
 import { FormMemory } from "@/components/FormMemory";
 import { InquirySend } from "@/components/InquirySend";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnBlue, btnGhost, btnPrimary, inputCls } from "@/components/ui";
+import type { Handover } from "@/server/srm";
 import { OrderChain } from "@/components/OrderChain";
 
 export const dynamic = "force-dynamic";
@@ -78,6 +79,14 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         </>} />
       {inq.serviceOrder?.no && <OrderChain no={inq.serviceOrder?.no} here={[inq.no]} />}
       <Flash ok={ok} error={error} />
+      {inq.handover && (() => { const h = inq.handover as unknown as Handover; const back = new Set((h.returned ?? []).map((b) => b.assetCode)); return (
+        <Card title={u("handoverOf", { no: inq.no })}>
+          <p className="text-sm"><b>{h.supplierName}</b> · {u("handoverLine", { by: h.deliveredBy, to: h.receivedBy, at: new Date(h.at).toLocaleString("sv-SE", { timeZone: "Asia/Bangkok" }).slice(0, 16), place: h.place })}</p>
+          <div className="mt-2 overflow-x-auto"><Table head={["ATH", u("serialNumber"), "ERTH", u("accessoriesList"), u("handoverPhotos"), t("status")]}>
+            {h.items.map((it) => <tr key={it.assetCode}><td className="font-mono"><Link href={`/assets/${it.assetCode}`} className="text-blue hover:underline">{it.assetCode}</Link></td><td className="font-mono">{it.serial}</td><td className="font-mono"><Link href={`/doc/${it.erNo}`} className="text-blue hover:underline">{it.erNo}</Link></td><td className="text-xs">{it.accessories.map((x) => `${x.item} × ${x.qty}`).join("、") || "—"}</td><td className="space-x-2 text-xs">{it.photos.map((p) => <a key={p.url} href={p.url} target="_blank" className="text-blue hover:underline">{p.name}</a>)}</td><td>{back.has(it.assetCode) ? u("custody_RETURNED") : u("custody_AT_PARTNER")}</td></tr>)}
+          </Table></div>
+          {(h.sheet?.length ?? 0) > 0 && <p className="mt-2 text-xs">{u("handoverSheet")}: {h.sheet!.map((p) => <a key={p.url} href={p.url} target="_blank" className="mr-2 text-blue hover:underline">{p.name}</a>)}</p>}
+        </Card>); })()}
       <Card title={u("inquiryHeader")}>
         <div className="grid gap-2 text-sm md:grid-cols-4">
           <div><span className="text-navy/60">QTTH</span><br />{inq.serviceOrder ? <Link href={`/service-orders/${inq.serviceOrder.no}`} className="font-mono text-blue hover:underline">{inq.serviceOrder.no}</Link> : "—"}</div>
