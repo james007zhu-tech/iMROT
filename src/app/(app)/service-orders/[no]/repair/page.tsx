@@ -11,7 +11,7 @@ import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { RevealRows } from "@/components/RevealRows";
 import { openJob } from "@/lib/drafts";
-import { finishGap, isVideoFile, workGap, RUN_TESTS } from "@/lib/work-gate";
+import { finishGap, isLink, isVideoFile, workGap, RUN_TESTS } from "@/lib/work-gate";
 import { FinishCheck } from "@/components/FinishCheck";
 import { Card, Field, Grid, Table, Tag, inputCls } from "@/components/ui";
 import { StepPage, atts, loadOrder, num, str } from "../_shell";
@@ -135,7 +135,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
               <td><select name={`p_${k}`} defaultValue={dTests[i]?.pass === true ? "yes" : dTests[i]?.pass === false ? "no" : ""} className={inputCls}><option value="">—</option><option value="yes">{u("yes")}</option><option value="no">{u("no")}</option></select></td>
             </tr>)}
           </Table>
-          <Field label={u("testVideo")} required><input name="testVideo" type="url" inputMode="url" defaultValue={draft?.testVideo ?? ""} placeholder="https://" className={inputCls} /><span className="mt-1 block text-xs text-navy/60">{u("testVideoHint")}</span></Field>
+          <Field label={u("testVideo")} required><input name="testVideo" type="url" inputMode="url" defaultValue={draft?.testVideo ?? ""} placeholder="https://" className={inputCls} />{draft?.testVideo && isLink(draft.testVideo) && <a href={draft.testVideo.trim()} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-blue underline">{u("testVideoOpen")} →</a>}<span className="mt-1 block text-xs text-navy/60">{u("testVideoHint")}</span></Field>
           <FinishCheck formId="f" video={{ field: "testVideo", has: ((draft?.attachments as { name?: string; url?: string }[] | null) ?? []).some((x) => isVideoFile(x.name) || isVideoFile(x.url)), label: u("finishNeedVideo") }} run={RUN_TESTS.map((k) => ({ key: k, name: u(`test_${k}`) }))} labels={{ missing: u("finishMissing"), needOne: u("finishNeedOne"), failed: u("finishFailed"), ready: u("finishReady") }} />
           <Grid cols={2}>
             <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>

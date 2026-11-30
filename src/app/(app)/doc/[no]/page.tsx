@@ -25,13 +25,15 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
   const { no } = await params;
   const me = await currentEmployee();
   if (/^(TEST-)?QT[A-Z]{2}\d/.test(no)) {
-    // 报价是要反复改的 (朱总 2026-11-29): whoever works on the price lands on the quote itself — its lines, amounts and
-    // margin — for as long as it can still change; everyone else, and an order already invoiced, opens the overview
-    // (both pages check the person's range themselves)
+    // 报价是要反复改的 (朱总 2026-11-29): the number opens the quote itself — its lines — for as long as it can still
+    // change; an order already invoiced opens the overview. 朱总 2026-11-30 10:43: "工程师的单据界面与我看到的不一样，他看到的
+    // 还是一览 … 不是只改 MD 的界面": until then only those who see the price landed on the quote and everyone else on the
+    // overview. Now every role lands on the same page; the page itself leaves out what a role may not see (an engineer
+    // or purchasing gets the lines without price, cost and margin) and is read-only for whoever may not change it.
     const o = await prisma.serviceOrder.findUnique({ where: { no }, select: { status: true, mode: true } });
     if (!o) notFound();
     const open = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(o.status) && o.mode !== "AUTOMATION_PROJECT";
-    redirect(open && can.price(me) ? `/service-orders/${no}/quote` : `/service-orders/${no}`);
+    redirect(open ? `/service-orders/${no}/quote` : `/service-orders/${no}`);
   }
   const doc = await prisma.document.findUnique({ where: { no }, include: { createdBy: { select: { name: true } }, customer: { select: { code: true, name: true } }, serviceOrder: { select: { id: true, no: true } } } });
   if (!doc) notFound();

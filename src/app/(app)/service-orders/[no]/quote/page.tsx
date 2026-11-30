@@ -107,10 +107,11 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const estCol = edit && !seeCost && !partnerMode; // Sales: its own estimate, only where the system has no cost (朱总 2026-11-18)
   const cols = seeCost || estCol ? "md:grid-cols-4 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_100px_100px]" : seePrice ? "md:grid-cols-4 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_100px]" : "md:grid-cols-3 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px]";
   return (
-    <StepPage order={order} title={["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u("step_quote")} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind="quote" uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
+    <StepPage order={order} title={edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : !edit && !items ? <>{u("step_quote")} <span className="font-mono">{order.no}</span></> : u("step_quote")} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind={edit || items ? "quote" : undefined} uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
       {/* 开票前可改价格和成本 (朱总 2026-11-28) */}
-      {order.lockedAt ? <Alert>{u("requoteLocked")}</Alert> : ["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(order.status) ? <Alert>{u("requoteAfterPo")}</Alert> : null}
-      <form id="f" action={save}>
+      {order.lockedAt ? <Alert>{u("requoteLocked")}</Alert> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(order.status) ? <Alert>{u("requoteAfterPo")}</Alert> : null}
+      {/* whoever may not change the quote reads it: the same form, its fields greyed (朱总 2026-11-30: every role opens the form, not an overview) */}
+      <form id="f" action={save}><fieldset disabled={!edit && !items} className="contents">
         <Card title={u("quoteLines")}>
           {(() => { // 缺成本: one red banner of its own, in every view that carries a cost column (MD Q2; Jessie 2026-11-18)
             if (partnerMode || (!seeCost && !estCol)) return null;
@@ -161,7 +162,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
             </p>
           )}
         </Card>
-      </form>
+      </fieldset></form>
       {!seePrice && <Card title={u("priceHintTitle")}>
         <form action={hint} className="flex flex-wrap gap-2"><input name="note" required defaultValue={order.priceHint ?? ""} placeholder={u("priceHintPh")} className={`${inputCls} min-w-0 flex-1`} /><button className={btnGhost}>{u("priceHintSend")}</button></form>
         <p className="mt-1 text-xs text-navy/70">{u("priceHintNote")}</p>
