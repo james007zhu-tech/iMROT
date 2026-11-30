@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getLocale } from "next-intl/server";
 import { sessionEmployeeCode } from "@/server/auth";
 import { saveUpload } from "@/lib/uploads";
 import { intake, type IntakeFile } from "@/server/intake";
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
     }
     const refs = files.map((f) => ({ name: f.name, url: f.url }));
     try {
-      const out = await intake(files, body.text ? String(body.text).slice(0, 4000) : undefined, code);
+      const out = await intake(files, body.text ? String(body.text).slice(0, 4000) : undefined, code, await getLocale());
       return NextResponse.json({ ...out, files: refs });
     } catch (e) {
       console.warn(`[intake] ${(e as Error).message.slice(0, 300)}`);

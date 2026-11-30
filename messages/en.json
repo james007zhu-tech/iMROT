@@ -3852,7 +3852,7 @@
       "rated": "Rating",
       "asset": "Machine on file",
       "po": "Our purchase order",
-      "notes": "Could not read"
+      "notes": "Note"
     },
     "c": {
       "LINE_MATH": "Line {lines}: quantity × unit price ≠ line amount",
@@ -3967,6 +3967,15 @@
       "OPEN_PO": "Open purchase order",
       "OPEN_POS": "Open purchase orders",
       "SKIP": "Skip"
+    },
+    "done": {
+      "UPDATE_SUPPLIER": "Added to the supplier file",
+      "CREATE_SUPPLIER": "Supplier created",
+      "CREATE_CUSTOMER": "Customer created",
+      "ENTER_QUOTE": "Entered in the comparison",
+      "CONFIRM_PO": "PO confirmed, work started",
+      "SIGN_DN": "Signature recorded",
+      "RECEIVE_PO": "Received into stock"
     }
   }
 }

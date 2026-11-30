@@ -92,7 +92,7 @@ export const READ_TOOL = {
 } as const;
 
 /** Who "we" are on a paper: the legal entity the signed-in person works for. */
-export interface Us { name: string; nameLocal?: string; taxId?: string }
+export interface Us { name: string; nameLocal?: string; taxId?: string; /** the language the person reads: summary and notes are written in it */ locale?: string }
 
 export function readSystem(us: Us): string {
   return `You sort and read business papers for ${us.name}${us.nameLocal ? ` (${us.nameLocal})` : ""}${us.taxId ? `, tax ID ${us.taxId}` : ""} — "we". We repair and maintain industrial drives, motors and automation, and trade in such parts, in Thailand. Our own numbers look like QTTH… (quotation / order), PFTH… (proforma), PRTH… (our inquiry to a supplier), POTH… (our purchase order), DNTH… (our delivery note), IVTH… (our invoice), ATH… (a machine).
@@ -108,7 +108,7 @@ Decide what each paper is:
 - SUPPLIER_DELIVERY — a supplier's delivery note or goods invoice for things delivered to us.
 - OTHER — anything else (a customer's request for a price, a fault report, a contract, a résumé, a screenshot of a chat …).
 
-Rules. Copy numbers, codes, part numbers, serial numbers and names character for character; when a character cannot be read with certainty, still give your best reading and list the field in lowConfidence — never repair a code from memory of similar codes. Leave a field out when the paper does not state it; never compute a figure the paper does not print. Numbers without thousands separators or currency signs. Dates as YYYY-MM-DD; a Thai Buddhist year is the Christian year + 543. A tax ID is digits only. Unrelated papers are separate documents. Answer only by calling the report_documents tool, once, with every document in it — no text before or after.`;
+Rules. Copy numbers, codes, part numbers, serial numbers and names character for character; when a character cannot be read with certainty, still give your best reading and list the field in lowConfidence — never repair a code from memory of similar codes. Leave a field out when the paper does not state it; never compute a figure the paper does not print. Numbers without thousands separators or currency signs. Dates as YYYY-MM-DD; a Thai Buddhist year is the Christian year + 543. A tax ID is digits only. Unrelated papers are separate documents. Write "summary" and "notes" in ${us.locale === "th" ? "Thai" : us.locale === "en" ? "English" : "Chinese"}; put in notes only what a person must check or what could not be read — nothing when there is nothing. Answer only by calling the report_documents tool, once, with every document in it — no text before or after.`;
 }
 
 export interface InFile { name: string; mediaType: string; base64: string }

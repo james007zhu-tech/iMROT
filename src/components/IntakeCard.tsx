@@ -16,6 +16,8 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
   const t = useTranslations("intake");
   const label = (b: IntakeButton) => { const [k, arg] = b.label.split(":"); return t.has(`b.${k}`) ? t(`b.${k}`, { no: arg ?? "" }) : b.label; };
   const check = (c: IntakeCheck) => (t.has(`c.${c.code}`) ? t(`c.${c.code}`, c.p ?? {}) : `${c.code}${c.p ? ` ${Object.values(c.p).join(" ")}` : ""}`);
+  // what was done, in the reader's language, with the numbers the action gave back (IBTH…, STH…, CTH…)
+  const done = (b: IntakeButton) => { const k = b.label.split(":")[0]; if (!t.has(`done.${k}`)) return b.note ?? label(b); const nos = [...new Set((b.note ?? "").match(/\b(?:TEST-)?[A-Z]{1,2}TH\d{6,}\b/g) ?? [])].filter((n) => !p.facts.some((f) => f.v.includes(n))); return `${t(`done.${k}`)}${nos.length ? ` · ${nos.join("、")}` : ""}`; };
   const acted = p.buttons.some((b) => b.state === "done" || b.state === "cancelled");
   const pending = p.buttons.some((b) => b.id && !b.state);
   return (
@@ -61,7 +63,7 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
       {p.buttons.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {p.buttons.map((b, i) => b.id ? (
-            b.state === "done" ? <a key={i} href={b.doneHref ?? "#"} className="rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] px-3 py-1.5 text-[#1F8A4C]">✓ {b.note ?? label(b)}{b.doneHref && " →"}</a>
+            b.state === "done" ? <a key={i} href={b.doneHref ?? "#"} className="rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] px-3 py-1.5 text-[#1F8A4C]">✓ {done(b)}{b.doneHref && " →"}</a>
             : b.state === "failed" ? <span key={i} className="rounded-lg border border-alert/40 bg-alert/10 px-3 py-1.5 text-alert-ink">⚠ {b.note}</span>
             : b.state === "cancelled" ? null
             : <button key={i} type="button" disabled={b.state === "busy" || acted} onClick={() => onDecide(i, true)} className={`rounded-lg px-3 py-1.5 font-bold disabled:opacity-40 ${b.primary ? "bg-navy text-white" : "border border-navy/40 bg-white"}`}>{b.state === "busy" ? "…" : label(b)}</button>

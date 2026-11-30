@@ -3852,7 +3852,7 @@
       "rated": "额定值",
       "asset": "已有设备",
       "po": "对应采购单",
-      "notes": "读不清的地方"
+      "notes": "AI 备注"
     },
     "c": {
       "LINE_MATH": "第 {lines} 行：数量 × 单价 ≠ 行金额",
@@ -3967,6 +3967,15 @@
       "OPEN_PO": "打开采购单",
       "OPEN_POS": "打开采购单列表",
       "SKIP": "不办"
+    },
+    "done": {
+      "UPDATE_SUPPLIER": "已补充到供应商档案",
+      "CREATE_SUPPLIER": "已建供应商",
+      "CREATE_CUSTOMER": "已建客户",
+      "ENTER_QUOTE": "已录入比价表",
+      "CONFIRM_PO": "已确认 PO，已开工",
+      "SIGN_DN": "已登记签收",
+      "RECEIVE_PO": "已收货入库"
     }
   }
 }

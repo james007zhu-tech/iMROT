@@ -39,11 +39,11 @@ async function readOnce(files: InFile[], text: string | undefined, us: Us): Prom
   return parseReading(toolInput(await res.json()), files.length);
 }
 
-export async function intake(files: IntakeFile[], text: string | undefined, actorCode: string): Promise<IntakeResult> {
+export async function intake(files: IntakeFile[], text: string | undefined, actorCode: string, locale = "zh"): Promise<IntakeResult> {
   const none: IntakeResult = { proposals: [], fallback: true, unknown: [], usedModel: false };
   if (!process.env.ANTHROPIC_API_KEY || !files.length) return none;
   const me = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode }, include: { entity: true } });
-  const us: Us = { name: me.entity.nameEn, nameLocal: me.entity.nameLocal ?? undefined, taxId: me.entity.taxId ?? undefined };
+  const us: Us = { name: me.entity.nameEn, nameLocal: me.entity.nameLocal ?? undefined, taxId: me.entity.taxId ?? undefined, locale };
   const inFiles: InFile[] = files.map((f) => ({ name: f.name, mediaType: f.mediaType, base64: f.bytes.toString("base64") }));
   const texts = await Promise.all(files.map((f) => (f.mediaType === "application/pdf" ? pdfText(f.bytes) : f.mediaType.startsWith("text/") ? Promise.resolve(f.bytes.toString("utf8")) : Promise.resolve(""))));
   // a scan or a photo carries no text to check the reading against: it is read twice and the two must agree
