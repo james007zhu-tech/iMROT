@@ -8,7 +8,7 @@ import { readForm, type FormInfo } from "@/lib/form-read";
 import { useDictation } from "@/lib/dictation";
 import { IntakeCard, type IntakeProposal } from "@/components/IntakeCard";
 
-type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; proposals?: IntakeProposal[] };
+type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; proposals?: IntakeProposal[]; /** cards that follow from a step just done (设备进门: 建档 → ERTH → 去向) */ follow?: boolean };
 type Action = { type: "navigate" | "fill_form" | "dashboard" | "confirm" | "done"; href?: string; fields?: Record<string, string>; id?: string; summary?: string; state?: "done" | "cancelled" | "failed"; note?: string };
 
 /**
@@ -104,17 +104,17 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
   }
 
   /** The person presses a button on a proposal card: that one runs, the card's other parked actions are dropped. */
-  async function decideProposal(mi: number, pi: number, bi: number, go: boolean) {
+  async function decideProposal(mi: number, pi: number, bi: number, go: boolean, answers?: Record<string, string>) {
     const p = msgs[mi]?.proposals?.[pi];
     if (!p) return;
     const patch = (k: number, x: Partial<IntakeProposal["buttons"][number]>) => setMsgs((m) => m.map((msg, i) => (i === mi ? { ...msg, proposals: msg.proposals?.map((q, j) => (j === pi ? { ...q, buttons: q.buttons.map((b, n) => (n === k ? { ...b, ...x } : b)) } : q)) } : msg)));
-    const call = async (id: string, yes: boolean) => { const r = await fetch("/api/ai/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, go: yes }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j as { summary?: string; href?: string }; };
+    const call = async (id: string, yes: boolean) => { const r = await fetch("/api/ai/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, go: yes, answers: yes ? answers : undefined }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error ?? r.statusText); return j as { summary?: string; href?: string; next?: IntakeProposal[] }; };
     const others = p.buttons.map((b, k) => ({ b, k })).filter(({ b, k }) => b.id && !b.state && k !== bi);
     if (go && bi >= 0) {
       const b = p.buttons[bi];
       if (!b?.id || b.state) return;
       patch(bi, { state: "busy" });
-      try { const j = await call(b.id, true); patch(bi, { state: "done", note: j.summary, doneHref: j.href }); }
+      try { const j = await call(b.id, true); patch(bi, { state: "done", note: j.summary, doneHref: j.href }); if (j.next?.length) setMsgs((m) => [...m, { role: "assistant", content: "", proposals: j.next, follow: true }]); }
       catch (e) { patch(bi, { state: "failed", note: (e as Error).message }); return; }
     }
     for (const { b, k } of others) { try { await call(b.id!, false); } catch { /* already decided */ } patch(k, { state: "cancelled" }); }
@@ -174,8 +174,8 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
 
   const bubble = (m: Msg, i: number) => (
     <div key={i} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-2xl bg-blue/10 px-3 py-2" : m.proposals?.length ? "w-full rounded-2xl bg-[#F4F7FB] py-2 md:px-3" : "mr-auto max-w-[95%] rounded-2xl bg-[#F4F7FB] px-3 py-2"}>
-      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{ti("lead", { n: m.proposals.length })}</div> : <Md text={m.content} />}
-      {m.proposals?.map((p, k) => <IntakeCard key={k} p={p} onDecide={(b, go) => void decideProposal(i, k, b, go)} />)}
+      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{m.follow ? ti("followLead") : ti("lead", { n: m.proposals.length })}</div> : <Md text={m.content} />}
+      {m.proposals?.map((p, k) => <IntakeCard key={k} p={p} onDecide={(b, go, answers) => void decideProposal(i, k, b, go, answers)} />)}
       {m.actions?.map((a, j) =>
         a.type === "fill_form" && a.fields ? <button key={j} onClick={() => fillForm(a.fields!)} className="mt-2 rounded bg-navy px-2 py-1 text-xs text-white">{t("fillForm")}</button>
         : a.type === "navigate" ? <a key={j} href={a.href} className="mt-2 flex items-center gap-2 rounded-lg border border-blue/40 bg-white px-3 py-2 text-[13px] font-semibold text-blue hover:bg-blue hover:text-white"><span className="flex-1">{t("openPage")}</span><span>→</span></a>

@@ -31,7 +31,7 @@ import { can, hasRole } from "@/lib/caps";
 
 type In = Record<string, unknown>;
 export interface ActionCtx { employeeCode: string }
-export interface ActionResult { ok?: true; pending?: string; summary: string; href?: string; data?: unknown }
+export interface ActionResult { ok?: true; pending?: string; summary: string; href?: string; data?: unknown; /** 设备进门: what the system proposes next, as cards (one step leads to the next) */ next?: unknown[] }
 export interface ActionTool { name: string; tier: "auto" | "confirm"; description: string; input_schema: Record<string, unknown>; summarize?: (i: In) => string; run: (i: In, ctx: ActionCtx) => Promise<ActionResult> }
 
 const str = (v: unknown) => (v == null ? undefined : String(v).trim() || undefined);
@@ -249,6 +249,19 @@ const TOOLS: ActionTool[] = [
       const r = await receivePurchaseOrder({ poNo: str(i.poNo)!, actorCode: ctx.employeeCode, supplierRef: str(i.supplierRef), received: (i.received as In[]).map((l) => ({ lineNo: Number(l.lineNo), qty: Number(l.qty) })), attachments: files.length ? files.map((f) => ({ ...f, kind: "SUPPLIER_DN" })) : undefined });
       return { ok: true, summary: `${r.ibthNo} · ${str(i.poNo)} ${r.status === "RECEIVED" ? "received in full" : "received in part"}`, href: `/purchasing/orders/${str(i.poNo)}` };
     } },
+  // 设备进门 (朱总 2026-11-30): 建档 → ERTH → 去向. Prepared by the intake from a batch of nameplates; `answers` is what the person filled in on the card.
+  { name: "onboard_batch", tier: "confirm", description: "File several machines at once from their nameplates (one ATH per new serial number) for one customer. plates = [{type, brand, series, model, serial, powerKw, voltageV, currentA}]; customerId = the customer's id.",
+    input_schema: obj({ customerId: S, plates: { type: "array", items: obj({ type: S, brand: S, series: S, model: S, serial: S, powerKw: N, voltageV: N, currentA: N }, ["serial"]) }, known: { type: "array", items: S } }, ["plates"]),
+    summarize: (i) => `File ${(i.plates as unknown[] | undefined)?.length ?? 0} machine(s)`,
+    run: async (i, ctx) => (await import("@/server/equipment-intake")).onboardBatch(i, ctx) },
+  { name: "receive_batch", tier: "confirm", description: "Machines of one customer arrived at the workshop: one equipment receipt (ERTH) for all of them. assetCodes = their ATH codes.",
+    input_schema: obj({ assetCodes: { type: "array", items: S } }, ["assetCodes"]),
+    summarize: (i) => `ERTH for ${(i.assetCodes as string[] | undefined)?.join(", ") ?? ""}`,
+    run: async (i, ctx) => (await import("@/server/equipment-intake")).receiveBatch(i, ctx) },
+  { name: "route_batch", tier: "confirm", description: "Open the order for machines that were taken in: route PARTNER (a partner repairs them — motors) or REPAIR (our own repair, assigned to engineerCode).",
+    input_schema: obj({ assetCodes: { type: "array", items: S }, route: { type: "string", enum: ["PARTNER", "REPAIR"] }, engineerCode: S, fault: S }, ["assetCodes", "route"]),
+    summarize: (i) => `${str(i.route) === "PARTNER" ? "Partner repair" : "Repair"} order for ${(i.assetCodes as string[] | undefined)?.join(", ") ?? ""}`,
+    run: async (i, ctx) => (await import("@/server/equipment-intake")).routeBatch(i, ctx) },
   { name: "issue_tax_invoice", tier: "confirm", description: "Issue the tax invoice (TITH) and the invoice (IVTH) for an accepted order. A tax invoice number cannot be taken back, so the person confirms first.", input_schema: obj({ no: S }, ["no"]),
     summarize: (i) => `Issue tax invoice + invoice for ${str(i.no)}`,
     run: async (i, ctx) => { const ti = await issueTaxInvoice({ serviceOrderNo: str(i.no)!, actorCode: ctx.employeeCode }); const iv = await issueInvoice({ serviceOrderNo: str(i.no)!, actorCode: ctx.employeeCode, taxInvoiceNo: ti.no }); return { ok: true, summary: `${ti.no} + ${iv.no} · ${ti.currency} ${Number(ti.total).toFixed(2)}`, href: `/service-orders/${str(i.no)}/invoice` }; } },
@@ -291,7 +304,7 @@ export async function parkAction(name: string, input: In, ctx: ActionCtx, summar
 }
 
 /** The person pressed confirm (or cancel) on a parked action. Only its owner may decide; it runs once. */
-export async function decideAction(id: string, employeeCode: string, go: boolean): Promise<ActionResult> {
+export async function decideAction(id: string, employeeCode: string, go: boolean, answers?: Record<string, string>): Promise<ActionResult> {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: employeeCode } });
   const p = await prisma.aiAction.findUnique({ where: { id } });
   if (!p || p.employeeId !== actor.id) throw new Error("AI_ACTION_NOT_FOUND");
@@ -301,9 +314,11 @@ export async function decideAction(id: string, employeeCode: string, go: boolean
   if (!claimed.count) throw new Error("AI_ACTION_RUNNING");
   const tool = TOOLS.find((t) => t.name === p.tool)!;
   try {
-    const r = await tool.run(p.input as In, { employeeCode });
+    // what the person filled in on the card (whose the machines are, who brought them …) travels with the action as `answers`
+    const input = answers && Object.keys(answers).length ? { ...(p.input as In), answers } : (p.input as In);
+    const r = await tool.run(input, { employeeCode });
     await prisma.aiAction.update({ where: { id }, data: { status: "DONE", result: r as unknown as Prisma.InputJsonValue, decidedAt: new Date() } });
-    await audit(actor.id, `AI:${p.tool}`, r.summary.slice(0, 120), { input: p.input, confirmed: true } as Record<string, unknown>);
+    await audit(actor.id, `AI:${p.tool}`, r.summary.slice(0, 120), { input, confirmed: true } as Record<string, unknown>);
     return r;
   } catch (e) {
     await prisma.aiAction.update({ where: { id }, data: { status: "FAILED", result: { error: (e as Error).message }, decidedAt: new Date() } });

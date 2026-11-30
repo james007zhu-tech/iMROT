@@ -3128,7 +3128,8 @@
     "err_LAST_INVOICE_WAITS": "This invoice would complete the POTH, but machines are not back and passed yet: {detail}. Register the part for the machines that are",
     "err_ALREADY_RETURNED": "{detail} is already back",
     "err_NO_HANDOVER": "{detail} has no handover",
-    "err_RETURN_ON_POTH": "{detail} is raised: the machines come back on that POTH"
+    "err_RETURN_ON_POTH": "{detail} is raised: the machines come back on that POTH",
+    "err_BATCH_CUSTOMER_REQUIRED": "Say whose the machines are first"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -3819,7 +3820,10 @@
       "SIGNED_ACCEPTANCE": "Signed acceptance / report",
       "NAMEPLATE": "Nameplate",
       "SUPPLIER_DELIVERY": "Supplier delivery note",
-      "OTHER": "Other paper"
+      "OTHER": "Other paper",
+      "EQUIPMENT_BATCH": "A batch of machines",
+      "EQUIPMENT_RECEIVE": "Machines at the workshop",
+      "EQUIPMENT_ROUTE": "Where they go"
     },
     "f": {
       "company": "Company",
@@ -3855,7 +3859,8 @@
       "rated": "Rating",
       "asset": "Machine on file",
       "po": "Our purchase order",
-      "notes": "Note"
+      "notes": "Note",
+      "erth": "ERTH"
     },
     "c": {
       "LINE_MATH": "Line {lines}: quantity × unit price ≠ line amount",
@@ -3946,7 +3951,22 @@
       "RECEIPT_OVER": "Line {lines}: more delivered than still open",
       "LINE_NO_QTY": "Line {lines}: no quantity could be read",
       "PO_LINE_NO_SKU": "Line {lines} of the purchase order has no part in the library yet — receive it on the page",
-      "PO_ALREADY_ON": "This PO is already confirmed on {no} — nothing to do"
+      "PO_ALREADY_ON": "This PO is already confirmed on {no} — nothing to do",
+      "BATCH_COUNT": "{n} machines: {fresh} to file, {known} already on file",
+      "BATCH_TWICE": "The same machine was photographed more than once: {n} extra photo(s) not counted",
+      "BATCH_NO_SERIAL": "{n} plate(s) without a readable serial number: left out",
+      "BATCH_SERIAL_DOUBT": "A serial number marked yellow was read differently twice: check it against the plate first",
+      "BATCH_NOT_YOURS": "Filing machines is for sales, engineers or the MD",
+      "RECEIVE_ONE_ERTH": "Are the machines at the workshop? If so: one ERTH for these {n}",
+      "RECEIVE_SPLIT": "The batch belongs to {n} customers: one ERTH each",
+      "OWNER_ELSEWHERE": "{code} is filed under another customer and was left out. A change of owner needs the MD",
+      "ROUTE_PARTNER": "Motors go to {partner} (partner repair). Open the order now; the handover is filled in on the next page",
+      "ROUTE_PARTNER_NONE": "Motors go to a partner, but no partner is on file for motors yet",
+      "ROUTE_NEEDS_SALES": "A partner-repair order is opened by sales or the MD",
+      "ROUTE_REPAIR": "Our own repair, for {engineer}: {jobs} of this make finished in the last year, {open} order(s) open",
+      "ROUTE_REPAIR_LOAD": "Our own repair, for {engineer}: the fewest orders open ({open})",
+      "ROUTE_REPAIR_NOBODY": "Our own repair; no engineer to assign yet",
+      "ROUTE_HAS_ORDER": "{code} is already on {no}"
     },
     "b": {
       "UPDATE_SUPPLIER": "Add to the supplier file",
@@ -3971,7 +3991,11 @@
       "OPEN_PO": "Open purchase order",
       "OPEN_POS": "Open purchase orders",
       "SKIP": "Skip",
-      "OPEN_ORDER": "Open order"
+      "OPEN_ORDER": "Open {no}",
+      "ONBOARD_BATCH": "File {no} machine(s)",
+      "RECEIVE_BATCH": "They are here — issue the ERTH",
+      "ROUTE_PARTNER": "Open the partner-repair order",
+      "ROUTE_REPAIR": "Open the repair order and assign"
     },
     "done": {
       "UPDATE_SUPPLIER": "Added to the supplier file",
@@ -3980,7 +4004,38 @@
       "ENTER_QUOTE": "Entered in the comparison",
       "CONFIRM_PO": "PO confirmed, work started",
       "SIGN_DN": "Signature recorded",
-      "RECEIVE_PO": "Received into stock"
+      "RECEIVE_PO": "Received into stock",
+      "ONBOARD_BATCH": "Filed",
+      "RECEIVE_BATCH": "ERTH issued",
+      "ROUTE_PARTNER": "Order opened — on to the handover",
+      "ROUTE_REPAIR": "Repair order opened"
+    },
+    "followLead": "Next:",
+    "m": {
+      "what": "Machine",
+      "serial": "Serial no.",
+      "file": "File",
+      "new": "new file",
+      "noSerial": "serial not readable",
+      "elsewhere": "filed under another customer",
+      "type": {
+        "VFD": "Drive",
+        "MOTOR": "Motor",
+        "PLC": "PLC",
+        "PANEL": "Panel",
+        "DRIVE_TRAIN": "Drive train",
+        "SENSOR": "Sensor",
+        "OTHER": "Other"
+      }
+    },
+    "ask": {
+      "customerId": "Whose are these machines?",
+      "customerHint": "Type the customer's name or code",
+      "change": "Change",
+      "newCustomer": "Not on file — new customer",
+      "sender": "Who brought them",
+      "fault": "What the customer says is wrong",
+      "accessories": "Accessories that came along (e.g. terminal box cover × 1)"
     }
   },
   "flow": {

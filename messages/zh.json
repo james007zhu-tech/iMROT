@@ -3128,7 +3128,8 @@
     "err_LAST_INVOICE_WAITS": "这张发票会把 POTH 付满，但还有设备没交回并复测合格：{detail}。可以先登记已交回设备的那部分金额",
     "err_ALREADY_RETURNED": "{detail} 已经收回过了",
     "err_NO_HANDOVER": "{detail} 没有交接记录",
-    "err_RETURN_ON_POTH": "已经下了 {detail}，设备要在这张 POTH 上收回"
+    "err_RETURN_ON_POTH": "已经下了 {detail}，设备要在这张 POTH 上收回",
+    "err_BATCH_CUSTOMER_REQUIRED": "先选这几台是谁的"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -3819,7 +3820,10 @@
       "SIGNED_ACCEPTANCE": "签字的验收单 / 报告",
       "NAMEPLATE": "铭牌",
       "SUPPLIER_DELIVERY": "供应商送货单",
-      "OTHER": "其他文件"
+      "OTHER": "其他文件",
+      "EQUIPMENT_BATCH": "一批设备",
+      "EQUIPMENT_RECEIVE": "设备到厂",
+      "EQUIPMENT_ROUTE": "去向"
     },
     "f": {
       "company": "公司",
@@ -3855,7 +3859,8 @@
       "rated": "额定值",
       "asset": "已有设备",
       "po": "对应采购单",
-      "notes": "AI 备注"
+      "notes": "AI 备注",
+      "erth": "进厂单"
     },
     "c": {
       "LINE_MATH": "第 {lines} 行：数量 × 单价 ≠ 行金额",
@@ -3946,7 +3951,22 @@
       "RECEIPT_OVER": "第 {lines} 行到货数量超过未收数量",
       "LINE_NO_QTY": "第 {lines} 行没有读到数量",
       "PO_LINE_NO_SKU": "采购单第 {lines} 行的料号还不在料号库，请在页面上收货",
-      "PO_ALREADY_ON": "这张 PO 已经确认在 {no} 上，不用再办"
+      "PO_ALREADY_ON": "这张 PO 已经确认在 {no} 上，不用再办",
+      "BATCH_COUNT": "{n} 台：{fresh} 台要新建档，{known} 台已有档案",
+      "BATCH_TWICE": "同一台拍了不止一次，多出的 {n} 张没有重复算",
+      "BATCH_NO_SERIAL": "{n} 张铭牌读不出序列号，没有算进去",
+      "BATCH_SERIAL_DOUBT": "标黄的序列号两次读得不一样，建档前对一下铭牌",
+      "BATCH_NOT_YOURS": "建档由销售、工程师或 MD 来做",
+      "RECEIVE_ONE_ERTH": "设备到厂了吗？到了就开一张 ERTH，这 {n} 台都挂在上面",
+      "RECEIVE_SPLIT": "这批分属 {n} 家客户：一家一张 ERTH",
+      "OWNER_ELSEWHERE": "{code} 在别家名下，没有带上。归属变更要 MD 批准",
+      "ROUTE_PARTNER": "电机交给 {partner} 修（合作维修）。现在开单，交接单在下一页填",
+      "ROUTE_PARTNER_NONE": "电机走合作维修，但还没有登记能修电机的合作伙伴",
+      "ROUTE_NEEDS_SALES": "合作维修单由销售或 MD 开",
+      "ROUTE_REPAIR": "自己修，派给 {engineer}：这个品牌他一年内修过 {jobs} 台，手上有 {open} 张单",
+      "ROUTE_REPAIR_LOAD": "自己修，派给 {engineer}：他手上的单最少（{open} 张）",
+      "ROUTE_REPAIR_NOBODY": "自己修；还没有可派的工程师",
+      "ROUTE_HAS_ORDER": "{code} 已经在 {no} 上"
     },
     "b": {
       "UPDATE_SUPPLIER": "补充到供应商档案",
@@ -3971,7 +3991,11 @@
       "OPEN_PO": "打开采购单",
       "OPEN_POS": "打开采购单列表",
       "SKIP": "不办",
-      "OPEN_ORDER": "打开业务单"
+      "OPEN_ORDER": "打开 {no}",
+      "ONBOARD_BATCH": "建档 {no} 台",
+      "RECEIVE_BATCH": "到厂了，开 ERTH",
+      "ROUTE_PARTNER": "开合作维修单",
+      "ROUTE_REPAIR": "开维修单并派工"
     },
     "done": {
       "UPDATE_SUPPLIER": "已补充到供应商档案",
@@ -3980,7 +4004,38 @@
       "ENTER_QUOTE": "已录入比价表",
       "CONFIRM_PO": "已确认 PO，已开工",
       "SIGN_DN": "已登记签收",
-      "RECEIVE_PO": "已收货入库"
+      "RECEIVE_PO": "已收货入库",
+      "ONBOARD_BATCH": "已建档",
+      "RECEIVE_BATCH": "已开进厂单",
+      "ROUTE_PARTNER": "已开合作维修单，去填交接单",
+      "ROUTE_REPAIR": "已开维修单"
+    },
+    "followLead": "接下来：",
+    "m": {
+      "what": "设备",
+      "serial": "序列号",
+      "file": "档案",
+      "new": "新建档",
+      "noSerial": "序列号读不出",
+      "elsewhere": "在别家名下",
+      "type": {
+        "VFD": "变频器",
+        "MOTOR": "电机",
+        "PLC": "PLC",
+        "PANEL": "控制柜",
+        "DRIVE_TRAIN": "传动",
+        "SENSOR": "传感器",
+        "OTHER": "其他"
+      }
+    },
+    "ask": {
+      "customerId": "这几台是谁的？",
+      "customerHint": "输入客户名称或编号",
+      "change": "换一个",
+      "newCustomer": "没有这个客户，新建",
+      "sender": "谁送来的",
+      "fault": "客户说的故障",
+      "accessories": "随机附件（如：端子盒盖 × 1）"
     }
   },
   "flow": {

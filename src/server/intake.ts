@@ -21,12 +21,17 @@ import { localIso } from "@/lib/dates";
 import { arithmetic, disagreements, money, nameKey, notInText, ourNumbers, parseReading, partMatch, readingRequest, taxIdCheck, toolInput, type Check, type IntakeKind, type InFile, type Party, type Reading, type ReadResult, type Us } from "@/lib/intake";
 import type { InquiryLine } from "@/server/purchasing";
 import type { Employee } from "@prisma/client";
+import { batchProposal, type Plate } from "@/server/equipment-intake";
 
 export interface IntakeFile { name: string; url: string; mediaType: string; bytes: Buffer }
 export interface Fact { k: string; v: string; doubt?: boolean; href?: string }
 export interface LineView { no: number; part?: string; desc?: string; qty?: number; price?: number; to?: string; state: "ok" | "near" | "none"; doubt?: boolean }
 export interface Button { label: string; id?: string; href?: string; primary?: boolean }
-export interface Proposal { kind: IntakeKind; files: string[]; summary: string; facts: Fact[]; checks: Check[]; lines?: LineView[]; buttons: Button[] }
+/** 设备进门 (src/server/equipment-intake.ts): the machines a card is about, and what only the person can say */
+export interface Machine { type: string; brand?: string; model?: string; serial?: string; rated?: string; state: "new" | "known" | "elsewhere" | "noSerial"; code?: string; owner?: string; doubt?: boolean }
+export interface Ask { key: string; kind: "customer" | "text"; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean }
+export type EquipmentKind = "EQUIPMENT_BATCH" | "EQUIPMENT_RECEIVE" | "EQUIPMENT_ROUTE";
+export interface Proposal { kind: IntakeKind | EquipmentKind; files: string[]; summary: string; facts: Fact[]; checks: Check[]; lines?: LineView[]; machines?: Machine[]; asks?: Ask[]; buttons: Button[] }
 export interface IntakeResult { proposals: Proposal[]; /** nothing to propose: the conversation takes the files as before */ fallback: boolean; unknown: string[]; usedModel: boolean }
 
 type Me = Employee;
@@ -65,9 +70,19 @@ export async function intake(files: IntakeFile[], text: string | undefined, acto
   if (first.otherRequest) return { ...none, usedModel: true };
   const ctx: Ctx = { me, files, said: ourNumbers(text ?? ""), us };
   const proposals: Proposal[] = [], unknown: string[] = [];
+  // 设备进门 (2026-11-30): nameplates are one batch — the first thing is the file and whose the machines are, not one card a plate
+  const plates: Plate[] = [], plateFiles: string[] = [];
   for (const d of first.documents) {
     const names = d.files.map((i) => files[i]?.name).filter(Boolean);
     if (d.kind === "OTHER" || d.confidence < 0.6) { unknown.push(...names); continue; }
+    if (d.kind === "NAMEPLATE") {
+      const other = second?.documents.find((x) => x.kind === d.kind && x.files.join() === d.files.join());
+      const unsure = d.lowConfidence.includes("nameplate.serialNumber") || (twice && !!second && (!other || disagreements(d, other).includes("nameplate.serialNumber")));
+      const np = d.nameplate ?? {}, f = files[d.files[0]];
+      plates.push({ type: np.equipmentType, brand: np.brand, series: np.series, model: np.model, serial: np.serialNumber, powerKw: np.ratedPowerKw, voltageV: np.ratedVoltageV, currentA: np.ratedCurrentA, photo: f ? { name: f.name, url: f.url } : undefined, doubt: unsure });
+      plateFiles.push(...names);
+      continue;
+    }
     const docText = d.files.map((i) => texts[i] ?? "").join("\n");
     const hasText = docText.replace(/\s/g, "").length >= 40;
     const other = second?.documents.find((x) => x.kind === d.kind && x.files.join() === d.files.join()) ?? second?.documents[first.documents.indexOf(d)];
@@ -84,6 +99,7 @@ export async function intake(files: IntakeFile[], text: string | undefined, acto
     if (p.checks.some((c) => c.level === "fail")) p.buttons = p.buttons.filter((b) => !b.id);
     proposals.push({ ...p, files: names });
   }
+  if (plates.length) proposals.unshift({ ...(await batchProposal(plates, me, text ?? "")), files: plateFiles });
   return { proposals, fallback: proposals.length === 0, unknown, usedModel: true };
 }
 

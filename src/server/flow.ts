@@ -41,9 +41,10 @@ type Order = Prisma.ServiceOrderGetPayload<{ select: typeof ORDER }>;
 async function statusTimes(ids: string[]): Promise<Map<string, Record<string, Date>>> {
   const out = new Map<string, Record<string, Date>>();
   if (!ids.length) return out;
-  const evs = await prisma.assetEvent.findMany({ where: { type: "STATUS_CHANGED", serviceOrderId: { in: ids } }, orderBy: { occurredAt: "asc" }, select: { serviceOrderId: true, occurredAt: true, payload: true } });
+  // … and when its first machine was taken in: an ERTH that took in machines of several orders is not the order's own document, its intake events are
+  const evs = await prisma.assetEvent.findMany({ where: { type: { in: ["STATUS_CHANGED", "RECEIVED_WORKSHOP"] }, serviceOrderId: { in: ids } }, orderBy: { occurredAt: "asc" }, select: { type: true, serviceOrderId: true, occurredAt: true, payload: true } });
   for (const e of evs) {
-    const to = (e.payload as { orderStatusTo?: string } | null)?.orderStatusTo;
+    const to = e.type === "RECEIVED_WORKSHOP" ? "_TAKEN_IN" : (e.payload as { orderStatusTo?: string } | null)?.orderStatusTo;
     if (!to || !e.serviceOrderId) continue;
     const m = out.get(e.serviceOrderId) ?? {};
     m[to] ??= e.occurredAt;
@@ -62,7 +63,7 @@ export function factsOf(o: Order, st: Record<string, Date> = {}): Facts {
   const jobs = o.repairJobs;
   return {
     start: o.reportedAt,
-    received: min(o.documents.map((d) => d.issuedAt)),
+    received: min([...o.documents.map((d) => d.issuedAt), st._TAKEN_IN]),
     assigned: o.assigneeId ? (st.ASSIGNED ?? min(o.inspections.map((i) => i.inspectedAt)) ?? o.reportedAt) : null,
     inspected: min(o.inspections.map((i) => i.inspectedAt)),
     quoted: o.quoteSentAt,

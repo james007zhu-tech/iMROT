@@ -10,7 +10,10 @@ export async function POST(req: Request) {
   const code = await sessionEmployeeCode();
   if (!code) return NextResponse.json({ error: "not signed in" }, { status: 401 });
   try {
-    const { id, go } = await req.json();
-    return NextResponse.json(await decideAction(String(id), code, !!go));
+    const { id, go, answers } = await req.json();
+    // 设备进门: what the person filled in on the card — short texts only, a dozen at most
+    const said: Record<string, string> = {};
+    if (answers && typeof answers === "object") for (const [k, v] of Object.entries(answers as Record<string, unknown>).slice(0, 12)) if (typeof v === "string" && v.trim() && /^[a-zA-Z]{1,24}$/.test(k)) said[k] = v.trim().slice(0, 600);
+    return NextResponse.json(await decideAction(String(id), code, !!go, said));
   } catch (e) { return NextResponse.json({ error: errorCode(e) }, { status: errorStatus(e) }); }
 }
