@@ -9,29 +9,47 @@ import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { localIso } from "@/lib/dates";
 import { chainOf } from "@/lib/doc-chain";
+import { advanceOf, missingExportDocs, requiredExportDocs, type TradeTerms } from "@/lib/export";
 import { currentEmployee } from "@/server/auth";
 import { docTypeAllowed, mayOpenOrder } from "@/server/scope";
 import { DocChain } from "./DocChain";
 
 export async function OrderChain({ no, here }: { no: string; here?: string[] }) {
   const [o, me, u] = await Promise.all([
-    prisma.serviceOrder.findUnique({ where: { no }, select: { id: true, no: true, mode: true, simpleFlow: true, quoteConfirmedAt: true, customerRef: true, attachments: true, acceptance: { select: { acceptedAt: true } }, documents: { where: { voidedAt: null }, orderBy: { issuedAt: "asc" }, select: { no: true, type: true, issuedAt: true } } } }),
+    prisma.serviceOrder.findUnique({ where: { no }, select: { id: true, no: true, mode: true, tradeTerms: true, simpleFlow: true, quoteConfirmedAt: true, customerRef: true, attachments: true, acceptance: { select: { acceptedAt: true } }, documents: { where: { voidedAt: null }, orderBy: { issuedAt: "asc" }, select: { no: true, type: true, issuedAt: true } } } }),
     currentEmployee(), getTranslations("ui"),
   ]);
   if (!o || !(await mayOpenOrder(me, o.id))) return null; // an order outside the person's range shows nothing of itself
   const poFile = ((o.attachments as { name: string; kind: string }[] | null) ?? []).find((a) => a.kind === "PO")?.name;
+  // 国际贸易 (朱总 2026-11-30): which receipts are the advance, whether it is in, and whether the customs papers are all on the order
+  const intl = o.mode === "INTERNATIONAL_TRADE";
+  let advance: { asked: boolean; nos: string[]; open?: boolean } | undefined, customs: string | null = null, settled: string | null = null;
+  if (intl) {
+    const tt = o.tradeTerms as TradeTerms | null;
+    const pfNo = o.documents.find((d) => d.type === "PF")?.no;
+    const iv = pfNo ? await prisma.invoice.findUnique({ where: { no: pfNo }, select: { amountDue: true, paidAt: true, receipts: { where: { voidedAt: null }, orderBy: { receivedAt: "asc" }, select: { no: true, settledAmount: true } } } }) : null;
+    const due = iv ? advanceOf(Number(iv.amountDue), tt?.advancePct) : 0;
+    const nos: string[] = []; let got = 0;
+    for (const r of iv?.receipts ?? []) { if (due <= 0 || got >= due - 0.004) break; nos.push(r.no); got += Number(r.settledAmount); }
+    advance = { asked: Number(tt?.advancePct ?? 0) > 0, nos, open: due > 0 && got < due - 0.004 };
+    if (iv?.paidAt && (iv.receipts.length - nos.length) === 0) settled = u("paidInFull"); // paid in one go: nothing is left for a balance receipt
+    const need = requiredExportDocs(tt?.incoterm), missing = missingExportDocs(tt?.incoterm, o.attachments as { kind?: string }[] | null);
+    customs = missing.length ? null : `${need.length}/${need.length}`;
+  }
   const slots = chainOf(o.mode, o.documents.map((d, i) => (docTypeAllowed(me, d.type) ? { no: d.no, type: d.type, date: localIso(d.issuedAt)?.slice(0, 10) } : { no: `·${i}`, type: d.type, hidden: true, date: ["TI", "IV", "RC", "CN"].includes(d.type) ? undefined : localIso(d.issuedAt)?.slice(0, 10) })), {
     customerPo: o.quoteConfirmedAt ? (o.simpleFlow ? u("poAgreed") : o.customerRef || poFile || u("poConfirmed")) : null,
     acceptance: o.acceptance ? (localIso(o.acceptance.acceptedAt)?.slice(0, 10) ?? u("step_accept")) : null,
-    simple: o.simpleFlow,
+    simple: o.simpleFlow, advance, customs,
   });
-  return <DocChain order={o.no} slots={slots} here={here} />;
+  if (settled) { const rc = slots.find((x) => x.key === "RC"); if (rc && !rc.docs.length) { rc.docs = [{ no: settled, type: "RC" }]; rc.done = true; rc.next = false; } }
+  return <DocChain order={o.no} slots={slots} here={here} intl={intl} />;
 }
 
 /** Which step of the chain a page under /service-orders/<no>/… (or a form opened from the machine) is about. */
 export function chainStepOf(path: string | null | undefined): string[] | undefined {
   const seg = (path ?? "").split("?")[0].split("/").filter(Boolean);
   const step = seg[0] === "service-orders" ? seg[2] : seg[0];
-  const map: Record<string, string[]> = { quote: ["QT"], receive: ["ER"], receiving: ["ER"], inspect: ["IN"], inspections: ["IN"], confirm: ["CPO"], repair: ["RP"], maintain: ["PM"], deliver: ["DN"], accept: ["AC"], invoice: ["IV", "TI"], payment: ["RC"], ship: ["PF"] };
+  // an export order's quote page is its PFTH, its shipment page the packing list (the chain has no QT step there)
+  const map: Record<string, string[]> = { quote: ["QT", "PF"], receive: ["ER"], receiving: ["ER"], inspect: ["IN"], inspections: ["IN"], confirm: ["CPO"], repair: ["RP"], maintain: ["PM"], deliver: ["DN"], accept: ["AC"], invoice: ["IV", "TI"], payment: ["RC"], ship: ["DN"] };
   return step ? map[step] : undefined;
 }

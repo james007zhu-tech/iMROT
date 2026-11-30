@@ -176,7 +176,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const reportLink = (docNo: string, r: { template?: string; key: string }) => <a key={r.key} className="text-blue hover:underline" href={`/api/documents/${docNo}/render?format=pdf${r.template ? `&template=${r.template}` : ""}`}>{u(r.key)}</a>;
   const docs = order.documents.filter((d) => !d.voidedAt);
   const seeFin = can.invoiceStatus(me), FIN_EVENTS = ["INVOICED", "PAID"]; // N-32
-  const allReports = docs.filter((d) => docTypeAllowed(me, d.type)).flatMap((d) => reportsFor(d, shape.hasAcceptance, shape.hasQuote).map((r) => ({ no: d.no, ...r })));
+  const allReports = docs.filter((d) => docTypeAllowed(me, d.type)).flatMap((d) => reportsFor(d, shape.hasAcceptance, shape.hasQuote, order.mode).map((r) => ({ no: d.no, ...r })));
 
   // Timeline: the order's events, one line per document/step even when several assets carry the same event.
   const seen = new Set<string>();
@@ -288,7 +288,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
                   <td className="whitespace-nowrap">{stamp(d.issuedAt)}</td>
                   <td>{d.createdBy.name}</td>
                   <td>{summaryOf(d.no, d.type)}</td>
-                  <td className="space-x-2">{reportsFor(d, shape.hasAcceptance, shape.hasQuote).map((r) => reportLink(d.no, r))}</td>
+                  <td className="space-x-2">{reportsFor(d, shape.hasAcceptance, shape.hasQuote, order.mode).map((r) => reportLink(d.no, r))}</td>
                 </tr>
               ))}
             </Table>

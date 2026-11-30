@@ -3038,7 +3038,8 @@
     "inthStanding": "These machines already have their inspection report — open it to add to it, a second one is not written:",
     "inthOthers": "Inspection reports of the other machines on this order:",
     "err_INTH_EXISTS": "This machine already has inspection report {detail} for this stay — a second one cannot be written. Open {detail} and add to it",
-    "needsAmendHint": "Parts and hours found later are added or removed here — no second inspection report. Before the customer has agreed, short parts go to a purchase inquiry automatically; after that, tell sales to re-quote and purchasing to inquire."
+    "needsAmendHint": "Parts and hours found later are added or removed here — no second inspection report. Before the customer has agreed, short parts go to a purchase inquiry automatically; after that, tell sales to re-quote and purchasing to inquire.",
+    "paidInFull": "Paid in full"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -3288,7 +3289,13 @@
     "doneNoNumber": "done",
     "finHandled": "Handled by finance",
     "here": "this page",
-    "doneStep": "done"
+    "doneStep": "done",
+    "ENQ": "Customer inquiry",
+    "ADV": "Advance RCTH",
+    "CUS": "Customs papers",
+    "DN_X": "Packing list DNTH",
+    "RC_X": "Balance RCTH",
+    "CPO_X": "Customer confirms PFI / PO"
   },
   "ops": {
     "all": "All",

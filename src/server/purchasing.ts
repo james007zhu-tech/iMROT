@@ -71,7 +71,7 @@ export async function skuGaps(no: string): Promise<{ lineNo: number; description
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { lines: { orderBy: { lineNo: "asc" } }, inspections: { where: { draft: false } } } });
   const trade = o.mode === "DOMESTIC_TRADE" || o.mode === "INTERNATIONAL_TRADE";
   if (trade) {
-    if (o.lines.length) return o.lines.filter((l) => !l.partId).map((l) => ({ lineNo: l.lineNo, description: l.description }));
+    if (o.lines.length) return o.lines.filter((l) => !l.partId && !l.charge).map((l) => ({ lineNo: l.lineNo, description: l.description })); // freight, insurance … of the Incoterm are not goods: no part number
     const req = (o.requestLines as { sku?: string; description: string }[] | null) ?? [];
     const gaps: { lineNo: number; description: string }[] = [];
     for (const [i, r] of req.entries()) if (!(await findPart(r.sku).catch(() => null))) gaps.push({ lineNo: i + 1, description: r.description });
@@ -110,7 +110,7 @@ export async function inquiryLinesFromOrder(no: string): Promise<InquiryLine[]> 
   const trade = o.mode === "DOMESTIC_TRADE" || o.mode === "INTERNATIONAL_TRADE";
   if (o.lines.some((l) => l.part) || (trade && o.lines.length)) {
     // 贸易: every quote line is goods, with or without a part number yet (the inquiry form asks for the missing ones)
-    for (const l of o.lines) if (l.part || trade) wanted.push({ sku: l.part?.sku ?? "", vendorPartNo: l.part?.vendorPartNo, description: l.description, qty: Number(l.qty), unit: l.unit, assetCode: l.assetCode ?? undefined });
+    for (const l of o.lines) if ((l.part || trade) && !l.charge) wanted.push({ sku: l.part?.sku ?? "", vendorPartNo: l.part?.vendorPartNo, description: l.description, qty: Number(l.qty), unit: l.unit, assetCode: l.assetCode ?? undefined });
   } else if (o.inspections.length === 0 && Array.isArray(o.requestLines)) {
     // 贸易: the customer's inquiry lines; an item we have never stocked (no SKU match) is short in full
     for (const r of o.requestLines as { sku?: string; description: string; qty: number; unit: string }[]) wanted.push({ sku: r.sku ?? "", description: r.description, qty: Number(r.qty), unit: r.unit });
@@ -289,6 +289,9 @@ export async function sendPurchaseOrder(input: { no: string; actorCode: string }
   const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { no: input.no } });
   if (po.status !== "DRAFT") throw new Error(`PO_NOT_DRAFT:${po.no}`);
   if (!po.approvedAt) throw new Error(`PO_NOT_APPROVED:${po.no}`);
+  // 国际贸易 (朱总 2026-11-30): 客户确认 → 收预付款并开收据 → 向供应商下采购单 — the POTH of an export order does not leave
+  // before the advance on its PFTH is in (the draft and the MD's approval may be ready before that)
+  if (po.serviceOrderId) await (await import("@/server/export")).assertAdvanceIn(await prisma.serviceOrder.findUnique({ where: { id: po.serviceOrderId }, select: { id: true, no: true, mode: true } }));
   await audit(actor.id, "PO_SENT", po.no);
   return prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: "SENT" } });
 }

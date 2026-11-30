@@ -11,7 +11,7 @@ import { can, hasRole } from "@/lib/caps";
 import { mayOpenOrder, mayAccept } from "@/server/scope";
 import { isTradeMode, isConsultingMode } from "@/lib/modes";
 import { localIso } from "@/lib/dates";
-import { EXPORT_VAT_RATE } from "@/lib/export";
+import { EXPORT_VAT_RATE, isChargeKind } from "@/lib/export";
 import { z } from "zod";
 import { findPart, issueNeeds, recordStockDoc, resolveParts, stockOnHand } from "@/server/scm";
 import { openOrderFor, verifySerial } from "@/server/asset-first";
@@ -150,6 +150,7 @@ export const QuoteLinesInput = z.object({
     unit: z.string().default("pcs"),
     unitPrice: z.number().min(0),
     unitCost: z.number().min(0).optional(), /// cost for the margin; defaults to the part's last purchase cost (partner work: the selected partner quote)
+    charge: z.string().optional(), /// 国际贸易: this line is a cost of the Incoterm (freight, insurance …), not goods — src/lib/export.ts
   })).min(1),
   warrantyDays: z.number().int().min(0).optional(), /// what we promise the customer; partner work carries the same days on the POTH
 });
@@ -253,7 +254,7 @@ export async function setQuoteLines(input: z.input<typeof QuoteLinesInput>) {
   // 两道独立的检查 (v5 P0-2): the whole quote against the margin floor, and every line against its 最低售价
   const floorNow = await marginFloor(order.mode);
   const gap = missingCostLines(costed);
-  const cost = costTotal(costed), pct = marginPct(costed), approval = gap.length ? "NO_COST" : belowMinLines(costed, floorNow).length ? "PENDING" : marginApprovalFor(pct, floorNow);
+  const cost = costTotal(costed), pct = marginPct(costed), approval = gap.length ? "NO_COST" : belowMinLines(costed.filter((_, i) => !isChargeKind(d.lines[i].charge)), floorNow).length ? "PENDING" : marginApprovalFor(pct, floorNow); // freight and the other costs of an Incoterm are often passed on at cost: they count in the margin of the whole quote, not line by line
 
   // 需求清单 v3 P0-07: what is quoted changed after the customer's PO was confirmed → the PO on file no longer says
   // what will be delivered. Mark it; delivery waits until the PO is confirmed again (confirmCustomerPo clears the mark).
@@ -276,6 +277,7 @@ export async function setQuoteLines(input: z.input<typeof QuoteLinesInput>) {
           serviceOrderId: order.id, lineNo: i + 1, assetCode: l.assetCode, partId: part?.id, description: l.description,
           descriptionLocal: l.descriptionLocal, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice,
           amount: Math.round(l.qty * l.unitPrice * 100) / 100, costRef: (part ? systemCost(fifo.get(part.id))?.cost : undefined) ?? undefined, unitCost: costed[i].unitCost, costEst: est[i],
+          charge: order.mode === "INTERNATIONAL_TRADE" && isChargeKind(l.charge) ? l.charge : null,
         };
       }),
     });

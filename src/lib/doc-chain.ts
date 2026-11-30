@@ -5,7 +5,7 @@
  */
 import type { BusinessMode } from "@prisma/client";
 
-export type ChainKey = "QT" | "ER" | "IN" | "CPO" | "PR" | "PO" | "IB" | "OB" | "RP" | "PM" | "PF" | "DN" | "AC" | "TI" | "IV" | "RC";
+export type ChainKey = "QT" | "ER" | "IN" | "CPO" | "PR" | "PO" | "IB" | "OB" | "RP" | "PM" | "PF" | "DN" | "AC" | "TI" | "IV" | "RC" | "ENQ" | "ADV" | "CUS";
 export interface ChainStep { key: ChainKey; optional?: boolean }
 
 const s = (key: ChainKey, optional = false): ChainStep => ({ key, optional });
@@ -21,8 +21,11 @@ export const CHAINS: Record<BusinessMode, ChainStep[]> = {
   DOMESTIC_TRADE: [s("QT"), s("CPO"), s("PR", true), s("PO", true), s("IB", true), s("OB"), s("DN"), ...MONEY],
   // 服务咨询 (2026-11-27): nothing is shipped — the customer's signed confirmation is the acceptance, then the money
   SERVICE_CONSULTING: [s("QT"), s("CPO"), s("AC"), ...BILL_FIRST],
-  // export: zero-rated, no TITH; the commercial invoice and packing list ride on the shipment (DNTH)
-  INTERNATIONAL_TRADE: [s("QT"), s("CPO"), s("PR", true), s("PO", true), s("PF", true), s("OB"), s("DN"), s("IV"), s("RC")],
+  // 国际贸易 (朱总 2026-11-30): 客户询价 → 向供应商询价 PRTH → PFTH 报价 → 客户确认 PFI 或下 PO → 收预付款、开收据 → POTH →
+  // 入库 → 出库 → 装箱单 DNTH (确认出运) → 海关回执 → 收尾款 RCTH. Zero-rated export: no TITH, no IVTH. Three steps are
+  // not a paper type of their own: ENQ is the order itself (its QTTH number stays inside the company — the customer
+  // gets the PFTH), ADV the receipt(s) of the advance, CUS the customs papers uploaded on the order.
+  INTERNATIONAL_TRADE: [s("ENQ"), s("PR", true), s("PF"), s("CPO"), s("ADV"), s("PO", true), s("IB", true), s("OB"), s("DN"), s("CUS"), s("RC")],
 };
 
 export interface ChainDoc { no: string; type: string; date?: string | null; hidden?: boolean /** this reader may not see the number: the step shows as done, nothing more (v5 P2-7) */ }
@@ -32,16 +35,24 @@ export interface ChainSlot extends ChainStep { docs: ChainDoc[]; done: boolean; 
  * `extra` carries what is not a numbered document: the customer's PO (reference or file) and the acceptance record.
  * `next` marks the first required step that is still empty — where the chain stands.
  */
-export function chainOf(mode: BusinessMode, docs: ChainDoc[], extra: { customerPo?: string | null; acceptance?: string | null; simple?: boolean } = {}): ChainSlot[] {
+export function chainOf(mode: BusinessMode, docs: ChainDoc[], extra: { customerPo?: string | null; acceptance?: string | null; simple?: boolean;
+  /** 国际贸易: whether the terms ask for an advance, which receipts are the advance, and whether part of it is still to come */ advance?: { asked: boolean; nos: string[]; open?: boolean };
+  /** 国际贸易: the customs papers on the order ("3/3") once they are all there */ customs?: string | null } = {}): ChainSlot[] {
   let found = false;
+  const advNos = new Set(extra.advance?.nos ?? []);
   // 简易维修 (2026-11-29): the pick-up signature on the repair report stands for the DNTH and the acceptance sheet — the
   // DNTH leaves the chain unless one was written anyway
-  const steps = extra.simple ? CHAINS[mode].filter((st) => st.key !== "DN" || docs.some((d) => d.type === "DN")) : CHAINS[mode];
+  const steps = (extra.simple ? CHAINS[mode].filter((st) => st.key !== "DN" || docs.some((d) => d.type === "DN")) : CHAINS[mode])
+    .filter((st) => st.key !== "ADV" || extra.advance?.asked || advNos.size > 0); // terms without an advance: the step is not there
   return steps.map((step) => {
     const mine = step.key === "CPO" ? (extra.customerPo ? [{ no: extra.customerPo, type: "CPO" }] : [])
       : step.key === "AC" ? (extra.acceptance ? [{ no: extra.acceptance, type: "AC" }] : [])
+      : step.key === "CUS" ? (extra.customs ? [{ no: extra.customs, type: "CUS" }] : [])
+      : step.key === "ENQ" ? docs.filter((d) => d.type === "QT")
+      : step.key === "ADV" ? docs.filter((d) => d.type === "RC" && advNos.has(d.no))
+      : step.key === "RC" ? docs.filter((d) => d.type === "RC" && !advNos.has(d.no))
       : docs.filter((d) => d.type === step.key);
-    const done = mine.length > 0;
+    const done = mine.length > 0 && !(step.key === "ADV" && extra.advance?.open);
     const next = !done && !step.optional && !found;
     if (next) found = true;
     return { ...step, docs: mine, done, next };

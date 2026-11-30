@@ -111,9 +111,10 @@ export function nextSteps(o: OrderShape): { primary: StepKey | null; also: StepK
 }
 
 /** Report(s) a registered document renders to: template code + message key of its name. */
-export function reportsFor(doc: { type: string; templateCode: string | null }, hasAcceptance: boolean, hasQuote = true): { template?: string; key: string }[] {
+export function reportsFor(doc: { type: string; templateCode: string | null }, hasAcceptance: boolean, hasQuote = true, mode?: string | null): { template?: string; key: string }[] {
   switch (doc.type) {
-    case "QT": if (doc.templateCode === "30" || doc.templateCode === "31") return [{ template: "30", key: "rpt30" }, { template: "31", key: "rpt31" }]; // 贸易: quotation + order confirmation
+    case "QT": if (mode === "INTERNATIONAL_TRADE") return []; // 国际贸易 (朱总 2026-11-30): the customer gets the PFTH, never a QTTH quotation
+      if (doc.templateCode === "30" || doc.templateCode === "31") return [{ template: "30", key: "rpt30" }, { template: "31", key: "rpt31" }]; // 贸易: quotation + order confirmation
       return !hasQuote ? (hasAcceptance ? [{ template: "12", key: "rpt12" }, { template: "13", key: "rpt13" }] : []) : [{ template: "04", key: "rpt04" }, { template: "06", key: "rpt06" }, ...(hasAcceptance ? [{ template: "12", key: "rpt12" }, { template: "13", key: "rpt13" }] : [])];
     case "IN": return [{ key: "rpt08" }];
     case "RP": return [{ key: doc.templateCode === "10" ? "rpt10" : "rpt09" }];

@@ -21,7 +21,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ no: string
   const portalTypes = new Set(["QT", "IN", "RP", "PM", "ER", "DN"]); // same set the portal order page lists
   for (const d of order.documents) {
     if (scope.kind === "portal" && !portalTypes.has(d.type)) continue;
-    for (const r of reportsFor(d, !!order.acceptance)) {
+    for (const r of reportsFor(d, !!order.acceptance, true, order.mode)) {
       try {
         const out = await renderDocument(d.no, r.template);
         try {

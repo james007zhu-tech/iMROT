@@ -261,7 +261,7 @@ const SERVICE_UNITS = /^(h|hr|hrs|hour|hours|ชม\.?|小时|lot|job|ครั�
 export async function poLinesFromQuote(no: string): Promise<PoLine[]> {
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { lines: { orderBy: { lineNo: "asc" }, include: { part: true } } } });
   const allService = isConsultingMode(o.mode); // 服务咨询: nothing on the order is delivered
-  return o.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, qty: Number(l.qty), unit: l.unit, isService: allService || !l.partId && SERVICE_UNITS.test(l.unit.trim()) || /labou?r|service|ค่าแรง|ค่าบริการ|工时|人工|服务费/i.test(l.description), assetCode: l.assetCode ?? undefined, partSku: l.part?.sku }));
+  return o.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, qty: Number(l.qty), unit: l.unit, isService: allService || !!l.charge || !l.partId && SERVICE_UNITS.test(l.unit.trim()) || /labou?r|service|ค่าแรง|ค่าบริการ|工时|人工|服务费/i.test(l.description), assetCode: l.assetCode ?? undefined, partSku: l.part?.sku }));
 }
 
 /** Customer confirmed the quote with a PO: keep the PO number verbatim, the PO lines and the scan, then start the work. */
@@ -273,11 +273,20 @@ export async function poLinesFromQuote(no: string): Promise<PoLine[]> {
 export async function confirmCustomerPo(input: { no: string; actorCode: string; customerRef?: string; poLines: PoLine[]; attachments?: { name: string; url: string; kind: string }[]; note?: string; agreed?: boolean }) {
   await actorWith(input.actorCode, can.confirmPo); // 统一角色权限表
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, include: { assets: true } });
+  const intl = o.mode === "INTERNATIONAL_TRADE";
   if (input.agreed) {
-    if (!simpleFlowAllowed(o.mode)) throw new Error(`SIMPLE_NOT_FOR_MODE:${o.no}`);
+    // 国际贸易 (朱总 2026-11-30: "客户确认 PFI 或下 PO"): the customer may simply confirm the proforma invoice — one click, no PO
+    // number of theirs. That is not the simple repair route: the export order walks its own steps either way.
+    if (!simpleFlowAllowed(o.mode) && !intl) throw new Error(`SIMPLE_NOT_FOR_MODE:${o.no}`);
     input = { ...input, customerRef: undefined, poLines: await poLinesFromQuote(o.no) };
   }
-  const flow = { simpleFlow: !!input.agreed }; // the last confirmation decides the route: a PO that arrives later puts the order on the full one
+  if (intl) { // what the Incoterm asks for is on the PFTH before the customer is held to it
+    const ex = await import("@/server/export");
+    const ls = await prisma.quoteLine.findMany({ where: { serviceOrderId: o.id }, select: { charge: true, qty: true, unitPrice: true } });
+    const gaps = ex.proformaGaps(o.tradeTerms as never, ls.map((l) => ({ charge: l.charge, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })));
+    if (gaps.length) throw new Error(`INCOTERM_CHARGES:${gaps.join(",")}`);
+  }
+  const flow = { simpleFlow: !!input.agreed && simpleFlowAllowed(o.mode) }; // the last confirmation decides the route: a PO that arrives later puts the order on the full one
   const again = !!o.poStaleAt && o.status !== "QUOTE_PENDING"; // the quote changed during the work: the PO is confirmed again, the order stays where it is
   if (o.status !== "QUOTE_PENDING" && !again) throw new Error(`PO_ALREADY_CONFIRMED:${o.no}`);
   if (o.marginApproval === "NO_COST") throw new Error(`QUOTE_COST_MISSING:${o.no}`);

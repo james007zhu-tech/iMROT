@@ -131,10 +131,14 @@ export async function lineCosts(orderId: string, c: OrderCost, map: Record<strin
 export async function assertNotSettled(order: { id: string; no: string } | null | undefined) {
   if (!order) return;
   // (2026-11-29) billed on the IVTH first: that IVTH settles the order just as the tax invoice did
-  if ((await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: order.id, cancelledAt: null } }))) throw new Error(`ORDER_SETTLED:${order.no}`);
+  if (await isSettled(order.id)) throw new Error(`ORDER_SETTLED:${order.no}`);
 }
-// (2026-11-29) the IVTH may now go out before the tax invoice: the first of the two settles the order
-export const isSettled = async (orderId: string) => (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null } })) > 0;
+// (2026-11-29) the IVTH may now go out before the tax invoice: the first of the two settles the order.
+// (2026-11-30) Not so on an export order: its PFTH is the proforma the customer agrees to and pays the advance on —
+// it stands before anything is bought or issued, so it settles nothing (the count of 11-29 took it for an invoice and
+// stopped the POTH and the OBTH of every export order once the customer had confirmed). There the lock at shipment is
+// what closes the costs.
+export const isSettled = async (orderId: string) => (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null, serviceOrder: { mode: { not: "INTERNATIONAL_TRADE" } } } })) > 0;
 
 /** What must be decided before the cost can be called clear: claims still waiting, purchase orders not yet approved and sent. */
 export async function openCostItems(order: { id: string; no: string }): Promise<string[]> {

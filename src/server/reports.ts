@@ -7,7 +7,7 @@ import { localIso } from "@/lib/dates";
 import { bankLines, type BankDetails } from "@/lib/bank";
 import { PHASE_NAME, paymentScheduleLines, type ProjectInfo } from "@/lib/project";
 import type { RequestLine } from "@/lib/modes";
-import { EXPORT_VAT_RATE, incotermLine, shipTotals, transportDoc, type Shipping, type TradeTerms } from "@/lib/export";
+import { advanceOf, chargeLabel, EXPORT_VAT_RATE, INCOTERM_CHARGES, incotermLine, shipTotals, transportDoc, type Shipping, type TradeTerms } from "@/lib/export";
 import { readFile, writeFile, mkdir, mkdtemp, rm, copyFile } from "node:fs/promises";
 import { convertToPdf } from "./office";
 import path from "node:path";
@@ -205,21 +205,37 @@ function shipmentValues(s: Shipping | undefined, tt: TradeTerms | null) {
 const SHIP_MODE_EN: Record<string, string> = { SEA: "By sea  ทางเรือ", AIR: "By air  ทางอากาศ", ROAD: "By road  ทางบก", COURIER: "Courier  บริการขนส่งด่วน" };
 
 async function commercialInvoiceFields(no: string, doc: ExportDoc, o: ExportOrder, common: FieldValues, party: FieldValues): Promise<FieldValues> {
-  const iv = await prisma.invoice.findUniqueOrThrow({ where: { no } });
+  // 形式发票就是报价 (朱总 2026-11-30): the PFTH is made out when the quote is — until the customer agrees there is no
+  // receivable behind it and it prints from the quote as it stands; afterwards from what is owed on it.
+  const iv = await prisma.invoice.findUnique({ where: { no } });
+  const ord = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id }, select: { total: true, currency: true } });
   const tt = o.tradeTerms as TradeTerms | null;
   const ship = await shipmentOf(o.id);
   const byLine = new Map((ship?.shipping.lines ?? []).map((l) => [l.lineNo, l]));
-  const q = await prisma.quoteLine.findMany({ where: { serviceOrderId: o.id }, orderBy: { lineNo: "asc" }, include: { part: { select: { sku: true } } } });
+  const all = await prisma.quoteLine.findMany({ where: { serviceOrderId: o.id }, orderBy: { lineNo: "asc" }, include: { part: { select: { sku: true } } } });
   const asked = (o.requestLines as RequestLine[] | null) ?? []; // before the goods are packed: HS code and origin as inquired
-  const cust = (l: (typeof q)[number], i: number) => byLine.get(l.lineNo) ?? asked.find((x) => x.sku && x.sku === l.part?.sku) ?? (l.part ? asked[i] : undefined);
-  const subtotal = round2(q.reduce((s, l) => s + Number(l.amount), 0));
-  const total = Number(iv.amountDue), vat = round2(total - subtotal);
-  return { ...common, ...party, ISSUE_DATE: d(iv.issuedAt), CUSTOMER_PO: lines_(o.customerRef, `Our quotation ${o.no}`), INCOTERMS: tt ? incotermLine(tt) : "—", INCOTERM_CODE: tt?.incoterm ?? "",
-    PAYMENT_TERMS: tt ? lines_(tt.paymentTerms, iv.dueAt ? `Due ${d(iv.dueAt)}` : "") : "—", PACKING_LIST_NO: ship?.no ?? "—",
-    L_NO: q.map((l) => l.lineNo), L_DESC: q.map((l) => l.description), L_SKU: q.map((l) => l.part?.sku ?? ""), L_HS: q.map((l, i) => cust(l, i)?.hsCode ?? ""), L_ORIGIN: q.map((l, i) => cust(l, i)?.origin ?? ""),
-    L_QTY: q.map((l) => String(Number(l.qty))), L_UNIT: q.map((l) => l.unit), L_PRICE: q.map((l) => money(l.unitPrice)), L_AMOUNT: q.map((l) => money(l.amount)),
-    SUBTOTAL: money(subtotal), VAT_LABEL: vat ? pctLabel(vat / subtotal) : `${pctLabel(EXPORT_VAT_RATE)} export (s.80/1)`, VAT_AMOUNT: money(vat), CURRENCY: iv.currency, TOTAL: money(total), TOTAL_WORDS_EN: englishAmount(total, iv.currency),
-    BANK_LINES: bankLines(doc.entity.bankDetails as BankDetails | null, iv.currency),
+  const cust = (l: (typeof all)[number], i: number) => byLine.get(l.lineNo) ?? asked.find((x) => x.sku && x.sku === l.part?.sku) ?? (l.part ? asked[i] : undefined);
+  // 报价按 Incoterm 调整: the goods first, then — each on a line of its own — what we bear under the term (freight,
+  // insurance …); between the two the value of the goods alone. The total is the price on that term.
+  const goods = all.filter((l) => !l.charge), charges = all.filter((l) => l.charge);
+  type Row = { no: string; desc: string; sku: string; hs: string; origin: string; qty: string; unit: string; price: string; amount: string };
+  const rows: Row[] = [
+    ...goods.map((l, i) => ({ no: String(i + 1), desc: l.description, sku: l.part?.sku ?? "", hs: cust(l, i)?.hsCode ?? "", origin: cust(l, i)?.origin ?? "", qty: String(Number(l.qty)), unit: l.unit, price: money(l.unitPrice), amount: money(l.amount) })),
+    ...(charges.length ? [{ no: "", desc: "Value of goods", sku: "", hs: "", origin: "", qty: "", unit: "", price: "", amount: money(round2(goods.reduce((s, l) => s + Number(l.amount), 0))) }] : []),
+    ...charges.map((l, i) => ({ no: String(goods.length + i + 1), desc: l.description, sku: "", hs: "", origin: "", qty: String(Number(l.qty)), unit: l.unit, price: money(l.unitPrice), amount: money(l.amount) })),
+  ];
+  const subtotal = round2(all.reduce((s, l) => s + Number(l.amount), 0));
+  const total = iv ? Number(iv.amountDue) : Number(ord.total ?? subtotal), vat = round2(total - subtotal);
+  const currency = iv?.currency ?? ord.currency;
+  const adv = tt ? advanceOf(total, tt.advancePct) : 0;
+  const included = (tt?.chargesIncluded ?? []).filter((k) => tt && INCOTERM_CHARGES[tt.incoterm].includes(k) && !charges.some((l) => l.charge === k));
+  return { ...common, ...party, ISSUE_DATE: lines_(d(iv?.issuedAt ?? doc.issuedAt), tt?.pfRev ? `Rev. ${tt.pfRev}` : ""), CUSTOMER_PO: o.customerRef || "—", // the customer sees the PFTH number only: our internal QTTH number is not on the paper
+    INCOTERMS: tt ? lines_(incotermLine(tt), included.length ? `Included in the price of the goods: ${included.map((k) => chargeLabel(k, tt).toLowerCase()).join("; ")}` : "") : "—", INCOTERM_CODE: tt ? `${tt.incoterm} ${tt.place}` : "",
+    PAYMENT_TERMS: tt ? lines_(tt.paymentTerms, adv > 0 ? `Advance ${Number(tt.advancePct)}% = ${currency} ${money(adv)} on confirmation` : "", adv > 0 && adv < total ? `Balance ${currency} ${money(round2(total - adv))}` : "", iv?.dueAt ? `Due ${d(iv.dueAt)}` : "") : "—", PACKING_LIST_NO: ship?.no ?? "—",
+    L_NO: rows.map((r) => r.no), L_DESC: rows.map((r) => r.desc), L_SKU: rows.map((r) => r.sku), L_HS: rows.map((r) => r.hs), L_ORIGIN: rows.map((r) => r.origin),
+    L_QTY: rows.map((r) => r.qty), L_UNIT: rows.map((r) => r.unit), L_PRICE: rows.map((r) => r.price), L_AMOUNT: rows.map((r) => r.amount),
+    SUBTOTAL: money(subtotal), VAT_LABEL: vat ? pctLabel(vat / subtotal) : `${pctLabel(EXPORT_VAT_RATE)} export (s.80/1)`, VAT_AMOUNT: money(vat), CURRENCY: currency, TOTAL: money(total), TOTAL_WORDS_EN: englishAmount(total, currency),
+    BANK_LINES: bankLines(doc.entity.bankDetails as BankDetails | null, currency),
     ...shipmentValues(ship?.shipping, tt), PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "" };
 }
 

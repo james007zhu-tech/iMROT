@@ -17,7 +17,64 @@ export const EXPORT_VAT_RATE = 0;
 export interface TradeTerms {
   currency: string; incoterm: Incoterm; place: string; destCountry: string; destPort?: string;
   shipMode: ShipMode; paymentTerms: string; paymentDays: number;
+  /** 预付款 (朱总 2026-11-30: 客户确认 → 收预付款并开收据 → 向供应商下采购单): the share of the PFTH paid before we order from the supplier; 0 = none */
+  advancePct?: number;
+  /** costs of the Incoterm that are not quoted as a line of their own: they are in the price of the goods (the PFTH says so) */
+  chargesIncluded?: ChargeKind[];
+  /** how many times the PFTH was changed after it was first made out (it keeps its number; the paper prints "Rev. n") */
+  pfRev?: number;
 }
+
+/**
+ * 报价按 Incoterm 调整 (朱总 2026-11-30: PFTH "其中的报价应该根据 incoterm 来调整"). Under each Incoterms 2020 rule the
+ * seller bears the costs up to a point; those costs are quoted on the PFTH as lines of their own after the goods, and
+ * the total is the price on that term ("TOTAL CIF Shanghai"). This table says which costs belong to which term:
+ *   EXW  nothing beyond the goods, packed, at our door
+ *   FCA  to the named place, cleared for export
+ *   FAS  to the port alongside the vessel, cleared for export
+ *   FOB  + loaded on board (origin terminal charges)
+ *   CFR  + freight to the port of destination          CIF  + insurance
+ *   CPT  FCA + carriage to the named destination        CIP  + insurance
+ *   DAP  to the named place at destination, not unloaded, not cleared for import
+ *   DPU  + unloaded there                               DDP  DAP + import clearance, duty and taxes
+ * A cost of the term is either a line with its amount or ticked "in the price of the goods" — it is never left open.
+ */
+export const CHARGE_KINDS = ["INLAND", "EXPORT_CLEARANCE", "ORIGIN_CHARGES", "MAIN_CARRIAGE", "INSURANCE", "DEST_DELIVERY", "UNLOADING", "IMPORT_CLEARANCE"] as const;
+export type ChargeKind = (typeof CHARGE_KINDS)[number];
+const TO_PORT: ChargeKind[] = ["INLAND", "EXPORT_CLEARANCE"];
+export const INCOTERM_CHARGES: Record<Incoterm, ChargeKind[]> = {
+  EXW: [], FCA: TO_PORT, FAS: TO_PORT, FOB: [...TO_PORT, "ORIGIN_CHARGES"],
+  CFR: [...TO_PORT, "ORIGIN_CHARGES", "MAIN_CARRIAGE"], CIF: [...TO_PORT, "ORIGIN_CHARGES", "MAIN_CARRIAGE", "INSURANCE"],
+  CPT: [...TO_PORT, "MAIN_CARRIAGE"], CIP: [...TO_PORT, "MAIN_CARRIAGE", "INSURANCE"],
+  DAP: [...TO_PORT, "ORIGIN_CHARGES", "MAIN_CARRIAGE", "DEST_DELIVERY"], DPU: [...TO_PORT, "ORIGIN_CHARGES", "MAIN_CARRIAGE", "DEST_DELIVERY", "UNLOADING"],
+  DDP: [...TO_PORT, "ORIGIN_CHARGES", "MAIN_CARRIAGE", "DEST_DELIVERY", "IMPORT_CLEARANCE"],
+};
+export const isChargeKind = (k: unknown): k is ChargeKind => (CHARGE_KINDS as readonly string[]).includes(String(k));
+/** The wording of a cost line on the paper (English: the PFTH goes abroad). */
+export function chargeLabel(kind: ChargeKind, t: Pick<TradeTerms, "place" | "destPort" | "destCountry" | "shipMode">): string {
+  const dest = t.destPort || t.destCountry, sea = t.shipMode === "SEA", air = t.shipMode === "AIR" || t.shipMode === "COURIER";
+  switch (kind) {
+    case "INLAND": return "Inland transport to port / place of delivery";
+    case "EXPORT_CLEARANCE": return "Export customs clearance and documents";
+    case "ORIGIN_CHARGES": return sea ? "Origin terminal handling and loading on board" : "Origin terminal handling";
+    case "MAIN_CARRIAGE": return `${sea ? "Ocean freight" : air ? "Air freight" : "Freight"} to ${dest}`;
+    case "INSURANCE": return "Cargo insurance";
+    case "DEST_DELIVERY": return `Destination charges and delivery to ${dest}`;
+    case "UNLOADING": return "Unloading at destination";
+    case "IMPORT_CLEARANCE": return "Import clearance, duties and taxes";
+  }
+}
+/**
+ * What the term asks for and the quote does not answer: the kinds that are neither a line with an amount nor ticked as
+ * included in the goods. `lines` are the quote's cost lines ({charge, amount}).
+ */
+export function chargesMissing(incoterm: Incoterm, lines: { charge?: string | null; amount: number }[], included: readonly string[] | null | undefined): ChargeKind[] {
+  return INCOTERM_CHARGES[incoterm].filter((k) => !(included ?? []).includes(k) && !lines.some((l) => l.charge === k && l.amount > 0));
+}
+/** The advance on a PFTH total. */
+export const advanceOf = (total: number, pct: number | null | undefined): number => Math.round(total * Math.min(100, Math.max(0, Number(pct ?? 0))) ) / 100;
+/** "TOTAL CIF Shanghai" */
+export const totalLabel = (t: Pick<TradeTerms, "incoterm" | "place">) => `TOTAL ${t.incoterm} ${t.place}`;
 
 /** Validates what the new-order page sent. Errors: TRADE_TERMS_REQUIRED:<field>, BAD_INCOTERM, BAD_CURRENCY. */
 export function tradeTermsFrom(raw: Partial<Record<keyof TradeTerms, unknown>>): TradeTerms {
@@ -29,9 +86,14 @@ export function tradeTermsFrom(raw: Partial<Record<keyof TradeTerms, unknown>>):
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error(`BAD_CURRENCY:${currency}`);
   const mode = (s("shipMode") || "SEA").toUpperCase();
   const days = Math.max(0, Math.round(Number(raw.paymentDays ?? 0)) || 0);
+  const adv = Number(raw.advancePct ?? 0);
+  if (!(adv >= 0 && adv <= 100)) throw new Error(`BAD_ADVANCE:${String(raw.advancePct)}`);
   return {
     currency, incoterm: incoterm as Incoterm, place: need("place"), destCountry: need("destCountry"), destPort: s("destPort") || undefined,
     shipMode: (SHIP_MODES as readonly string[]).includes(mode) ? (mode as ShipMode) : "SEA", paymentTerms: need("paymentTerms"), paymentDays: days,
+    advancePct: Math.round(adv * 100) / 100,
+    ...(Array.isArray(raw.chargesIncluded) ? { chargesIncluded: (raw.chargesIncluded as unknown[]).filter(isChargeKind) } : {}),
+    ...(Number(raw.pfRev) > 0 ? { pfRev: Math.round(Number(raw.pfRev)) } : {}),
   };
 }
 

@@ -1014,6 +1014,7 @@ model QuoteLine {
   costRef          Decimal?     @db.Decimal(18, 2) /// last purchase cost shown to sales, not to customer
   unitCost         Decimal?     @db.Decimal(18, 2) /// cost used for the margin: entered, or the part's last cost / purchase comparison
   costEst          Boolean      @default(false) /// the cost is Sales' own estimate (朱总 2026-11-18): good for the quote; the invoice takes the real cost from the system
+  charge           String? /// 国际贸易 (朱总 2026-11-30): a cost we bear under the Incoterm, quoted as a line of its own on the PFTH — INLAND | EXPORT_CLEARANCE | ORIGIN_CHARGES | MAIN_CARRIAGE | INSURANCE | DEST_DELIVERY | UNLOADING | IMPORT_CLEARANCE (src/lib/export.ts). Empty = goods or service as before
 
   @@unique([serviceOrderId, lineNo])
 }

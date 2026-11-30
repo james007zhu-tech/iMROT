@@ -16,7 +16,8 @@ import { allocateNumber } from "@/lib/numbering-db";
 import { audit } from "@/server/audit";
 import { deliveryPlan, signDelivery } from "@/server/delivery";
 import { assertNotLocked, progressOrder } from "@/server/slm";
-import { EXPORT_DOC_KINDS, exportCloseBlockers, SHIP_MODES, shipmentProblems, shippedProblems, shipTotals, transportDoc, type ShipLine, type Shipping, type TradeTerms } from "@/lib/export";
+import { advanceOf, chargesMissing, EXPORT_DOC_KINDS, exportCloseBlockers, INCOTERMS, isChargeKind, SHIP_MODES, shipmentProblems, shippedProblems, shipTotals, transportDoc, type ChargeKind, type Incoterm, type ShipLine, type Shipping, type TradeTerms } from "@/lib/export";
+import { can, hasRole } from "@/lib/caps";
 import type { RequestLine } from "@/lib/modes";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -56,25 +57,129 @@ export const ShipmentInput = z.object({
 });
 
 /**
- * 形式发票 PFI (朱总 2026-11-10): the export order's invoice is a proforma invoice, PFTH, issued when the customer's PO
- * is confirmed — the whole quote in the order currency, VAT 0 %, due `paymentDays` later. The customer pays against it
- * (advance T/T, L/C); payments and the receipt hang on it like on any invoice. Idempotent.
+ * 形式发票 PFTH 就是报价 (朱总 2026-11-30: 国际贸易 "DCiT 报价 — 此时不是 QTTH，而是 Proforma Invoice，生成 PFTH，且其中的报价
+ * 应该根据 incoterm 来调整"). The flow of an export order:
+ *   客户询价 → 向供应商询价 PRTH → PFTH 报价 → 客户确认 PFI 或下 PO → 收预付款、开收据 → POTH → 入库 → 出库 → 装箱单 DNTH
+ *   → 确认出运 → 上传海关回执 → 收尾款 RCTH、关单
+ * The order keeps its QTTH number inside the company; what the customer gets is the PFTH.
+ *  · the PFTH is made out when the quote is first saved by whoever sets the price: it gets its number then and keeps
+ *    it; every later change before the customer agrees is a revision of the same paper ("Rev. n");
+ *  · until the customer agrees it is an offer — nothing is owed on it. When the customer confirms (the PFI itself, or
+ *    a PO), the same number becomes the receivable the advance and the balance are received on (confirmProforma);
+ *  · the terms — Incoterm and place, payment, the advance — belong to the offer and change with it until then.
  */
-export async function issueProforma(no: string, actorCode: string): Promise<string> {
+export const ProformaTerms = z.object({
+  incoterm: z.string().optional(), place: z.string().optional(), destPort: z.string().optional(), paymentTerms: z.string().optional(),
+  paymentDays: z.coerce.number().optional(), advancePct: z.coerce.number().optional(), chargesIncluded: z.array(z.string()).optional(),
+});
+const beforeCustomer = (status: string) => ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"].includes(status);
+
+/** The terms as the PFTH page sent them, laid over what the order has. Before the customer agrees only; afterwards the MD may still change the advance. */
+export async function setProformaTerms(input: { no: string; actorCode: string; terms: z.input<typeof ProformaTerms> }): Promise<TradeTerms> {
+  const o = await intlOrder(input.no);
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!can.editPrice(actor)) throw new Error("NO_PERMISSION");
+  const d = ProformaTerms.parse(input.terms), was = o.tradeTerms as unknown as TradeTerms;
+  const open = beforeCustomer(o.status);
+  const next: TradeTerms = { ...was };
+  if (open) {
+    if (d.incoterm) { const k = d.incoterm.trim().toUpperCase(); if (!(INCOTERMS as readonly string[]).includes(k)) throw new Error(`BAD_INCOTERM:${k}`); next.incoterm = k as Incoterm; }
+    if (d.place !== undefined) { if (!d.place.trim()) throw new Error("TRADE_TERMS_REQUIRED:place"); next.place = d.place.trim(); }
+    if (d.destPort !== undefined) next.destPort = d.destPort.trim() || undefined;
+    if (d.paymentTerms !== undefined) { if (!d.paymentTerms.trim()) throw new Error("TRADE_TERMS_REQUIRED:paymentTerms"); next.paymentTerms = d.paymentTerms.trim(); }
+    if (d.paymentDays !== undefined) next.paymentDays = Math.max(0, Math.round(d.paymentDays) || 0);
+    if (d.chargesIncluded) next.chargesIncluded = d.chargesIncluded.filter(isChargeKind) as ChargeKind[];
+  }
+  if (d.advancePct !== undefined && (open || hasRole(actor, "MD"))) {
+    if (!(d.advancePct >= 0 && d.advancePct <= 100)) throw new Error(`BAD_ADVANCE:${d.advancePct}`);
+    next.advancePct = Math.round(d.advancePct * 100) / 100;
+  }
+  if (JSON.stringify(next) === JSON.stringify(was)) return was;
+  await prisma.serviceOrder.update({ where: { id: o.id }, data: { tradeTerms: next as unknown as Prisma.InputJsonValue } });
+  await audit(actor.id, "TRADE_TERMS_CHANGED", o.no, { from: was, to: next } as unknown as Record<string, unknown>);
+  return next;
+}
+
+/** What the Incoterm asks for and the quote lines (as about to be saved) do not answer. */
+export function proformaGaps(terms: Pick<TradeTerms, "incoterm" | "chargesIncluded">, lines: { charge?: string | null; qty: number; unitPrice: number }[]): ChargeKind[] {
+  return chargesMissing(terms.incoterm, lines.map((l) => ({ charge: l.charge, amount: l.qty * l.unitPrice })), terms.chargesIncluded);
+}
+
+/**
+ * After the quote lines are saved by whoever sets the price: the PFTH of the order — made out now if it has none,
+ * else the same number, counted as a revision when what it says changed. Returns its number.
+ */
+export async function saveProforma(no: string, actorCode: string, before?: string): Promise<{ no: string; rev: number; made: boolean }> {
   const o = await intlOrder(no);
-  const had = o.documents.find((d) => d.type === "PF" && !d.voidedAt);
-  if (had) return had.no;
   if (!o.lines.length || o.total == null) throw new Error("QUOTE_NEEDS_LINE");
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } });
   const terms = o.tradeTerms as unknown as TradeTerms;
-  return prisma.$transaction(async (tx) => {
-    const now = new Date();
-    const pfNo = await allocateNumber(tx, { prefix: "PF", createdByEmployeeCode: actor.code, entityId: o.entityId, date: now });
-    await tx.invoice.create({ data: { no: pfNo, serviceOrderId: o.id, issuedAt: now, dueAt: new Date(now.getTime() + (terms?.paymentDays ?? 0) * 86_400_000), currency: o.currency, amountDue: Number(o.total) } });
-    await tx.document.create({ data: { no: pfNo, type: "PF", entityId: o.entityId, countryCode: pfNo.slice(2, 4), customerId: o.customerId, serviceOrderId: o.id, createdById: actor.id, templateCode: "35", issuedAt: now } });
-    await audit(actor.id, "PROFORMA_ISSUE", pfNo, { order: o.no, total: Number(o.total), currency: o.currency }, tx);
-    return pfNo;
+  const had = o.documents.find((d) => d.type === "PF" && !d.voidedAt);
+  if (!had) {
+    return prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const pfNo = await allocateNumber(tx, { prefix: "PF", createdByEmployeeCode: actor.code, entityId: o.entityId, date: now });
+      await tx.document.create({ data: { no: pfNo, type: "PF", entityId: o.entityId, countryCode: pfNo.slice(2, 4), customerId: o.customerId, serviceOrderId: o.id, createdById: actor.id, templateCode: "35", issuedAt: now } });
+      await audit(actor.id, "PROFORMA_ISSUE", pfNo, { order: o.no, total: Number(o.total), currency: o.currency, incoterm: terms?.incoterm, offer: true }, tx);
+      return { no: pfNo, rev: 0, made: true };
+    });
+  }
+  const now = await proformaSignature(no);
+  if (before === undefined || before === now) return { no: had.no, rev: terms?.pfRev ?? 0, made: false };
+  const rev = (terms?.pfRev ?? 0) + 1;
+  await prisma.$transaction(async (tx) => {
+    await tx.serviceOrder.update({ where: { id: o.id }, data: { tradeTerms: { ...terms, pfRev: rev } as unknown as Prisma.InputJsonValue } });
+    await tx.document.update({ where: { no: had.no }, data: { issuedAt: new Date() } }); // the paper carries the day of its latest revision
+    await audit(actor.id, "PROFORMA_REVISED", had.no, { order: o.no, rev, total: Number(o.total), currency: o.currency, incoterm: terms?.incoterm }, tx);
   });
+  return { no: had.no, rev, made: false };
+}
+/** What the PFTH says, as one string: taken before and after a save to tell a revision from a save that changed nothing. */
+export async function proformaSignature(no: string): Promise<string> {
+  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { total: true, tradeTerms: true, lines: { orderBy: { lineNo: "asc" }, select: { description: true, qty: true, unit: true, unitPrice: true, charge: true, part: { select: { sku: true } } } } } });
+  const { pfRev: _rev, ...terms } = (o.tradeTerms as unknown as TradeTerms | null) ?? ({} as TradeTerms);
+  return JSON.stringify([Number(o.total ?? 0), terms, o.lines.map((l) => [l.part?.sku ?? "", l.description, Number(l.qty), l.unit, Number(l.unitPrice), l.charge ?? ""])]);
+}
+
+/**
+ * The customer agreed (confirmed the PFI, or sent a PO): the PFTH becomes what is owed — the whole of it, in the
+ * order's currency, VAT 0 %; the advance and the balance are received on it and each gets its receipt. Idempotent.
+ * An order confirmed without a PFTH (one from before 2026-11-30) gets it here, as it always did.
+ */
+export async function issueProforma(no: string, actorCode: string): Promise<string> {
+  let o = await intlOrder(no);
+  if (!o.documents.some((d) => d.type === "PF" && !d.voidedAt)) { await saveProforma(no, actorCode); o = await intlOrder(no); }
+  const pf = o.documents.find((d) => d.type === "PF" && !d.voidedAt)!;
+  if (o.invoices.some((i) => i.no === pf.no)) return pf.no;
+  if (!o.lines.length || o.total == null) throw new Error("QUOTE_NEEDS_LINE");
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } });
+  const terms = o.tradeTerms as unknown as TradeTerms;
+  await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    await tx.invoice.create({ data: { no: pf.no, serviceOrderId: o.id, issuedAt: now, dueAt: new Date(now.getTime() + (terms?.paymentDays ?? 0) * 86_400_000), currency: o.currency, amountDue: Number(o.total) } });
+    await audit(actor.id, "PROFORMA_CONFIRMED", pf.no, { order: o.no, total: Number(o.total), currency: o.currency, advance: advanceOf(Number(o.total), terms?.advancePct) }, tx);
+  });
+  return pf.no;
+}
+
+/**
+ * 先收预付款，再向供应商下单 (朱总 2026-11-30). What of the advance is still to come on this export order: 0 when the
+ * terms ask for none, when it is in, or when the order is not an export order at all. Counted on receipts that are
+ * written (the MD approved, the bank slip is in) — a request under way is not money yet.
+ */
+export async function advanceOpen(orderId: string): Promise<{ due: number; received: number; open: number; currency: string; pfNo: string | null }> {
+  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: orderId }, select: { mode: true, currency: true, tradeTerms: true, invoices: { where: { cancelledAt: null }, select: { no: true, amountDue: true, paidAmount: true, whtAmount: true } }, documents: { where: { type: "PF", voidedAt: null }, select: { no: true } } } });
+  const pfNo = o.documents[0]?.no ?? null, iv = o.invoices.find((i) => i.no === pfNo);
+  if (o.mode !== "INTERNATIONAL_TRADE" || !iv) return { due: 0, received: 0, open: 0, currency: o.currency, pfNo };
+  const due = advanceOf(Number(iv.amountDue), (o.tradeTerms as unknown as TradeTerms | null)?.advancePct);
+  const received = r2(Number(iv.paidAmount ?? 0) + Number(iv.whtAmount ?? 0));
+  return { due, received, open: Math.max(0, r2(due - received)), currency: o.currency, pfNo };
+}
+/** Stops the purchase for an export order whose advance is not in yet. */
+export async function assertAdvanceIn(order: { id: string; no: string; mode: string } | null | undefined) {
+  if (!order || order.mode !== "INTERNATIONAL_TRADE") return;
+  const a = await advanceOpen(order.id);
+  if (a.open > 0.004) throw new Error(`ADVANCE_FIRST:${a.currency} ${a.open.toFixed(2)}`);
 }
 
 /** PL (DNTH, template 34) for the whole order, or an update of the packing data before departure. The invoice is the PFTH. */

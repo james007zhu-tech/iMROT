@@ -28,7 +28,8 @@ export const DOC_PLACES: Record<string, DocPlace> = {
   PO: { nav: "purchaseOrders", open: (no) => `/purchasing/orders/${no}`, newHref: "/purchasing/orders/new" },
   IB: { nav: "stockIn", open: (no) => `/parts/movement/${no}`, newHref: "/parts/movement?direction=IN" },
   OB: { nav: "stockOut", open: (no) => `/parts/movement/${no}`, newHref: "/parts/movement?direction=OUT" },
-  PF: { nav: "proforma", open: onOrder("/ship"), step: { path: "ship", statuses: ["IN_PROGRESS"], modes: ["INTERNATIONAL_TRADE"] } },
+  // 国际贸易 (朱总 2026-11-30): the PFTH is the quote — its number opens the page it is made out on
+  PF: { nav: "proforma", open: onOrder("/quote"), step: { path: "quote", statuses: ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"], modes: ["INTERNATIONAL_TRADE"] } },
   IV: { nav: "billing", open: onOrder("/invoice"), step: { path: "invoice", statuses: ["ACCEPTED", "DECLINED"] } },
   TI: { nav: "taxInvoices", open: onOrder("/invoice"), step: { path: "invoice", statuses: ["ACCEPTED", "DECLINED"] } },
   RC: { nav: "receipts", open: onOrder("/payment"), step: { path: "payment", statuses: ["INVOICED"] } },
