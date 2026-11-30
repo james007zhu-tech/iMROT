@@ -19,6 +19,8 @@ export default async function FixedPayments({ searchParams }: { searchParams: Pr
   const showStopped = sp.stopped === "1";
   const stoppedRows = showStopped ? await prisma.recurringPayment.findMany({ where: { entityId: me.entityId, active: false }, orderBy: [{ payee: "asc" }] }) : [];
   const rows = await prisma.recurringPayment.findMany({ where: { entityId: me.entityId, active: true }, orderBy: [{ dayOfMonth: "asc" }, { payee: "asc" }] });
+  // 学到的: a month of wages, taxes or running expenses is named in the reader's language, not as it is stored
+  const learnKind = (r: { source: string; basis: unknown }) => { const k = r.source === "LEARNED" ? (r.basis as { kind?: string } | null)?.kind : undefined; return k && k !== "FIXED" ? k : null; };
   async function add(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -40,7 +42,8 @@ export default async function FixedPayments({ searchParams }: { searchParams: Pr
         <Table head={[u("cashFixedDay"), u("cashTo"), u("cashWhat"), u("cashAmount"), u("cashFixedSpan"), ""]}>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td className="font-mono">{r.dayOfMonth}</td><td>{r.payee}</td><td>{r.purpose}{r.note ? <span className="ml-1 text-xs text-navy/60">{r.note}</span> : null}</td>
+              <td className="whitespace-nowrap font-mono">{r.dayOfMonth >= 31 ? u("cashLastDay") : r.dayOfMonth}</td><td>{learnKind(r) ? u(`cashLearnParty_${learnKind(r)}`) : r.payee}</td><td>{learnKind(r) ? u(`cashLearnWhat_${learnKind(r)}`) : r.purpose}{r.note ? <span className="ml-1 text-xs text-navy/60">{r.note}</span> : null}
+                {r.source === "LEARNED" && <div className="text-[11px] text-navy/55"><span className="mr-1 rounded border border-navy/25 px-1">{u("cashLearnedTag")}</span>{u("cashLearnedBasis", { n: ((r.basis as { months?: string[] } | null)?.months ?? []).length })}{r.amountMin != null && r.amountMax != null ? ` · ${u("cashLearnedRange", { low: money(Number(r.amountMin)), high: money(Number(r.amountMax)) })}` : ""}</div>}</td>
               <td className="text-right font-mono">{r.currency === "THB" ? "" : `${r.currency} `}{money(Number(r.amount))}</td>
               <td className="font-mono text-xs">{r.startMonth} → {r.endMonth ?? "…"}</td>
               <td className="text-right"><form action={stop.bind(null, r.id)}><button className="text-sm text-alert-ink">{u("cashFixedStop")}</button></form></td>

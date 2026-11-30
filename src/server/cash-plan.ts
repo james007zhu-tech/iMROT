@@ -12,6 +12,9 @@ import { prisma } from "@/lib/db";
 import { localIso } from "@/lib/dates";
 import { dayIn, monthStart, nextMonth, prevMonth, recursIn, sortLines, totalsOf, type CashLine } from "@/lib/cash-plan";
 import { can, type Who } from "@/lib/caps";
+import { learnPayments, type Learned, type LearnKind } from "@/lib/cash-learn";
+import { legacyFinance } from "@/server/legacy-fin";
+import type { Prisma } from "@prisma/client";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const day = (d: Date) => localIso(d)!.slice(0, 10);
@@ -37,8 +40,17 @@ export async function buildCashPlan(entityId: string, month: string) {
   }
 
   // ── the fixed payments
-  for (const r of await prisma.recurringPayment.findMany({ where: { entityId, active: true } }))
-    if (recursIn(r, month)) lines.push({ date: dayIn(month, r.dayOfMonth), dir: "OUT", kind: "FIXED", party: r.payee, what: r.purpose, amount: Number(r.amount), currency: r.currency, href: "/finance/cash-plan/fixed", fixed: true });
+  // … typed by finance, or learned from the payments made (学到的): the rent is as certain as a typed one; what a month of
+  // wages, taxes or running expenses usually comes to is an estimate, and steps back when the system has the real figure
+  const later: CashLine[] = [];
+  for (const r of await prisma.recurringPayment.findMany({ where: { entityId, active: true } })) {
+    if (!recursIn(r, month)) continue;
+    const b = r.source === "LEARNED" ? (r.basis as { kind?: LearnKind; months?: string[] } | null) : null;
+    const group = !!b?.kind && b.kind !== "FIXED";
+    const line: CashLine = { date: dayIn(month, r.dayOfMonth), dir: "OUT", kind: "FIXED", party: r.payee, what: r.purpose, amount: Number(r.amount), currency: r.currency, href: "/finance/cash-plan/fixed", fixed: !group, estimate: group || undefined,
+      learned: b?.kind ? { kind: b.kind, months: b.months?.length ?? 0, low: r.amountMin != null ? Number(r.amountMin) : undefined, high: r.amountMax != null ? Number(r.amountMax) : undefined } : undefined };
+    if (b?.kind === "PAYROLL" || b?.kind === "TAX") later.push(line); else lines.push(line);
+  }
 
   // ── last month's payroll: pay by the 5th, ภ.ง.ด.1 by the 7th, social security by the 15th
   const run = await prisma.payrollRun.findUnique({ where: { entityId_month: { entityId, month: prev } }, include: { lines: { select: { net: true, wht: true, ssoEmployee: true, ssoEmployer: true } } } });
@@ -80,6 +92,9 @@ export async function buildCashPlan(entityId: string, month: string) {
   if (vat > 0) lines.push({ date: dayIn(month, 15), dir: "OUT", kind: "VAT", party: "RD", what: prev, amount: vat, currency: "THB", href: "/tax", estimate: true });
   if (Number(wht._sum.whtAmount ?? 0) > 0) lines.push({ date: dayIn(month, 7), dir: "OUT", kind: "PND53", party: "RD", what: prev, amount: r2(Number(wht._sum.whtAmount)), currency: "THB", href: "/tax", fixed: true });
 
+  // the learned month of wages or taxes stands only where the system has no figure of its own (no payroll run, no salaries, no tax to remit yet)
+  for (const l of later) if (!lines.some((x) => (l.learned!.kind === "PAYROLL" ? x.kind === "PAYROLL" : ["PND1", "SSO", "VAT", "PND53"].includes(x.kind)))) lines.push(l);
+
   // ── customers: what is invoiced and not yet paid, by its due date
   for (const i of await prisma.invoice.findMany({ where: { serviceOrder: { entityId }, cancelledAt: null, paidAt: null }, include: { serviceOrder: { select: { no: true, customer: { select: { name: true, paymentTermDays: true } } } } } })) {
     const due = i.dueAt ?? new Date(i.issuedAt.getTime() + (i.serviceOrder.customer.paymentTermDays ?? 30) * 86_400_000);
@@ -113,7 +128,8 @@ export async function saveRecurring(entityId: string, actor: { id: string; role:
   if (d.endMonth && /^\d{4}-\d{2}$/.test(d.endMonth) && /^\d{4}-\d{2}$/.test(d.startMonth) && d.endMonth < d.startMonth) throw new Error("FIXED_RANGE"); // 需求清单 v3 P2-20: say which field
   if (!d.payee.trim() || !d.purpose.trim() || !(d.amount > 0) || !(d.dayOfMonth >= 1 && d.dayOfMonth <= 31) || !/^\d{4}-\d{2}$/.test(d.startMonth) || (d.endMonth && (!/^\d{4}-\d{2}$/.test(d.endMonth) || d.endMonth < d.startMonth))) throw new Error("INVALID_INPUT");
   const data = { payee: d.payee.trim(), purpose: d.purpose.trim(), amount: d.amount, dayOfMonth: Math.round(d.dayOfMonth), startMonth: d.startMonth, endMonth: d.endMonth || null, note: d.note?.trim() || null, currency: d.currency || "THB" };
-  const r = id ? await prisma.recurringPayment.update({ where: { id }, data }) : await prisma.recurringPayment.create({ data: { ...data, entityId, createdById: actor.id } });
+  // a learned row a person corrects is theirs from then on
+  const r = id ? await prisma.recurringPayment.update({ where: { id }, data: { ...data, source: "MANUAL" } }) : await prisma.recurringPayment.create({ data: { ...data, entityId, createdById: actor.id } });
   await prisma.auditLog.create({ data: { actorId: actor.id, action: id ? "FIXED_PAYMENT_UPDATED" : "FIXED_PAYMENT_ADDED", target: r.payee, detail: { amount: d.amount, day: d.dayOfMonth, purpose: d.purpose } } });
   return r;
 }
@@ -123,9 +139,57 @@ export async function stopRecurring(actor: { id: string; role: string }, id: str
   await prisma.auditLog.create({ data: { actorId: actor.id, action: "FIXED_PAYMENT_STOPPED", target: r.payee, detail: { purpose: r.purpose } } });
 }
 
+const LABEL: Record<Exclude<LearnKind, "FIXED">, [string, string]> = { PAYROLL: ["Staff", "Wages"], TAX: ["Revenue Department / SSO", "Taxes and social security"], EVERYDAY: ["—", "Running expenses"] };
+
+/**
+ * 学习付款习惯 (朱总 2026-11-30): what the cash book shows is paid every month becomes a fixed payment of its own accord —
+ * marked 学到的, with what it was learned from. A row a person typed, changed or stopped is theirs and is left alone; a
+ * learned payment that is no longer made is switched off. Returns what changed (nothing, most hours).
+ */
+export async function learnCashHabits(entityId: string, month = thisMonth()): Promise<{ what: "NEW" | "CHANGED" | "ENDED"; kind: LearnKind; payee: string; day: number; amount: number }[]> {
+  const { cash } = await legacyFinance(entityId, null, null);
+  const found = learnPayments(cash.filter((c) => c.dir === "out" && c.currency === "THB").map((c) => ({ day: c.day, category: c.category, sub: c.sub, payee: c.payee, amount: c.amount })), month);
+  if (!found.length) return [];
+  const [have, md] = await Promise.all([prisma.recurringPayment.findMany({ where: { entityId } }), prisma.employee.findFirst({ where: { entityId, role: "MD", active: true }, select: { id: true } })]);
+  if (!md) return [];
+  const keyOf = (r: { basis: unknown }) => (r.basis as { key?: string } | null)?.key;
+  const out: Awaited<ReturnType<typeof learnCashHabits>> = [];
+  const data = (f: Learned) => ({ payee: f.kind === "FIXED" ? f.payee : LABEL[f.kind][0], purpose: f.kind === "FIXED" ? f.purpose : LABEL[f.kind][1], amount: f.amount, dayOfMonth: f.dayOfMonth, amountMin: f.min ?? null, amountMax: f.max ?? null,
+    basis: { key: f.key, kind: f.kind, months: f.months, days: f.days, amounts: f.amounts, from: "LEGACY" } as Prisma.InputJsonValue });
+  for (const f of found) {
+    const row = have.find((r) => keyOf(r) === f.key), d = data(f);
+    if (!row) {
+      if (f.kind === "FIXED" && have.some((r) => r.active && r.source === "MANUAL" && Math.abs(Number(r.amount) - f.amount) < 1)) continue; // finance typed it already
+      await prisma.recurringPayment.create({ data: { ...d, entityId, source: "LEARNED", startMonth: month, createdById: md.id } });
+      out.push({ what: "NEW", kind: f.kind, payee: d.payee, day: f.dayOfMonth, amount: f.amount });
+    } else if (row.source === "LEARNED" && row.active) {
+      const moved = Number(row.amount) !== f.amount || row.dayOfMonth !== f.dayOfMonth;
+      await prisma.recurringPayment.update({ where: { id: row.id }, data: d });
+      if (moved) out.push({ what: "CHANGED", kind: f.kind, payee: d.payee, day: f.dayOfMonth, amount: f.amount });
+    }
+  }
+  for (const r of have) if (r.source === "LEARNED" && r.active && keyOf(r) && !found.some((f) => f.key === keyOf(r))) {
+    await prisma.recurringPayment.update({ where: { id: r.id }, data: { active: false, note: "no longer paid" } });
+    out.push({ what: "ENDED", kind: ((r.basis as { kind?: LearnKind }).kind ?? "FIXED"), payee: r.payee, day: r.dayOfMonth, amount: Number(r.amount) });
+  }
+  if (out.length) {
+    await prisma.flowEvent.create({ data: { kind: "CASH", detail: { month, found: out } as unknown as Prisma.InputJsonValue } });
+    // the month's plan "as the month began" was written before this was known (the first days of a month): written again, once
+    const plan = await prisma.cashPlan.findUnique({ where: { entityId_month: { entityId, month } } });
+    if (plan && Date.now() - plan.generatedAt.getTime() < 3 * 86_400_000 && out.some((o) => o.what === "NEW")) { const built = await buildCashPlan(entityId, month); await prisma.cashPlan.update({ where: { id: plan.id }, data: { lines: built.lines as object[], totals: built.totals as object } }); }
+  }
+  return out;
+}
+
 /** The month's plan is written as the month begins (hourly check from the server's start hook), for every company. */
 export async function autoCashPlans() {
   const made: string[] = [];
-  for (const e of await prisma.legalEntity.findMany({ select: { id: true, code: true } })) { const r = await ensureCashPlan(e.id).catch(() => null); if (r?.created) made.push(`${e.code} ${thisMonth()}`); }
+  for (const e of await prisma.legalEntity.findMany({ select: { id: true, code: true } })) {
+    // first what the payments made teach, so the plan of a new month begins with it
+    const learned = await learnCashHabits(e.id).catch((x) => { console.warn(`[cash-plan] learning failed: ${(x as Error).message.slice(0, 200)}`); return []; });
+    if (learned.length) made.push(`${e.code} learned ${learned.map((l) => `${l.what} ${l.kind} ${l.amount}@${l.day}`).join(", ")}`);
+    const r = await ensureCashPlan(e.id).catch(() => null);
+    if (r?.created) made.push(`${e.code} ${thisMonth()}`);
+  }
   return made;
 }

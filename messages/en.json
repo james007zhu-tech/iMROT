@@ -3129,7 +3129,17 @@
     "err_ALREADY_RETURNED": "{detail} is already back",
     "err_NO_HANDOVER": "{detail} has no handover",
     "err_RETURN_ON_POTH": "{detail} is raised: the machines come back on that POTH",
-    "err_BATCH_CUSTOMER_REQUIRED": "Say whose the machines are first"
+    "err_BATCH_CUSTOMER_REQUIRED": "Say whose the machines are first",
+    "cashLearnedTag": "learned",
+    "cashLearnedBasis": "in the cash book in {n} recent months",
+    "cashLearnedRange": "last three months {low} – {high}",
+    "cashLastDay": "last day",
+    "cashLearnParty_PAYROLL": "Staff",
+    "cashLearnParty_TAX": "Revenue Department / SSO",
+    "cashLearnParty_EVERYDAY": "Various",
+    "cashLearnWhat_PAYROLL": "A month of wages (from the cash book)",
+    "cashLearnWhat_TAX": "A month of taxes and social security (from the cash book)",
+    "cashLearnWhat_EVERYDAY": "A month of running expenses: meals, fuel, travel, office (from the cash book)"
   },
   "role": {
     "MD": "MD Managing Director",

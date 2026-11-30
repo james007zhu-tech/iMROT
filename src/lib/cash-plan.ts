@@ -16,6 +16,8 @@ export interface CashLine {
   fixed?: boolean; /// the amount and day are known for certain
   estimate?: boolean; /// worked out, not yet a document
   overdue?: boolean; /// was due before this month began
+  /** 学到的 (2026-11-30): found by the system in the payments made — the kind, how many months it was seen in, and the range when the sum is not fixed */
+  learned?: { kind: "FIXED" | "PAYROLL" | "TAX" | "EVERYDAY"; months: number; low?: number; high?: number };
 }
 export interface CashTotals { out: number; in: number; net: number; fixedOut: number; overdueOut: number; overdueIn: number; foreign: { currency: string; out: number; in: number }[] }
 

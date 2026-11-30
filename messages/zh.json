@@ -3129,7 +3129,17 @@
     "err_ALREADY_RETURNED": "{detail} 已经收回过了",
     "err_NO_HANDOVER": "{detail} 没有交接记录",
     "err_RETURN_ON_POTH": "已经下了 {detail}，设备要在这张 POTH 上收回",
-    "err_BATCH_CUSTOMER_REQUIRED": "先选这几台是谁的"
+    "err_BATCH_CUSTOMER_REQUIRED": "先选这几台是谁的",
+    "cashLearnedTag": "学到的",
+    "cashLearnedBasis": "流水里近 {n} 个月都有",
+    "cashLearnedRange": "近三个月 {low} – {high}",
+    "cashLastDay": "月底",
+    "cashLearnParty_PAYROLL": "员工",
+    "cashLearnParty_TAX": "税务局 / 社保局",
+    "cashLearnParty_EVERYDAY": "各处",
+    "cashLearnWhat_PAYROLL": "一个月的工资（按流水估）",
+    "cashLearnWhat_TAX": "一个月的税和社保（按流水估）",
+    "cashLearnWhat_EVERYDAY": "一个月的日常费用：招待、燃油、交通、办公等（按流水估）"
   },
   "role": {
     "MD": "MD 董事总经理",

@@ -84,11 +84,12 @@ export default async function CashPlanPage({ searchParams }: { searchParams: Pro
               return ls.map((l, i) => (
                 <tr key={`${date}-${i}`} className="border-b border-hair align-top">
                   <td className="whitespace-nowrap px-3 py-2 font-mono">{i === 0 ? date.slice(5) : ""}</td>
-                  <td className="py-2">{l.kind === "PAYROLL" ? u("cashStaff", { n: l.party }) : l.kind === "SSO" ? u("cashSsoOffice") : ["PND1", "PND53", "VAT"].includes(l.kind) ? u("cashRevenue") : l.party}</td>
+                  <td className="py-2">{l.learned && l.learned.kind !== "FIXED" ? u(`cashLearnParty_${l.learned.kind}`) : l.kind === "PAYROLL" ? u("cashStaff", { n: l.party }) : l.kind === "SSO" ? u("cashSsoOffice") : ["PND1", "PND53", "VAT"].includes(l.kind) ? u("cashRevenue") : l.party}</td>
                   <td className="py-2">
-                    {l.href ? <Link href={l.href} className="text-blue hover:underline">{u(`cashKind_${l.kind}`)}</Link> : u(`cashKind_${l.kind}`)} <span className="text-navy/70">{l.kind === "FIXED" || l.kind === "EXPENSE" || l.kind === "SUPPLIER" || l.kind === "RECEIVABLE" ? l.what : l.what}</span>
+                    {l.href ? <Link href={l.href} className="text-blue hover:underline">{u(`cashKind_${l.kind}`)}</Link> : u(`cashKind_${l.kind}`)} <span className="text-navy/70">{l.learned && l.learned.kind !== "FIXED" ? u(`cashLearnWhat_${l.learned.kind}`) : l.what}</span>
                     {l.ref && l.ref !== l.what ? <span className="ml-1 font-mono text-[11px] text-navy/50">{l.ref}</span> : null}
-                    <span className="ml-1.5 inline-flex gap-1">{l.overdue && <Tag hot>{u("cashOverdue")}</Tag>}{l.estimate && <Tag>{u("cashEstimate")}</Tag>}{l.fixed && l.kind === "FIXED" && <Tag>{u("cashFixedTag")}</Tag>}</span>
+                    <span className="ml-1.5 inline-flex gap-1">{l.overdue && <Tag hot>{u("cashOverdue")}</Tag>}{l.estimate && <Tag>{u("cashEstimate")}</Tag>}{l.fixed && l.kind === "FIXED" && !l.learned && <Tag>{u("cashFixedTag")}</Tag>}{l.learned && <Tag>{u("cashLearnedTag")}</Tag>}</span>
+                    {l.learned && <div className="text-[11px] text-navy/55">{u("cashLearnedBasis", { n: l.learned.months })}{l.learned.low != null && l.learned.high != null ? ` · ${u("cashLearnedRange", { low: money(l.learned.low), high: money(l.learned.high) })}` : ""}</div>}
                   </td>
                   <td className="whitespace-nowrap py-2 pr-3 text-right font-mono">{l.dir === "OUT" ? `${l.currency === "THB" ? "" : `${l.currency} `}${money(l.amount)}` : ""}</td>
                   <td className="whitespace-nowrap py-2 pr-3 text-right font-mono text-blue">{l.dir === "IN" ? `${l.currency === "THB" ? "" : `${l.currency} `}${money(l.amount)}` : ""}</td>
