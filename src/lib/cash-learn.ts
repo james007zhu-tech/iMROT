@@ -59,8 +59,9 @@ export function learnPayments(all: PaidRow[], month: string): Learned[] {
     const months = [...new Set(rs.map((r) => monthOf(r.day)))];
     // steady, not a coincidence of round sums: four of the six months — or three when it began lately and has not missed since —
     // still paid in one of the last two, and about once a month
-    const lately = new Set(window.slice(-4));
-    if (!(months.length >= 4 || (months.length === 3 && months.every((m) => lately.has(m)))) || !months.some((m) => recent.has(m)) || rs.length > months.length + 1) continue;
+    const at = months.map((m) => window.indexOf(m)).sort((a, b) => a - b);
+    const sinceItBegan = months.length === 3 && at[2] - at[0] === 2 && at[2] >= window.length - 2; // three months running, up to now
+    if (!(months.length >= 4 || sinceItBegan) || !months.some((m) => recent.has(m)) || rs.length > months.length + 1) continue;
     for (const r of rs) used.add(r);
     out.push({ key: `FIXED|${k}`, kind: "FIXED", payee: [...rs].reverse().find((r) => r.payee.trim())?.payee.trim() ?? rs[0].sub, purpose: rs[0].sub, amount: r2(rs[0].amount), dayOfMonth: habitDay(rs.map((r) => r.day)), months, days: rs.map((r) => dom(r.day)), amounts: rs.map((r) => r.amount) });
   }

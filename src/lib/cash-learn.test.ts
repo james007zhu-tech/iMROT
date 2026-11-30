@@ -36,6 +36,9 @@ describe("现金计划的学习", () => {
   it("a round sum that turns up now and then is not a fixed payment", () => {
     const odd = [row("2026-06-05", "礼品", 2000, "a"), row("2026-09-23", "礼品", 2000, "b"), row("2026-10-06", "礼品", 2000, "c")];
     expect(learnPayments([...book, ...odd], "2026-12").some((g) => g.kind === "FIXED" && g.amount === 2000)).toBe(false);
+    // nor three times in four months with a month missed (the live book: a fare of 1,800 in July, September and October)
+    const fare = [row("2026-08-10", "交通费", 1800, "a"), row("2026-10-29", "交通费", 1800, "b"), row("2026-11-19", "交通费", 1800, "c")];
+    expect(learnPayments([...book, ...fare], "2026-12").some((g) => g.kind === "FIXED" && g.amount === 1800)).toBe(false);
     // …but one that began three months ago and has been paid every month since is
     const lease = [row("2026-09-01", "车辆保险", 2500, "L"), row("2026-10-01", "车辆保险", 2500, "L"), row("2026-11-01", "车辆保险", 2500, "L")];
     expect(learnPayments([...book, ...lease], "2026-12").find((g) => g.amount === 2500)).toMatchObject({ kind: "FIXED", dayOfMonth: 1 });
