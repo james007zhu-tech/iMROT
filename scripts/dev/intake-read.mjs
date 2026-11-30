@@ -70,7 +70,8 @@ for (const c of cases) {
     if (!!c.expectOther !== a.result.otherRequest) problems.push(`otherRequest: ${a.result.otherRequest}, expected ${!!c.expectOther}`);
     if (!c.expectOther) {
       n++; if (docs.length !== c.expect.length) problems.push(`documents: ${docs.length} read, ${c.expect.length} expected (${docs.map((d) => d.kind).join(", ")})`);
-      c.expect.forEach((e, i) => { const d = docs.find((x) => x.kind === e.kind && !c.expect.slice(0, i).some((p) => p.kind === e.kind)) ?? docs[i]; if (!d) { problems.push(`document ${i + 1} (${e.kind}) not read`); return; } const r = compare(e, d); n += r.n; problems.push(...r.miss); });
+      // several papers of one kind (a batch of nameplates): each is the reading of its own file, in whatever order the model lists them
+      c.expect.forEach((e, i) => { const d = (c.expect.filter((p) => p.kind === e.kind).length > 1 ? docs.find((x) => x.kind === e.kind && x.files?.[0] === i) : docs.find((x) => x.kind === e.kind && !c.expect.slice(0, i).some((p) => p.kind === e.kind))) ?? docs[i]; if (!d) { problems.push(`document ${i + 1} (${e.kind}) not read`); return; } const r = compare(e, d); n += r.n; problems.push(...r.miss); });
     }
     fields += n; wrong += problems.length; if (problems.length) failed++;
     // what the system's own checks say about the reading (not scored: shown so a person sees them work)

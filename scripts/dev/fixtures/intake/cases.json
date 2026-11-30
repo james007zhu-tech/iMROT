@@ -193,9 +193,58 @@
   "expect": [
    {
     "kind": "NAMEPLATE",
+    "nameplate.equipmentType": "VFD",
     "nameplate.model": "6SL3210-1PE23-8UL0",
     "nameplate.serialNumber": "XAB716-004512",
     "nameplate.ratedPowerKw": 18.5
+   }
+  ]
+ },
+ {
+  "id": "nameplate-batch",
+  "files": [
+   "plate-motor1.png",
+   "plate-motor2.png",
+   "nameplate.png",
+   "plate-motor3.png",
+   "plate-drive2.png"
+  ],
+  "note": "five plates handed over together are five machines, each with its own file — and a motor is told from a drive",
+  "expect": [
+   {
+    "kind": "NAMEPLATE",
+    "fileCount": 1,
+    "nameplate.equipmentType": "MOTOR",
+    "nameplate.serialNumber": "UD 2206/1487533-001",
+    "nameplate.ratedPowerKw": 11
+   },
+   {
+    "kind": "NAMEPLATE",
+    "fileCount": 1,
+    "nameplate.equipmentType": "MOTOR",
+    "nameplate.serialNumber": "3G1J2410-0051234",
+    "nameplate.ratedPowerKw": 15
+   },
+   {
+    "kind": "NAMEPLATE",
+    "fileCount": 1,
+    "nameplate.equipmentType": "VFD",
+    "nameplate.serialNumber": "XAB716-004512"
+   },
+   {
+    "kind": "NAMEPLATE",
+    "fileCount": 1,
+    "nameplate.equipmentType": "MOTOR",
+    "nameplate.serialNumber": "TH25081733",
+    "nameplate.ratedPowerKw": 7.5
+   },
+   {
+    "kind": "NAMEPLATE",
+    "fileCount": 1,
+    "nameplate.equipmentType": "VFD",
+    "nameplate.model": "ACS580-01-046A-4",
+    "nameplate.serialNumber": "1204900123",
+    "nameplate.ratedPowerKw": 22
    }
   ]
  },
