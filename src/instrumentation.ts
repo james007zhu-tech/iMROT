@@ -12,6 +12,13 @@ export async function register() {
   const plan = () => autoCashPlans().then((m) => { if (m.length) console.log(`[cash-plan] written ${m.join(", ")}`); }).catch((e) => console.error("[cash-plan] failed", e));
   setTimeout(plan, 45_000);
   setInterval(plan, 60 * 60 * 1000);
+  // 调度: every hour the dispatcher writes down where each order stands and relearns the playbooks (FLOW=off to switch it off)
+  if (process.env.FLOW !== "off") {
+    const { flowTick } = await import("./server/flow");
+    const flow = () => flowTick().then((r) => { if (r.entered || r.left || r.learned.length) console.log(`[flow] entered ${r.entered}, left ${r.left}${r.learned.length ? `, relearned ${r.learned.map((l) => `${l.key} v${l.version}`).join(", ")}` : ""}`); }).catch((e) => console.error("[flow] failed", e));
+    setTimeout(flow, 75_000);
+    setInterval(flow, 60 * 60 * 1000);
+  }
   if (process.env.OT_AUTO_CLOSE === "off") return;
   const { autoCloseOvertime } = await import("./server/overtime");
   const run = () => autoCloseOvertime().then((c) => { if (c.length) console.log(`[overtime] closed ${c.join(", ")}`); }).catch((e) => console.error("[overtime] auto close failed", e));

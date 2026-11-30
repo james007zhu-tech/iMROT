@@ -2175,10 +2175,50 @@ model RecurringPayment {
   endMonth    String? /// last month it is paid; empty = until switched off
   active      Boolean  @default(true)
   note        String?
+  source      String   @default("MANUAL") /// MANUAL (typed by finance) | LEARNED (found by the system in the payments made — 朱总 2026-11-30)
+  basis       Json? /// LEARNED: {months: ["2026-08", …], days: [31, 30, …], amounts: [..], from: "LEGACY" | "PV"} — what it was learned from
+  amountMin   Decimal? @db.Decimal(14, 2) /// LEARNED, amount not fixed: the range seen
+  amountMax   Decimal? @db.Decimal(14, 2)
   createdById String
   createdAt   DateTime @default(now())
 
   @@index([entityId, active])
+}
+
+/// 调度 (朱总 2026-11-30: 靠系统来驱动; 剧本是数据，不是程序). One line of business, step by step: what proves a step is
+/// done, who holds it, how long it usually takes. A new version is written by the system when what it learned from the
+/// orders differs from what stands; the version before is kept, so a change can be taken back.
+model Playbook {
+  id        String   @id @default(cuid())
+  key       String /// PARTNER_REPAIR | REPAIR | MAINTENANCE | TRADE | GENERIC
+  version   Int
+  steps     Json /// [{key, done, holder, chaser?, cat?, when?, optional?, days, n?}] — src/lib/flow.ts
+  changes   Json? /// against the version before: [{step, from, to, n}]
+  by        String   @default("SYSTEM") /// SEED | SYSTEM (learned) | an employee code (taken back by a person)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([key, version])
+  @@index([key, active])
+}
+
+/// What the dispatcher saw and did: an order entered a step (with how long the step was expected to take, and — once it
+/// left — how long it took), a playbook was relearned. 判断对结果: the material the system learns from.
+model FlowEvent {
+  id             String    @id @default(cuid())
+  at             DateTime  @default(now())
+  kind           String /// ENTER | LEARN | CASH
+  serviceOrderId String?
+  playbook       String?
+  step           String?
+  holderId       String?
+  expectedDays   Decimal?  @db.Decimal(8, 2)
+  endedAt        DateTime?
+  actualDays     Decimal?  @db.Decimal(8, 2)
+  detail         Json?
+
+  @@index([serviceOrderId, kind])
+  @@index([kind, at])
 }
 
 /// 现金计划 — the month's plan as it stood when the month began (kept, so the month can be measured against it).

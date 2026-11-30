@@ -16,7 +16,7 @@ type Action = { type: "navigate" | "fill_form" | "dashboard" | "confirm" | "done
  * Answers come with record numbers; drafts can be written into the form on the current page with one tap.
  */
 const MAX_FILES = 8; // per message: a company's papers come as several files (certificate, ภ.พ.20, bank book, cards)
-export function AiAssistant({ scope, variant = "float", suggestions = [], seed, greeting }: { scope: "staff" | "portal"; variant?: "float" | "page"; suggestions?: string[]; seed?: string; greeting?: string }) {
+export function AiAssistant({ scope, variant = "float", suggestions = [], seed, greeting, brief }: { scope: "staff" | "portal"; variant?: "float" | "page"; suggestions?: string[]; seed?: string; greeting?: string; /** 首页: what waits for this person, worked out by the dispatcher (server-rendered) */ brief?: React.ReactNode }) {
   const t = useTranslations("ai");
   const ti = useTranslations("intake");
   const locale = useLocale();
@@ -227,7 +227,10 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
       <div className="mx-auto flex w-full max-w-3xl flex-col pb-44">
         {empty ? (
           <div className="flex min-h-[calc(100dvh-20rem)] flex-col justify-center">
+            {/* 芒果 (朱总 2026-11-30): the assistant has a name and a face — the company's dog */}
+            {scope === "staff" && <img src="/mango.jpg" alt="Mango" width={72} height={72} className="mx-auto mb-3 h-[72px] w-[72px] rounded-full border-2 border-white shadow" />}
             {greeting && <h1 className="mb-5 text-center text-[22px] font-bold leading-snug text-navy md:mb-6 md:text-[28px]">{greeting}</h1>}
+            {brief}
             {suggestions.length > 0 && <div className="flex flex-wrap justify-center gap-2">{suggestions.map((sg) => <button key={sg} type="button" onClick={() => void send(sg)} className="rounded-full border border-navy/20 bg-white px-3.5 py-1.5 text-[13px] text-navy hover:border-blue hover:text-blue">{sg}</button>)}</div>}
           </div>
         ) : (
@@ -245,13 +248,14 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
   if (path === "/home") return null; // the home page is the conversation itself
   return (
     <>
-      <button onClick={() => setOpen((o) => !o)} aria-label="AI" className="ai-fab fixed bottom-3 right-3 z-40 h-10 w-10 opacity-90 md:bottom-4 md:right-4 md:h-14 md:w-14 md:opacity-100">
+      <button onClick={() => setOpen((o) => !o)} aria-label={scope === "staff" ? "Mango" : "AI"} className="ai-fab fixed bottom-3 right-3 z-40 h-10 w-10 opacity-90 md:bottom-4 md:right-4 md:h-14 md:w-14 md:opacity-100">
         {/* the "i" of DCiT: white stem, blue square dot — the dot is the live part */}
-        <svg viewBox="0 0 48 48" aria-hidden className="relative h-full w-full"><rect x="20.5" y="20" width="7" height="16" fill="#fff" /><rect x="20.5" y="10.5" width="7" height="7" className="ai-fab-dot" /></svg>
+        {scope === "staff" ? <img src="/mango.jpg" alt="" className="relative h-full w-full rounded-full border-2 border-white object-cover shadow" />
+          : <svg viewBox="0 0 48 48" aria-hidden className="relative h-full w-full"><rect x="20.5" y="20" width="7" height="16" fill="#fff" /><rect x="20.5" y="10.5" width="7" height="7" className="ai-fab-dot" /></svg>}
       </button>
       {open && (
         <div className="fixed inset-x-0 bottom-0 z-40 flex h-[70vh] flex-col rounded-t-2xl border bg-white shadow-2xl md:inset-x-auto md:bottom-20 md:right-4 md:h-[32rem] md:w-96 md:rounded-2xl">
-          <div className="flex items-center justify-between border-b px-4 py-2"><b className="min-w-0 truncate text-navy">{formInfo ? t("formTitle", { name: formInfo.title }) : t("title")}</b><button onClick={() => setOpen(false)} className="text-navy/70">✕</button></div>
+          <div className="flex items-center justify-between border-b px-4 py-2"><b className="flex min-w-0 items-center gap-2 truncate text-navy">{scope === "staff" && <img src="/mango.jpg" alt="" className="h-7 w-7 shrink-0 rounded-full" />}<span className="min-w-0 truncate">{formInfo ? t("formTitle", { name: formInfo.title }) : scope === "staff" ? t("titleStaff") : t("title")}</span></b><button onClick={() => setOpen(false)} className="text-navy/70">✕</button></div>
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3 text-sm">
             {msgs.length === 0 && !formInfo && <p className="text-navy/70">{scope === "portal" ? t("hintPortal") : t("hintStaff")}</p>}
             {msgs.length === 0 && formInfo && <>

@@ -177,6 +177,15 @@ export async function noticesFor(me: { id: string; code: string; role: string },
       push("expenseApprove", 0, c.no ?? "", "/finance/expenses", c.employee.name);
   }
   if (hasRole(me, "MD")) for (const r of await openResetRequests()) push("resetAsked", 0, r.employee.code, `/people/${r.employee.code}#account`, r.employee.name);
+  // 调度 (2026-11-30): a step that has stood longer than such a step usually takes — to who holds it, then their lead, then the MD
+  try {
+    const { flowNotices } = await import("@/server/flow");
+    const rows = await flowNotices(me, today);
+    if (rows.length) {
+      const ft = await (await import("next-intl/server")).getTranslations("flow").catch(() => null);
+      for (const r of rows) push("flowStuck", -Math.max(1, Math.round(r.daysIn - r.usual)), r.no, r.href, `${r.customer} · ${ft ? ft(`step.${r.step}`) : r.step}`);
+    }
+  } catch (e) { console.warn(`[flow] notices: ${(e as Error).message.slice(0, 200)}`); }
   // someone locked out, and money waiting for the MD's word, are never pushed off the list by a long tail of late items
   const first = (n: Notice) => n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
   const sorted = sortNotices(out);

@@ -56,7 +56,8 @@
     "fxRates": "Booking rates · changes",
     "legacyDocs": "History (old system)",
     "creditNotes": "Credit notes CNTH",
-    "atPartners": "Machines at partners"
+    "atPartners": "Machines at partners",
+    "flow": "Flow"
   },
   "assetStatus": {
     "ONBOARDED": "Onboarded",
@@ -496,7 +497,8 @@
     "voiceKeyboard": "Press the keyboard's microphone and speak…",
     "voiceTranscribing": "Turning the recording into text…",
     "voiceDenied": "Microphone permission was not given — use the keyboard's microphone instead.",
-    "voiceFailed": "The speech was not recognised — try again, or use the keyboard's microphone."
+    "voiceFailed": "The speech was not recognised — try again, or use the keyboard's microphone.",
+    "titleStaff": "Mango"
   },
   "ui": {
     "chooseFile": "Choose file",
@@ -3299,7 +3301,8 @@
     "k_rcApprove": "Receipt on {ref} waits for your approval",
     "k_rcConfirm": "Receipt on {ref} approved: upload the slip to confirm",
     "k_fxApprove": "The hand-set rate on {ref} is over 2 %: waits for you",
-    "k_prthOpen": "Inquiry {ref} is waiting for supplier quotes"
+    "k_prthOpen": "Inquiry {ref} is waiting for supplier quotes",
+    "k_flowStuck": "{ref} {who}: standing longer than usual"
   },
   "reports": {
     "searchPh": "Report no., machine, serial, customer",
@@ -3979,5 +3982,104 @@
       "SIGN_DN": "Signature recorded",
       "RECEIVE_PO": "Received into stock"
     }
+  },
+  "flow": {
+    "title": "Where every order stands",
+    "hint": "The system works out from the documents which step each order is at, in whose hands and for how long — nobody fills this in. The usual days are learned from our own orders; a step that stands longer is brought to its holder, then to their lead, then to the MD.",
+    "count": "{n} open",
+    "lateCount": "{n} standing too long / {all} open",
+    "board": "Now",
+    "all": "All",
+    "mine": "Mine",
+    "colOrder": "Order",
+    "colCustomer": "Customer",
+    "colStep": "Step now",
+    "colHolder": "In whose hands",
+    "colSince": "Since",
+    "colDays": "Days here",
+    "colUsual": "Usual days",
+    "chasedBy": "followed by {who}",
+    "late1": "Due",
+    "late2": "Lead told",
+    "late3": "MD told",
+    "none": "No open order.",
+    "starNote": "Days marked * are still the starting value: fewer than 5 orders have been through the step, nothing is learned yet.",
+    "learnedFrom": "learned from {n} orders",
+    "notLearned": "starting value, not learned yet",
+    "daysN": "{n} d",
+    "d": "d",
+    "fromN": "from {n}",
+    "noData": "no data yet",
+    "score": "Scoreboard (last 90 days)",
+    "scoreDoor": "Door to delivery",
+    "scoreRework": "Came back",
+    "scoreMargin": "Margin",
+    "scoreCollect": "Days to be paid",
+    "scoreMango": "Mango's proposals taken",
+    "books": "Playbooks",
+    "booksHint": "One per line of business: step by step, in whose hands, the usual days. It is data, not code: the days are learned from the documents, a change makes a new version and the one before is kept.",
+    "version": "version {n}",
+    "bySeed": "starting point",
+    "bySystem": "learned by the system",
+    "byPerson": "taken back by {who}",
+    "takeBack": "Take back",
+    "held": "held",
+    "changed": "{step}: {from} d → {to} d ({n} orders)",
+    "recent": "What it learned lately",
+    "learnLine": "{pb}: version {v}",
+    "cashLine": "Learned {n} regular payments from the cash book",
+    "pb": {
+      "PARTNER_REPAIR": "Partner repair",
+      "REPAIR": "Repair",
+      "MAINTENANCE": "Maintenance",
+      "TRADE": "Trade",
+      "GENERIC": "Other business"
+    },
+    "step": {
+      "receive": "Machine to arrive",
+      "handover": "To hand over to the partner",
+      "partnerQuote": "Partner to quote",
+      "quote": "Quote the customer",
+      "customerPo": "Customer to confirm",
+      "poth": "Order to the partner",
+      "partnerRepair": "At the partner",
+      "retest": "Our retest",
+      "deliver": "Deliver and sign",
+      "accept": "Customer to accept",
+      "invoice": "Invoice",
+      "collect": "To be paid",
+      "paySupplier": "Pay the partner",
+      "assign": "Assign",
+      "inspect": "Inspect",
+      "repair": "Repair",
+      "maintain": "Maintain",
+      "work": "In work"
+    },
+    "holder": {
+      "SYSTEM": "System",
+      "ENGINEER": "Engineer",
+      "SALES": "Sales",
+      "PURCHASING": "Purchasing",
+      "FINANCE": "Finance",
+      "MD": "MD",
+      "LOGISTICS": "Logistics",
+      "SUPPLIER": "Partner",
+      "CUSTOMER": "Customer"
+    },
+    "cat": {
+      "1": "on the road",
+      "2": "to talk",
+      "3": "money",
+      "4": "authority",
+      "5": "ownership",
+      "HANDS": "hands",
+      "SIGN": "to sign"
+    },
+    "briefTodo": "{n} waiting for you",
+    "briefNone": "Nothing is waiting for you.",
+    "briefLine": "{step} — {days} d (usually {usual})",
+    "briefAll": "{n} orders open, {late} standing too long",
+    "briefOpen": "See all",
+    "briefMore": "{n} more"
   }
 }

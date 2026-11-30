@@ -56,7 +56,8 @@
     "fxRates": "记账汇率 · 修改记录",
     "legacyDocs": "历史单据",
     "creditNotes": "红字发票 CNTH",
-    "atPartners": "在供应商处的设备"
+    "atPartners": "在供应商处的设备",
+    "flow": "流程调度"
   },
   "assetStatus": {
     "ONBOARDED": "建档/接管",
@@ -496,7 +497,8 @@
     "voiceKeyboard": "按键盘上的麦克风说话…",
     "voiceTranscribing": "正在把录音转成文字…",
     "voiceDenied": "没有拿到麦克风权限，请改用键盘上的麦克风键说话。",
-    "voiceFailed": "语音没有识别成功，请再试一次，或用键盘上的麦克风键说话。"
+    "voiceFailed": "语音没有识别成功，请再试一次，或用键盘上的麦克风键说话。",
+    "titleStaff": "芒果"
   },
   "ui": {
     "chooseFile": "选择文件",
@@ -3299,7 +3301,8 @@
     "k_rcApprove": "收款 {ref} 等你批准",
     "k_rcConfirm": "收款 {ref} 已批准：上传回单确认",
     "k_fxApprove": "{ref} 的手动汇率超过 2%，等你批准",
-    "k_prthOpen": "询价 {ref} 等你找供应商报价"
+    "k_prthOpen": "询价 {ref} 等你找供应商报价",
+    "k_flowStuck": "{ref} {who}：停得比通常久"
   },
   "reports": {
     "searchPh": "报告号、设备编号、序列号、客户",
@@ -3979,5 +3982,104 @@
       "SIGN_DN": "已登记签收",
       "RECEIVE_PO": "已收货入库"
     }
+  },
+  "flow": {
+    "title": "每张单停在哪一步",
+    "hint": "系统按单据推出每张单现在的一步、在谁手里、已经几天，没有人需要填。通常几天是从我们自己的单子里学出来的；停得比通常久，系统会提醒当事人，再久告诉主管，再久告诉 MD。",
+    "count": "{n} 张在走",
+    "lateCount": "{n} 张停得太久 / 共 {all} 张",
+    "board": "现在",
+    "all": "全部",
+    "mine": "在我手里",
+    "colOrder": "单号",
+    "colCustomer": "客户",
+    "colStep": "现在这一步",
+    "colHolder": "在谁手里",
+    "colSince": "从哪天",
+    "colDays": "已停（天）",
+    "colUsual": "通常（天）",
+    "chasedBy": "{who} 跟进",
+    "late1": "该动了",
+    "late2": "已告知主管",
+    "late3": "已告知 MD",
+    "none": "现在没有在走的单。",
+    "starNote": "带 * 的天数还是起点值：走过这一步的单子不到 5 张，系统还没学。",
+    "learnedFrom": "从 {n} 张单学到",
+    "notLearned": "起点值，还没学",
+    "daysN": "{n} 天",
+    "d": "天",
+    "fromN": "{n} 条记录",
+    "noData": "还没有数据",
+    "score": "记分牌（近 90 天）",
+    "scoreDoor": "进门到交付",
+    "scoreRework": "返修率",
+    "scoreMargin": "毛利",
+    "scoreCollect": "回款天数",
+    "scoreMango": "芒果的提议被采纳",
+    "books": "剧本",
+    "booksHint": "每条业务线一份：一步一步、在谁手里、通常几天。这是数据，不是程序：天数由系统从单据里学，变了就出新版本，上一版留着。",
+    "version": "第 {n} 版",
+    "bySeed": "起点",
+    "bySystem": "系统学到的",
+    "byPerson": "{who} 退回",
+    "takeBack": "退回上一版",
+    "held": "人定",
+    "changed": "{step}：{from} 天 → {to} 天（{n} 张单）",
+    "recent": "它最近学到的",
+    "learnLine": "{pb} 出了第 {v} 版",
+    "cashLine": "从流水里学到 {n} 笔固定付款",
+    "pb": {
+      "PARTNER_REPAIR": "合作维修",
+      "REPAIR": "自修",
+      "MAINTENANCE": "维保",
+      "TRADE": "国内贸易",
+      "GENERIC": "其他业务"
+    },
+    "step": {
+      "receive": "等设备到厂",
+      "handover": "等送到合作伙伴",
+      "partnerQuote": "等合作伙伴报价",
+      "quote": "给客户报价",
+      "customerPo": "等客户确认",
+      "poth": "向合作伙伴下单",
+      "partnerRepair": "合作伙伴在修",
+      "retest": "我方复测",
+      "deliver": "送货并签收",
+      "accept": "等客户验收",
+      "invoice": "开票",
+      "collect": "等回款",
+      "paySupplier": "付合作伙伴",
+      "assign": "派工",
+      "inspect": "检测",
+      "repair": "维修",
+      "maintain": "保养",
+      "work": "执行中"
+    },
+    "holder": {
+      "SYSTEM": "系统",
+      "ENGINEER": "工程师",
+      "SALES": "销售",
+      "PURCHASING": "采购",
+      "FINANCE": "财务",
+      "MD": "MD",
+      "LOGISTICS": "物流",
+      "SUPPLIER": "合作伙伴",
+      "CUSTOMER": "客户"
+    },
+    "cat": {
+      "1": "线下",
+      "2": "要谈",
+      "3": "钱",
+      "4": "政府",
+      "5": "归属",
+      "HANDS": "动手",
+      "SIGN": "要点"
+    },
+    "briefTodo": "等你办的 {n} 件",
+    "briefNone": "现在没有等你办的事。",
+    "briefLine": "{step}，已 {days} 天（通常 {usual} 天）",
+    "briefAll": "全场 {n} 张单在走，{late} 张停得太久",
+    "briefOpen": "看全部",
+    "briefMore": "还有 {n} 件"
   }
 }
