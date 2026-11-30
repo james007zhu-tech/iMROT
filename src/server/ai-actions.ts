@@ -21,6 +21,7 @@ import { deliveryPlan, issueDelivery, signDelivery } from "@/server/delivery";
 import { issueProforma } from "@/server/export";
 import { issueInvoice, issueTaxInvoice } from "@/server/to";
 import { MODES } from "@/lib/modes";
+import { CHARGE_KINDS } from "@/lib/export";
 import { addCredential, updateEmployee, updateOwnContacts } from "@/server/opd";
 import { fileExpense } from "@/server/expense";
 import { setOrderSales } from "@/server/payroll";
@@ -143,11 +144,11 @@ const TOOLS: ActionTool[] = [
       await setOrderSales({ no: str(i.no)!, actorCode: ctx.employeeCode, salesCode: e.code });
       return { ok: true, summary: `${str(i.no)} 销售负责人 → ${e.name}`, href: `/service-orders/${str(i.no)}` };
     } },
-  { name: "set_quote", tier: "auto", description: "Write the quote lines of an order (replaces the whole set) and mark the quote as issued. Prices are in the order's currency, before VAT. Give unitCost when known so the margin is right; a margin under the floor waits for the MD.",
-    input_schema: obj({ no: S, warrantyDays: N, lines: { type: "array", items: obj({ description: S, descriptionLocal: S, partSku: S, assetCode: S, qty: N, unit: S, unitPrice: N, unitCost: N }, ["description", "qty", "unitPrice"]) } }, ["no", "lines"]),
+  { name: "set_quote", tier: "auto", description: `Write the quote lines of an order (replaces the whole set) and mark the quote as issued. Prices are in the order's currency, before VAT. Give unitCost when known so the margin is right; a margin under the floor waits for the MD. INTERNATIONAL_TRADE: the costs the order's Incoterm puts on us go on their own lines after the goods, each with charge = one of ${CHARGE_KINDS.join(" | ")} (qty 1, unitPrice = what the customer pays for it, unitCost = what it costs us); the customer's PO cannot be confirmed while one the Incoterm asks for is missing — ask the person for the amounts, never invent them.`,
+    input_schema: obj({ no: S, warrantyDays: N, lines: { type: "array", items: obj({ description: S, descriptionLocal: S, partSku: S, assetCode: S, qty: N, unit: S, unitPrice: N, unitCost: N, charge: { type: "string", enum: [...CHARGE_KINDS] } }, ["description", "qty", "unitPrice"]) } }, ["no", "lines"]),
     run: async (i, ctx) => {
       const no = str(i.no)!;
-      const o = await setQuoteLines({ serviceOrderNo: no, actorCode: ctx.employeeCode, warrantyDays: num(i.warrantyDays), lines: (i.lines as In[]).map((l) => ({ description: str(l.description)!, descriptionLocal: str(l.descriptionLocal), partSku: str(l.partSku), assetCode: str(l.assetCode), qty: Number(l.qty), unit: str(l.unit) ?? "pcs", unitPrice: Number(l.unitPrice), unitCost: num(l.unitCost) })) });
+      const o = await setQuoteLines({ serviceOrderNo: no, actorCode: ctx.employeeCode, warrantyDays: num(i.warrantyDays), lines: (i.lines as In[]).map((l) => ({ description: str(l.description)!, descriptionLocal: str(l.descriptionLocal), partSku: str(l.partSku), assetCode: str(l.assetCode), qty: Number(l.qty), unit: str(l.unit) ?? "pcs", unitPrice: Number(l.unitPrice), unitCost: num(l.unitCost), charge: str(l.charge) })) });
       const cur = await prisma.serviceOrder.findUniqueOrThrow({ where: { no } });
       if (["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(cur.status)) await catchUpOrder(no, "QUOTE_PENDING", ctx.employeeCode);
       return { ok: true, summary: `${no} quote ${o.currency} ${Number(o.total).toFixed(2)} incl. VAT, margin ${o.marginPct == null ? "?" : `${Math.round(Number(o.marginPct) * 100)}%`}${o.marginApproval === "PENDING" ? " — below the floor, waits for the MD" : ""}`, href: `/service-orders/${no}/quote` };
@@ -283,6 +284,8 @@ export async function parkAction(name: string, input: In, ctx: ActionCtx, summar
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new Error(`unknown action ${name}`);
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  // a card nobody pressed for a week is no longer an offer: what it proposed may no longer be true
+  await prisma.aiAction.updateMany({ where: { employeeId: actor.id, status: "PENDING", createdAt: { lt: new Date(Date.now() - 7 * 86_400_000) } }, data: { status: "CANCELLED", decidedAt: new Date() } });
   const p = await prisma.aiAction.create({ data: { employeeId: actor.id, tool: name, input: input as Prisma.InputJsonValue, summary: (summary ?? tool.summarize?.(input) ?? name).slice(0, 400) } });
   return p.id;
 }

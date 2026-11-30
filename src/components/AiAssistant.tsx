@@ -173,7 +173,7 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
   }
 
   const bubble = (m: Msg, i: number) => (
-    <div key={i} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-2xl bg-blue/10 px-3 py-2" : "mr-auto max-w-[95%] rounded-2xl bg-[#F4F7FB] px-3 py-2"}>
+    <div key={i} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-2xl bg-blue/10 px-3 py-2" : m.proposals?.length ? "w-full rounded-2xl bg-[#F4F7FB] py-2 md:px-3" : "mr-auto max-w-[95%] rounded-2xl bg-[#F4F7FB] px-3 py-2"}>
       {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{ti("lead", { n: m.proposals.length })}</div> : <Md text={m.content} />}
       {m.proposals?.map((p, k) => <IntakeCard key={k} p={p} onDecide={(b, go) => void decideProposal(i, k, b, go)} />)}
       {m.actions?.map((a, j) =>

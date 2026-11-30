@@ -285,6 +285,9 @@ const customerPo: Proposer = async (d, doubt, ctx) => {
     }
   } else if (c && order.customerId !== c.id) checks.push({ level: "fail", code: "ORDER_OTHER_CUSTOMER", p: { no: order.no, name: order.customer.name } });
   if (!order) {
+    // the same PO a second time: it is already on an order of this customer
+    const had = c && d.docNo ? await prisma.serviceOrder.findFirst({ where: { AND: [scope], customerId: c.id, customerRef: d.docNo }, select: { no: true } }) : null;
+    if (had) { facts.push({ k: "order", v: had.no, href: `/service-orders/${had.no}` }); checks.push({ level: "fail", code: "PO_ALREADY_ON", p: { no: had.no } }); return { kind: d.kind, files: [], summary: d.summary, facts, checks, buttons: [{ label: "OPEN_ORDER", href: `/service-orders/${had.no}` }] }; }
     if (!checks.some((x) => x.code === "ORDER_SEVERAL")) checks.push({ level: "fail", code: "ORDER_NOT_FOUND" });
     return { kind: d.kind, files: [], summary: d.summary, facts, checks, buttons: c ? [{ label: "OPEN_CUSTOMER", href: `/customers/${c.code}` }] : [] };
   }

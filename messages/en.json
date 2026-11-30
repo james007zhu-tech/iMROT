@@ -3942,7 +3942,8 @@
       "PO_IS_SUBCONTRACT": "{no} is a partner-repair order; machines come back through the partner return",
       "RECEIPT_OVER": "Line {lines}: more delivered than still open",
       "LINE_NO_QTY": "Line {lines}: no quantity could be read",
-      "PO_LINE_NO_SKU": "Line {lines} of the purchase order has no part in the library yet — receive it on the page"
+      "PO_LINE_NO_SKU": "Line {lines} of the purchase order has no part in the library yet — receive it on the page",
+      "PO_ALREADY_ON": "This PO is already confirmed on {no} — nothing to do"
     },
     "b": {
       "UPDATE_SUPPLIER": "Add to the supplier file",
@@ -3966,7 +3967,8 @@
       "RECEIVE_PO": "Receive into stock",
       "OPEN_PO": "Open purchase order",
       "OPEN_POS": "Open purchase orders",
-      "SKIP": "Skip"
+      "SKIP": "Skip",
+      "OPEN_ORDER": "Open order"
     },
     "done": {
       "UPDATE_SUPPLIER": "Added to the supplier file",

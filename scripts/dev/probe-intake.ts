@@ -83,6 +83,8 @@ async function main() {
   assert(started.status === "IN_PROGRESS" && started.customerRef === `PO-${stamp}` && (started.attachments as { url: string; kind: string }[]).some((a) => a.kind === "PO" && a.url.includes("probe-po.pdf")), `pressed: ${o.no} in progress, PO number kept verbatim, the PO file on the order`);
   p = await proposeFor(po, file("po.pdf"), md.code, o.no);
   assert(has(p, "ORDER_NOT_WAITING", "fail") && !p.buttons.some((x) => x.id), "the same PO again: the order is not waiting for one");
+  p = await proposeFor(po, file("po.pdf"), md.code);
+  assert(has(p, "PO_ALREADY_ON", "fail") && p.buttons[0].href === `/service-orders/${o.no}` && !p.buttons.some((x) => x.id), `…and without our number on it: this PO is already on ${o.no}`);
 
   console.log("3. 供应商送货单 → the POTH, into stock");
   const poth = await prisma.purchaseOrder.findFirstOrThrow({ where: { serviceOrderId: o.id } });

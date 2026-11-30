@@ -3942,7 +3942,8 @@
       "PO_IS_SUBCONTRACT": "{no} 是合作维修单，设备返回在外协返回里登记",
       "RECEIPT_OVER": "第 {lines} 行到货数量超过未收数量",
       "LINE_NO_QTY": "第 {lines} 行没有读到数量",
-      "PO_LINE_NO_SKU": "采购单第 {lines} 行的料号还不在料号库，请在页面上收货"
+      "PO_LINE_NO_SKU": "采购单第 {lines} 行的料号还不在料号库，请在页面上收货",
+      "PO_ALREADY_ON": "这张 PO 已经确认在 {no} 上，不用再办"
     },
     "b": {
       "UPDATE_SUPPLIER": "补充到供应商档案",
@@ -3966,7 +3967,8 @@
       "RECEIVE_PO": "按采购单收货入库",
       "OPEN_PO": "打开采购单",
       "OPEN_POS": "打开采购单列表",
-      "SKIP": "不办"
+      "SKIP": "不办",
+      "OPEN_ORDER": "打开业务单"
     },
     "done": {
       "UPDATE_SUPPLIER": "已补充到供应商档案",
