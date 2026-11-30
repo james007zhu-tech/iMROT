@@ -75,3 +75,14 @@ describe("intake — the checks a reading must pass on its own", () => {
     expect(d.lines).toEqual([{ partNo: "P", description: undefined, qty: 2, unit: undefined, unitPrice: undefined, amount: undefined }]);
   });
 });
+
+describe("intake — the model's answer", () => {
+  it("takes the tool call, or the same JSON given as text", async () => {
+    const { toolInput, readingRequest } = await import("./intake");
+    const docs = { otherRequest: false, documents: [] };
+    expect(toolInput({ content: [{ type: "text", text: "ok" }, { type: "tool_use", name: "report_documents", input: docs }] })).toEqual(docs);
+    expect(toolInput({ content: [{ type: "text", text: `Here it is:\n${JSON.stringify(docs)}` }] })).toEqual(docs);
+    expect(() => toolInput({ content: [{ type: "text", text: "I cannot read this." }] })).toThrow("INTAKE_NO_READING");
+    expect("tool_choice" in readingRequest([], undefined, { name: "X" })).toBe(false); // refused by the current models
+  });
+});

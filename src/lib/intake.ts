@@ -108,7 +108,7 @@ Decide what each paper is:
 - SUPPLIER_DELIVERY — a supplier's delivery note or goods invoice for things delivered to us.
 - OTHER — anything else (a customer's request for a price, a fault report, a contract, a résumé, a screenshot of a chat …).
 
-Rules. Copy numbers, codes, part numbers, serial numbers and names character for character; when a character cannot be read with certainty, still give your best reading and list the field in lowConfidence — never repair a code from memory of similar codes. Leave a field out when the paper does not state it; never compute a figure the paper does not print. Numbers without thousands separators or currency signs. Dates as YYYY-MM-DD; a Thai Buddhist year is the Christian year + 543. A tax ID is digits only. Unrelated papers are separate documents. Always answer through the report_documents tool.`;
+Rules. Copy numbers, codes, part numbers, serial numbers and names character for character; when a character cannot be read with certainty, still give your best reading and list the field in lowConfidence — never repair a code from memory of similar codes. Leave a field out when the paper does not state it; never compute a figure the paper does not print. Numbers without thousands separators or currency signs. Dates as YYYY-MM-DD; a Thai Buddhist year is the Christian year + 543. A tax ID is digits only. Unrelated papers are separate documents. Answer only by calling the report_documents tool, once, with every document in it — no text before or after.`;
 }
 
 export interface InFile { name: string; mediaType: string; base64: string }
@@ -124,7 +124,9 @@ export function readingRequest(files: InFile[], text: string | undefined, us: Us
     else content.push({ type: "text", text: Buffer.from(f.base64, "base64").toString("utf8").slice(0, 30000) });
   });
   content.push({ type: "text", text: text?.trim() ? `The person wrote with these files: ${text.trim().slice(0, 2000)}` : "The person handed these files over without a message." });
-  return { max_tokens: 6000, system: readSystem(us), tools: [READ_TOOL], tool_choice: { type: "tool", name: READ_TOOL.name }, messages: [{ role: "user", content }] };
+  // no forced tool_choice: the current models refuse it ("type tool and any are not supported for this model" — found with
+  // the test key, 2026-11-30); the system text asks for the tool and toolInput() still takes a JSON answer given as text
+  return { max_tokens: 6000, system: readSystem(us), tools: [READ_TOOL], messages: [{ role: "user", content }] };
 }
 
 const numOf = (v: unknown): number | undefined => { if (v == null || v === "") return undefined; const n = typeof v === "number" ? v : Number(String(v).replace(/[,\s]/g, "")); return Number.isFinite(n) ? n : undefined; };
@@ -168,12 +170,15 @@ export function parseReading(input: unknown, fileCount: number): ReadResult {
   return { documents, otherRequest: raw.otherRequest === true };
 }
 
-/** The tool input out of a Messages API answer. */
+/** The tool input out of a Messages API answer; a model that answered in text instead is taken at its JSON. */
 export function toolInput(answer: unknown): unknown {
-  const content = (answer as { content?: { type: string; name?: string; input?: unknown }[] } | null)?.content ?? [];
+  const content = (answer as { content?: { type: string; name?: string; input?: unknown; text?: string }[] } | null)?.content ?? [];
   const hit = content.find((c) => c.type === "tool_use" && c.name === READ_TOOL.name);
-  if (!hit) throw new Error("INTAKE_NO_READING");
-  return hit.input;
+  if (hit) return hit.input;
+  const text = content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a >= 0 && b > a) { try { const j = JSON.parse(text.slice(a, b + 1)) as { documents?: unknown }; if (Array.isArray(j.documents)) return j; } catch { /* not JSON */ } }
+  throw new Error("INTAKE_NO_READING");
 }
 
 // ───────────────────────── checks a reading must pass on its own ─────────────────────────
