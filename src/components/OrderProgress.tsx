@@ -1,12 +1,11 @@
 import { useTranslations } from "next-intl";
-import { OFF_TRACK, ORDER_STATUSES, portalStep, type OrderStatus } from "@/lib/lifecycle";
+import { progressOf, type OrderStatus } from "@/lib/lifecycle";
 
-/** The nine words the customer sees. Same component in the internal page and the portal.
+/** The nine words the customer sees (seven for a trade order: nobody is dispatched, nothing is diagnosed). Same component in the internal page and the portal.
  *  A declined order (客户拒绝报价) never walks the nine words: it shows "客户拒绝报价", then "· 已完成" once closed. */
-export function OrderProgress({ status, declined = false }: { status: OrderStatus; declined?: boolean }) {
+export function OrderProgress({ status, declined = false, mode }: { status: OrderStatus; declined?: boolean; mode?: string | null }) {
   const t = useTranslations("orderStatus");
-  const step = portalStep(status);
-  const visible = ORDER_STATUSES.filter((s) => !OFF_TRACK.includes(s));
+  const { words: visible, at: step } = progressOf(status, mode);
   if (declined) return <div className="rounded border border-alert bg-alert/10 px-3 py-2 text-sm text-alert-ink">{t("DECLINED")}{status === "CLOSED" ? ` · ${t("CLOSED")}` : ""}</div>;
   if (step < 0) return <div className="rounded border border-alert bg-alert/10 px-3 py-2 text-sm text-alert-ink">{t(status)}</div>;
   return (

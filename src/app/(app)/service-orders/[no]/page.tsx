@@ -212,7 +212,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             : handedToFinance ? <form action={nudge} className="flex items-center gap-2"><span className="rounded-lg border border-navy/25 bg-white px-3 py-2 text-sm text-navy">✓ {u("handedToFinance")}{order.acceptance?.acceptedAt ? ` · ${localIso(order.acceptance.acceptedAt)?.slice(5, 16).replace("T", " ")}` : ""}{order.invoiceNudgedAt ? ` · ${u("nudgedAt", { time: localIso(order.invoiceNudgedAt)?.slice(5, 16).replace("T", " ") ?? "" })}` : ""}</span><button className={btnGhost}>{u("nudgeFinance")}</button></form>
             : primary && primary !== "assign" && primary !== "contractDirect" && <Link href={hrefOf(primary)} className={btnBlue}>{u("nextStep")}: {stepLabel(primary)}</Link>}
         </>} />
-      <OrderProgress status={order.status as OrderStatus} declined={!!dec} />
+      <OrderProgress status={order.status as OrderStatus} declined={!!dec} mode={order.mode} />
       <OrderChain no={order.no} />
       <Flash ok={ok === "quoteNeedsMd" || ok === "quoteNoCost" ? undefined : ok} error={error} />
       {ok === "quoteNeedsMd" && <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-navy/40 p-4">

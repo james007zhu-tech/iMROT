@@ -63,3 +63,15 @@ export function portalStep(status: OrderStatus): number {
   const visible = ORDER_STATUSES.filter((s) => !OFF_TRACK.includes(s));
   return (visible as readonly OrderStatus[]).indexOf(status);
 }
+/**
+ * 贸易业务均不需要派工 (朱总 2026-11-30): a trade order has nobody to dispatch and nothing to diagnose, so its progress bar
+ * leaves those two words out — 已受理 → 待确认报价 → 执行中 → … An old trade order that was dispatched reads as 已受理.
+ */
+export const TRADE_SKIPS: readonly OrderStatus[] = ["ASSIGNED", "DIAGNOSING"];
+/** The words of the progress bar for a mode and where the order stands among them (-1: off the track). */
+export function progressOf(status: OrderStatus, mode?: string | null): { words: OrderStatus[]; at: number } {
+  const trade = mode === "DOMESTIC_TRADE" || mode === "INTERNATIONAL_TRADE";
+  const words = ORDER_STATUSES.filter((s) => !OFF_TRACK.includes(s) && !(trade && TRADE_SKIPS.includes(s)));
+  if (OFF_TRACK.includes(status)) return { words, at: -1 };
+  return { words, at: words.indexOf(trade && TRADE_SKIPS.includes(status) ? "RECEIVED" : status) };
+}

@@ -100,7 +100,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         customerRef: s("customerRef"), reportedByContactId: contactId, reportedAt: s("reportedAt") ? new Date(s("reportedAt")!) : undefined,
         currency: "THB", attachments: [...boxed, ...po],
       });
-      if (form.get("assign") && s("assigneeCode")) {
+      if (form.get("assign") && s("assigneeCode") && !isTradeMode(mode)) { // a trade order is never dispatched
         await advanceServiceOrder(order.no, "ASSIGNED", me.code, [s("plannedAt") ? `${s("plannedAt")!.replace("T", " ")}` : "", s("internalNote") ?? ""].filter(Boolean).join(" · ") || undefined, s("assigneeCode"));
       }
       return { ok: order.no, to: `/service-orders/${order.no}` };
@@ -119,7 +119,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={u("newServiceOrder")}
-        actions={<><Link href="/service-orders" className={btnGhost}>{t("cancel")}</Link><button form="f" name="assign" value="1" className={btnGhost}>{u("saveAndAssign")}</button><button form="f" className={btnPrimary}>{t("save")}</button></>} />
+        actions={<><Link href="/service-orders" className={btnGhost}>{t("cancel")}</Link>{!trade && <button form="f" name="assign" value="1" className={btnGhost}>{u("saveAndAssign")}</button>}<button form="f" className={btnPrimary}>{t("save")}</button></>} />
       <Flash error={error === "ASSET_REQUIRED" ? u("assetRequired") : error} />
       <FormMemory formId="f" />
       {src && <Card title={u("quoteFromTitle")} accent>
@@ -207,6 +207,9 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           <Field label={u("poAttachments")}><input name="poFiles" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
         </Card>
         </>)}
+        {/* 贸易业务均不需要派工 (朱总 2026-11-30 11:18: "下面的派工按钮和人员对应都可以去掉"): a trade order has no engineer to send —
+            no 保存并派工, no 负责人 block. The other modes keep theirs. */}
+        {!trade && <>
         <Card title={u(noAsset ? "orderOwner" : "dispatch")}>
           <Grid>
             <Field label={t("assignee")}><select name="assigneeCode" className={inputCls}><option value="">—</option>{engineers.map((e) => <option key={e.id} value={e.code}>{e.code} {e.name}</option>)}</select></Field>
@@ -214,6 +217,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
             <Field label={u("internalNote")}><input name="internalNote" className={inputCls} /></Field>
           </Grid>
         </Card>
+        </>}
       </form>
     </div>
   );

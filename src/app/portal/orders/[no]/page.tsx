@@ -57,7 +57,7 @@ export default async function PortalOrder({ params }: { params: Promise<{ no: st
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2"><Link href="/portal" className="inline-flex min-h-11 items-center rounded-lg border border-navy/45 bg-white px-3">←</Link><span className="font-mono text-xl font-bold">{order.no}</span></div>
-      <OrderProgress status={order.status as OrderStatus} declined={!!order.decline} />
+      <OrderProgress status={order.status as OrderStatus} declined={!!order.decline} mode={order.mode} />
       <section className="space-y-2 rounded-xl border bg-white p-4 text-sm">
         {order.assets.map((a) => <AssetTriple key={a.assetId} asset={a.asset} link={false} />)}
         {order.reportedSymptom && <p><FaultText>{order.reportedSymptom}{order.reportedAlarm ? ` · ${order.reportedAlarm}` : ""}</FaultText> <span className="text-navy/70">· {day(order.reportedAt)}</span></p>}
