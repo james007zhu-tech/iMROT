@@ -26,6 +26,9 @@ async function main() {
     if (m < "2019-04") await pay(`${m}-05`, "运营费用", "房租", 14000, "Old room");
   }
 
+  // a line somebody saved without a date: it has no month, and must not stop the learning
+  await prisma.legacyDoc.create({ data: { legacyId: `${tag}-nodate`, kind: "LEDGER", form: "明细账", docDate: null, amount: 500, currency: "THB", refs: [], data: { fields: [["收支类型", "支出-泰铢"], ["类别", "运营费用"], ["子类别", "房租"], ["金额", "500"]] } } });
+
   console.log("从流水里学");
   const first = await learnCashHabits(entity.id, "2019-07"); if (process.env.DEBUG_CASH) console.log(first);
   const rows = await prisma.recurringPayment.findMany({ where: { entityId: entity.id, startMonth: "2019-07" } });

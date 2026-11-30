@@ -147,7 +147,9 @@ const LABEL: Record<Exclude<LearnKind, "FIXED">, [string, string]> = { PAYROLL: 
  * learned payment that is no longer made is switched off. Returns what changed (nothing, most hours).
  */
 export async function learnCashHabits(entityId: string, month = thisMonth()): Promise<{ what: "NEW" | "CHANGED" | "ENDED"; kind: LearnKind; payee: string; day: number; amount: number }[]> {
-  const { cash } = await legacyFinance(entityId, null, null);
+  // the two years before the month: older payments teach nothing about next month, and a line of the old book without a
+  // date (two exist on the live system — the first run failed on them, 2026-11-30 23:09) has no month to count in
+  const { cash } = await legacyFinance(entityId, `${Number(month.slice(0, 4)) - 2}-${month.slice(5, 7)}-01`, null);
   const found = learnPayments(cash.filter((c) => c.dir === "out" && c.currency === "THB").map((c) => ({ day: c.day, category: c.category, sub: c.sub, payee: c.payee, amount: c.amount })), month);
   if (!found.length) return [];
   const [have, md] = await Promise.all([prisma.recurringPayment.findMany({ where: { entityId } }), prisma.employee.findFirst({ where: { entityId, role: "MD", active: true }, select: { id: true } })]);
