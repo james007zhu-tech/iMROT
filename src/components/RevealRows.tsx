@@ -3,7 +3,7 @@
  *  Rows that hold a value after a restored draft (see FormMemory) are shown again. */
 import { Children, cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 
-export function RevealRows({ children, initial = 1, addLabel }: { children: React.ReactNode; initial?: number; addLabel: string }) {
+export function RevealRows({ children, initial = 1, addLabel, removeLabel }: { children: React.ReactNode; initial?: number; addLabel: string; /** 选错了要能删 (朱总 2026-11-30): with this, every row carries a ✕ that empties it — an empty row is not saved */ removeLabel?: string }) {
   const rows = Children.toArray(children);
   const [n, setN] = useState(initial);
   const box = useRef<HTMLDivElement>(null);
@@ -24,6 +24,21 @@ export function RevealRows({ children, initial = 1, addLabel }: { children: Reac
     const h = box.current?.previousElementSibling;
     if (h && (h.classList.contains("md:grid") || h.classList.contains("xl:grid"))) setHeads(Array.from(h.children).map((x) => x.textContent ?? ""));
   }, []);
+  // the ✕ of a row: every field of the row back to empty, and whoever listens to the fields (the part's name under the
+  // number, the running sums, the stock check) is told
+  const clear = (i: number) => {
+    const row = box.current?.querySelectorAll(":scope > div[data-row]")[i];
+    if (!row) return;
+    row.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea").forEach((el) => {
+      if (el.disabled || (el as HTMLInputElement).type === "hidden") return;
+      if ((el as HTMLInputElement).type === "checkbox" || (el as HTMLInputElement).type === "radio") (el as HTMLInputElement).checked = false; else el.value = "";
+      el.classList.remove("field-bad");
+      el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    row.querySelectorAll<HTMLElement>("[data-row-hint]").forEach((x) => { x.hidden = true; });
+    row.querySelector<HTMLElement>("input,select,textarea")?.focus();
+  };
+  useEffect(() => { const h = box.current?.previousElementSibling as HTMLElement | null; if (removeLabel && h && (h.classList.contains("md:grid") || h.classList.contains("xl:grid"))) h.style.paddingRight = "3rem"; }, [removeLabel]);
   const card = (r: React.ReactNode, i: number) => {
     if (!isValidElement<{ className?: string; children?: React.ReactNode }>(r) || typeof r.type !== "string" || !/\bgrid\b/.test(r.props.className ?? "")) return r;
     // a row too wide for a tablet (xl:grid-cols-…) stays a card with named fields up to 1280px (朱总 2026-11-18 截图)
@@ -39,7 +54,9 @@ export function RevealRows({ children, initial = 1, addLabel }: { children: Reac
   };
   return (
     <div ref={box} className="space-y-3 md:space-y-2">
-      {rows.map((r, i) => <div key={i} data-row hidden={i >= n}>{card(r, i)}</div>)}
+      {rows.map((r, i) => removeLabel
+        ? <div key={i} data-row hidden={i >= n} className={i >= n ? undefined : "flex items-start gap-2"}><div className="min-w-0 flex-1">{card(r, i)}</div><button type="button" title={removeLabel} aria-label={`${removeLabel} #${i + 1}`} onClick={() => clear(i)} className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-navy/30 bg-white text-base text-navy/70 hover:border-fault hover:text-fault">✕</button></div>
+        : <div key={i} data-row hidden={i >= n}>{card(r, i)}</div>)}
       {n < rows.length && addLabel && <button type="button" onClick={() => setN(n + 1)} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">＋ {addLabel}</button>}
     </div>
   );

@@ -109,7 +109,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
             <input name="partsSkipReason" placeholder={u("partsSkipPh")} className={`${inputCls} mt-2`} /></div>}
           {!edit && <PartDropdown formId="f" sku="ps" name="pn" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }} parts={catalogue} />}
           {edit && <p className="text-xs text-navy/60">{u("partsNotHere")}</p>}
-          <RevealRows initial={Math.max(partRows.length, 1)} addLabel={edit ? "" : u("addPart")}>
+          <RevealRows initial={Math.max(partRows.length, 1)} addLabel={edit ? "" : u("addPart")} removeLabel={edit ? undefined : u("removeLine")}>
             {Array.from({ length: PARTS }, (_, i) => { const dp = partRows[i]; return (
               <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[1.4fr_1.4fr_70px_1fr_1fr_1.2fr_1fr]">
                 <input disabled={!!edit} name={`ps${i}`} defaultValue={dp?.partSku ?? ""} placeholder={u("partSku")} className={inputCls} />

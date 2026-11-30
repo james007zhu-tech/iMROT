@@ -1,3 +1,4 @@
+import { partHref } from "@/lib/part-href";
 import { powerLabel } from "@/lib/power";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -38,7 +39,7 @@ export default async function ModelPage({ params, searchParams }: { params: Prom
           <form action={maint} className="mt-2 grid grid-cols-2 gap-1"><input name="item" placeholder={t("maintItemHint")} className={`${input} col-span-2`} required /><input name="months" type="number" placeholder={t("months")} className={input} /><input name="hours" type="number" placeholder={t("runHours")} className={input} /><input name="criterion" placeholder={t("criterion")} className={`${input} col-span-2`} /><select name="level" className={input}><option value="series">{t("seriesShared")}</option><option value="model">{t("modelOnly")}</option></select><button className="rounded bg-navy px-2 py-1 text-xs text-white">+</button></form>
         </section>
         <section className="rounded-xl border bg-white p-4"><h2 className="mb-2 font-bold text-navy">{t("bom")} ({m.bom.length})</h2>
-          <ul className="text-sm">{m.bom.map((b) => <li key={b.id} className="border-t py-1"><Link href={`/parts/${b.part.sku}`} className="font-mono text-blue underline">{b.part.sku}</Link> {b.part.name} ×{b.qty} <span className="text-navy/70">{b.position ?? ""}</span></li>)}</ul>
+          <ul className="text-sm">{m.bom.map((b) => <li key={b.id} className="border-t py-1"><Link href={partHref(b.part.sku)} className="font-mono text-blue underline">{b.part.sku}</Link> {b.part.name} ×{b.qty} <span className="text-navy/70">{b.position ?? ""}</span></li>)}</ul>
           <form action={bom} className="mt-2 grid grid-cols-2 gap-1"><input name="sku" placeholder={t("skuHint")} className={input} required /><input name="vendorPartNo" placeholder={t("vendorPartNo")} className={input} required /><input name="name" placeholder={t("partName")} className={input} required /><input name="position" placeholder={t("position")} className={input} /><input name="qty" type="number" defaultValue={1} className={input} /><button className="rounded bg-navy px-2 py-1 text-xs text-white">+</button></form>
         </section>
         <section className="rounded-xl border bg-white p-4"><h2 className="mb-2 font-bold text-navy">{t("assets")} ({m.assets.length})</h2>

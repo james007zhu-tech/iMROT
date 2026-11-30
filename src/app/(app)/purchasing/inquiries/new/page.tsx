@@ -50,7 +50,7 @@ export default async function NewInquiry({ searchParams }: { searchParams: Promi
         </Card>
         <Card title={u("inquiryLines")}>
           <div className="hidden grid-cols-[150px_150px_2fr_80px_70px_120px] gap-2 text-xs text-navy/70 md:grid"><span>{u("partSku")}</span><span>{u("vendorPartNo")}</span><span>{t("description")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{t("asset")}</span></div>
-          <RevealRows initial={Math.max(prefill.length, 2)} addLabel={u("addLine")}>
+          <RevealRows initial={Math.max(prefill.length, 2)} addLabel={u("addLine")} removeLabel={u("removeLine")}>
             {Array.from({ length: ROWS }, (_, i) => { const l = prefill[i]; return (
               <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[150px_150px_2fr_80px_70px_120px]">
                 <input name={`s${i}`} list="parts" defaultValue={l?.partSku ?? ""} className={`${inputCls} font-mono`} />

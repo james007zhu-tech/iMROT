@@ -1,3 +1,4 @@
+import { partHref } from "@/lib/part-href";
 import { fifoOf } from "@/server/fifo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -73,7 +74,7 @@ export default async function Movement({ params, searchParams }: { params: Promi
         <Table head={["#", u("partSku"), u("mvPart"), t("qty"), u("uom"), u("mvInto"), ...(cost ? [u("unitCost")] : []), u("mvNote")]}>
           {rows.map((r) => <tr key={r.id}>
             <td>{r.lineNo}</td>
-            <td className="whitespace-nowrap">{r.part ? <Link href={`/parts/${r.part.sku}`} className="font-mono text-blue hover:underline">{r.part.sku}</Link> : <span className="text-navy/60">{r.kind}</span>}</td>
+            <td className="whitespace-nowrap">{r.part ? <Link href={partHref(r.part.sku)} className="font-mono text-blue hover:underline">{r.part.sku}</Link> : <span className="text-navy/60">{r.kind}</span>}</td>
             <td>{r.part ? `${r.part.name}${r.part.nameLocal ? ` · ${r.part.nameLocal}` : ""}` : ""}</td>
             <td className="font-semibold tabular-nums">{out ? "−" : "+"}{Number(r.qty)}</td><td>{r.part?.unit ?? ""}</td>
             <td className="whitespace-nowrap">{r.asset ? <Link href={`/assets/${r.asset.code}`} className="font-mono text-blue hover:underline">{r.asset.code}</Link> : ""}</td>

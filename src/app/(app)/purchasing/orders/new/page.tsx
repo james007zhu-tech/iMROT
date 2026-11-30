@@ -58,7 +58,7 @@ export default async function NewPurchaseOrder({ searchParams }: { searchParams:
         </Card>
         <Card title={u("poLines")}>
           <div className="hidden grid-cols-[150px_150px_2fr_80px_70px_110px] gap-2 text-xs text-navy/70 md:grid"><span>{u("partSku")}</span><span>{u("vendorPartNo")}</span><span>{t("description")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("unitPriceExVat")}</span></div>
-          <RevealRows initial={2} addLabel={u("addLine")}>
+          <RevealRows initial={2} addLabel={u("addLine")} removeLabel={u("removeLine")}>
             {Array.from({ length: ROWS }, (_, i) => (
               <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[150px_150px_2fr_80px_70px_110px]">
                 <input name={`s${i}`} list="parts" className={`${inputCls} font-mono`} />

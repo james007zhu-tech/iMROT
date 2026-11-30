@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { can, hasRole, isApprover, menuAllows, menuOwners, pathAllows, pathOwners, rolesOf, scoped, noOrders, stripMoney } from "./caps";
+import { can, ROLES6, hasRole, isApprover, menuAllows, menuOwners, pathAllows, pathOwners, rolesOf, scoped, noOrders, stripMoney } from "./caps";
 
 describe("六角色权限表 (朱总 2026-11-16 16:31)", () => {
   it("ENG and HR never see price, cost, margin or the company's bank; PUR sees purchase cost only", () => {
@@ -36,16 +36,18 @@ describe("六角色权限表 (朱总 2026-11-16 16:31)", () => {
     expect(menuOwners("payroll")).toContain("HR"); expect(pathOwners("/finance/payables")).toEqual(["FINANCE"]); expect(pathOwners("/purchasing/orders/new")).toEqual(["PURCHASING"]);
   });
   it("strips money by field name at any depth", () => {
-    const order = { no: "QTTH1", total: 100, customer: { code: "CTH1", name: "TEST Customer Co." }, quoteLines: [{ description: "x", qty: 1, unitPrice: 100, unitCost: 60, part: { sku: "P1", lastCost: 55 } }], marginPct: 40, entity: { bankAccounts: [{ accountNo: "1" }] } };
+    const order = { no: "QTTH1", total: 100, customer: { code: "CTH1", name: "TEST Customer Co.", addressEn: "1 Rama Rd", taxId: "0109900000002", contacts: [{ name: "Khun A" }] }, quoteLines: [{ description: "x", qty: 1, unitPrice: 100, unitCost: 60, part: { sku: "P1", lastCost: 55 } }], marginPct: 40, entity: { bankAccounts: [{ accountNo: "1" }] } };
     const eng = stripMoney(order, "ENGINEER") as Record<string, unknown>;
     expect(JSON.stringify(eng)).not.toMatch(/100|60|55|40|accountNo/); expect((eng.quoteLines as unknown[]).length).toBe(1); expect(JSON.stringify(eng)).toMatch(/TEST Customer/);
-    // PUR: what we paid for a part, never the customer's price, the quote's cost and margin, or who the customer is
+    // PUR: what we paid for a part, never the customer's price, the quote's cost and margin. Of the customer: the code and
+    // the name (朱总 2026-11-30: 客户的名称字段的可见权限：所有人) — not the address, the tax id or the people
     const pur = JSON.stringify(stripMoney(order, "PURCHASING"));
-    expect(pur).toMatch(/lastCost/); expect(pur).not.toMatch(/unitPrice|unitCost|marginPct|total|accountNo|TEST Customer/); expect(pur).toMatch(/CTH1/);
+    expect(pur).toMatch(/lastCost/); expect(pur).not.toMatch(/unitPrice|unitCost|marginPct|total|accountNo|Rama|0109900000002|Khun/); expect(pur).toMatch(/CTH1/); expect(pur).toMatch(/TEST Customer/);
     // Sales: price only — no cost, no margin, never what we paid (派修单 v4 第 2 条)
     const sal = JSON.stringify(stripMoney(order, "SALES"));
     expect(sal).toMatch(/unitPrice/); expect(sal).not.toMatch(/unitCost|marginPct|lastCost|accountNo/);
-    expect(can.cost("SALES")).toBe(false); expect(JSON.stringify(stripMoney(order, "HR"))).not.toMatch(/TEST Customer/);
+    expect(can.cost("SALES")).toBe(false); expect(JSON.stringify(stripMoney(order, "HR"))).toMatch(/TEST Customer/); expect(JSON.stringify(stripMoney(order, "HR"))).not.toMatch(/Rama|0109900000002|Khun/);
+    expect(ROLES6.every((r) => can.customerNames(r))).toBe(true); expect(can.customerDetails("PURCHASING") || can.customerDetails("HR")).toBe(false);
     expect(stripMoney(order, "MD")).toBe(order);
   });
 });

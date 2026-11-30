@@ -30,9 +30,10 @@ export async function loadOrder(no: string): Promise<Order> {
   const me = await currentEmployee();
   if (!(await mayOpenOrder(me, o.id))) redirect("/no-access?scope=1"); // 数据范围: an order outside the person's range answers 无权限
   // PUR works by order number (派修单 v2 第 4 条): who the customer is — name, address, tax id, people — never reaches their pages
-  if (!can.customerNames(me)) {
+  // 2026-11-30 (朱总: 客户的名称字段的可见权限：所有人): the name is theirs to see now; address, tax id and people still are not
+  if (!can.customerDetails(me)) {
     const c = o.customer as Record<string, unknown>;
-    for (const k of Object.keys(c)) if (!["id", "code", "paymentTermDays", "paymentTerms", "entityId", "countryCode", "currency"].includes(k) && (typeof c[k] === "string" || Array.isArray(c[k]))) c[k] = Array.isArray(c[k]) ? [] : k === "name" ? "—" : "";
+    for (const k of Object.keys(c)) if (!["id", "code", "name", "nameLocal", "shortName", "paymentTermDays", "paymentTerms", "entityId", "countryCode", "currency"].includes(k) && (typeof c[k] === "string" || Array.isArray(c[k]))) c[k] = Array.isArray(c[k]) ? [] : "";
     (o as { contact?: unknown; reportedBy?: unknown }).contact = null; (o as { reportedBy?: unknown }).reportedBy = null;
   }
   return o;

@@ -3033,7 +3033,12 @@
     "quoteFromErthSay": "已接收、还没报价的设备，最新的在前。点一条就开始报价。",
     "quoteFromNone": "这里没有等待报价的设备。可以在下面选设备 ATH，或选其他业务模式。",
     "srcInspected": "已检测",
-    "srcNotInspected": "未检测"
+    "srcNotInspected": "未检测",
+    "removeLine": "删除这一行",
+    "inthStanding": "这些设备已有检测报告，要补充请点开修改，不再另开一张：",
+    "inthOthers": "本单其他设备的检测报告：",
+    "err_INTH_EXISTS": "这台设备这次接收已有检测报告 {detail}，不能再开一张。要补充内容，请打开 {detail} 修改",
+    "needsAmendHint": "后来发现还要的部件和工时，直接在这里增减，不用另开检测报告。客户确认订单之前，缺的部件会自动生成采购询价；确认之后新增的，请告诉销售补报价、采购补询价。"
   },
   "role": {
     "MD": "MD 董事总经理",

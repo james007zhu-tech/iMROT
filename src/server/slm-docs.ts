@@ -70,6 +70,22 @@ export async function checkNeedsStock(needs: z.infer<typeof NeedRow>[]): Promise
   return out;
 }
 
+/**
+ * 同一个 ERTH 只能有一个 INTH (朱总 2026-11-30: 同一台设备同一时间段出现了两张 INTH). The issued inspection report a machine
+ * already has for its present stay: on this order (or, with no order, on the machine alone), written since the machine
+ * was last received. A second one is not written; what is found later is added to the one that stands — the form opens
+ * it (server/amend.ts). A machine that comes in again gets a new ERTH, and with it a new INTH. Times are the system's
+ * own (when the papers were registered), not the ones typed on the forms.
+ */
+export async function standingInspection(assetId: string, orderId: string | null): Promise<string | null> {
+  const received = await prisma.assetEvent.findFirst({ where: { assetId, type: "RECEIVED_WORKSHOP" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  if (!orderId && !received) return null; // a machine looked at on site, with no order and no ERTH: nothing to count against
+  const found = await prisma.inspection.findMany({ where: { assetId, draft: false, serviceOrderId: orderId }, select: { no: true } });
+  if (!found.length) return null;
+  const papers = await prisma.document.findMany({ where: { no: { in: found.map((x) => x.no) }, voidedAt: null, ...(received ? { issuedAt: { gte: received.createdAt } } : {}) }, orderBy: { issuedAt: "desc" }, select: { no: true } });
+  return papers[0]?.no ?? null;
+}
+
 export async function createInspection(input: z.input<typeof InspectionInput>) {
   const d = InspectionInput.parse(input);
   const [asset, eng] = await Promise.all([
@@ -86,6 +102,7 @@ export async function createInspection(input: z.input<typeof InspectionInput>) {
     const continuing = await prisma.inspection.count({ where: { serviceOrderId: order.id, assetId: asset.id, draft: true } });
     if (done && !continuing) throw new Error(`INSPECTION_AFTER_WORK:${done.no}`);
   }
+  { const standing = await standingInspection(asset.id, order?.id ?? null); if (standing) throw new Error(`INTH_EXISTS:${standing}`); } // one INTH per ERTH: the one that stands is corrected instead
   // A saved draft of this order and asset is continued (same INTH number); its blanks replace what was there.
   const open = await prisma.inspection.findFirst({ where: { serviceOrderId: order?.id ?? null, assetId: asset.id, draft: true }, orderBy: { no: "desc" } });
   const needs = d.needs ? (d.draft ? d.needs : await checkNeedsStock(d.needs)) : undefined;

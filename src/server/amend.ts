@@ -4,7 +4,8 @@
  * can still be corrected there. These functions are that correction:
  *   · until the order is accepted (验收锁定) or billed; afterwards the form is read-only;
  *   · by the MD or an engineer (an ERTH also by sales, who often take the machine in);
- *   · only what the report *says* — findings, cause, work, tests, the test video, conclusions, attachments. What moved
+ *   · only what the report *says* — findings, cause, work, tests, the test video, conclusions, attachments, and the
+ *     parts and hours an inspection says the repair needs (one INTH per ERTH: later findings are added to it). What moved
  *     stock or pay (parts used and their OBTH, start and finish times, which machine, who did it) is not changed here;
  *   · a repair report still has to pass its own finishing rules (a passed run test, the final test video);
  *   · the number stays, the machine's timeline is brought in line, and every change is written to the log with the old
@@ -16,7 +17,7 @@ import { hasRole } from "@/lib/caps";
 import { audit } from "@/server/audit";
 import { isSettled } from "@/server/job-cost";
 import { finishGap, videoGap } from "@/lib/work-gate";
-import { parseAccessories } from "@/server/slm-docs";
+import { parseAccessories, checkNeedsStock } from "@/server/slm-docs";
 
 type OrderLock = { id: string; no: string; status: string; lockedAt: Date | null } | null | undefined;
 const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING"];
@@ -91,6 +92,8 @@ export async function amendRepairJob(input: {
 export async function amendInspection(input: {
   no: string; actorCode: string; symptoms?: string; conditions?: string; findings?: string; probableCause?: string; recommendation?: string;
   instruments?: string; openIssues?: string; conclusion?: string; attachmentRefs?: string; tests?: Test[]; attachments?: Att[];
+  /** 同一个 ERTH 只能有一个 INTH (朱总 2026-11-30): what is found later is added to the report that stands — its parts and hours too */
+  needs?: Parameters<typeof checkNeedsStock>[0];
 }) {
   const insp = await prisma.inspection.findUniqueOrThrow({ where: { no: input.no }, include: { serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } });
   if (insp.draft) throw new Error(`REPORT_IS_DRAFT:${insp.no}`);
@@ -100,13 +103,18 @@ export async function amendInspection(input: {
   const say = { symptoms: blank(input.symptoms), conditions: blank(input.conditions), findings: blank(input.findings), probableCause: blank(input.probableCause), recommendation: blank(input.recommendation), instruments: blank(input.instruments), openIssues: blank(input.openIssues), conclusion: blank(input.conclusion), attachmentRefs: blank(input.attachmentRefs), tests: (input.tests ?? []) as unknown as Prisma.InputJsonValue };
   const diff = changed(insp as unknown as Record<string, unknown>, say as Record<string, unknown>);
   if (input.attachments?.length) diff.attachments = [((insp.attachments as Att[] | null) ?? []).length, files.length];
-  if (!Object.keys(diff).length) return insp;
+  const line = (n: { kind?: string; partSku?: string; description?: string; qty?: number; unit?: string }) => `${n.kind ?? "PART"} ${n.partSku ?? ""} ${n.description ?? ""} × ${n.qty ?? ""} ${n.unit ?? ""}`.replace(/\s+/g, " ").trim();
+  const needs = input.needs ? await checkNeedsStock(input.needs) : undefined;
+  const was = ((insp.needs as Parameters<typeof line>[0][] | null) ?? []).map(line), now = needs?.map(line);
+  const needsChanged = !!now && JSON.stringify(was) !== JSON.stringify(now);
+  if (needsChanged) diff.needs = [was, now];
+  if (!Object.keys(diff).length) return Object.assign(insp, { needsChanged: false });
   return prisma.$transaction(async (tx) => {
-    const saved = await tx.inspection.update({ where: { id: insp.id }, data: { ...say, attachments: files as unknown as Prisma.InputJsonValue } });
+    const saved = await tx.inspection.update({ where: { id: insp.id }, data: { ...say, attachments: files as unknown as Prisma.InputJsonValue, ...(needsChanged ? { needs: needs as unknown as Prisma.InputJsonValue } : {}) } });
     const ev = await tx.assetEvent.findFirst({ where: { sourceDocNo: insp.no, type: "INSPECTED" } });
     if (ev) await tx.assetEvent.update({ where: { id: ev.id }, data: { summary: `${saved.probableCause ?? saved.findings ?? ""}`, payload: { ...((ev.payload as object | null) ?? {}), findings: saved.findings, probableCause: saved.probableCause, recommendation: saved.recommendation, tests: input.tests ?? [], amendedAt: new Date() } as unknown as Prisma.InputJsonValue } });
     await audit(actor.id, "REPORT_AMENDED", insp.no, { order: insp.serviceOrder?.no, changed: diff } as Record<string, unknown>, tx);
-    return saved;
+    return Object.assign(saved, { needsChanged });
   });
 }
 

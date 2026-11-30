@@ -1,3 +1,4 @@
+import { partHref } from "@/lib/part-href";
 import { can, stripMoney, isFinDocNo } from "@/lib/caps";
 import { docTypeAllowed } from "@/server/scope";
 import { localIso } from "@/lib/dates";
@@ -232,7 +233,7 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
                   <ul>{ms.slice(0, 3).map((m) => <li key={m.id} className="truncate">{m.item}{m.intervalMonths ? ` · ${m.intervalMonths} ${t("months")}` : ""}{m.intervalHours ? ` · ${m.intervalHours} h` : ""}</li>)}{ms.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul>
                   {more(ms.length, `/series/${asset.model.series.id}`)}</div>
                 <div><h3 className="mb-1 font-semibold">{t("bom")}</h3>
-                  <ul>{bom.slice(0, 3).map((b) => <li key={b.id} className="truncate"><Link className="font-mono text-blue underline" href={`/parts/${b.part.sku}`}>{b.part.sku}</Link> {b.part.name} ×{b.qty}</li>)}{bom.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul>
+                  <ul>{bom.slice(0, 3).map((b) => <li key={b.id} className="truncate"><Link className="font-mono text-blue underline" href={partHref(b.part.sku)}>{b.part.sku}</Link> {b.part.name} ×{b.qty}</li>)}{bom.length === 0 && <li className="text-navy/70">{t("none")}</li>}</ul>
                   {more(bom.length, `/models/${asset.model.id}`)}</div>
               </div>
             );

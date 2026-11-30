@@ -62,8 +62,14 @@ export const can = {
   customers: is("MD", "SALES"),
   /** every customer with tax id, terms, receivables */
   customersAll: is("MD", "FINANCE"),
-  /** who the customer of an order is (name on lists and papers): not for PUR and HR */
-  customerNames: is("MD", "FINANCE", "SALES", "ENGINEER"),
+  /**
+   * who the customer of an order is (the name on lists and pages). 朱总 2026-11-30 10:10: "客户的名称字段的可见权限：所有人" —
+   * all six roles (before: not PUR and HR). Only the name: tax id, terms and receivables stay with customerMoney, and
+   * the papers that go to a supplier (PRTH, POTH) still carry nothing of the customer.
+   */
+  customerNames: is("MD", "HR", "FINANCE", "PURCHASING", "SALES", "ENGINEER"),
+  /** the rest of who the customer is on an order — address, contact people, who handed the machine in: not for PUR and HR (派修单 v2 第 4 条) */
+  customerDetails: is("MD", "FINANCE", "SALES", "ENGINEER"),
   /** tax id, terms and receivables of the customers one may see at all */
   customerMoney: is("MD", "FINANCE", "SALES"),
   /** see suppliers and purchase orders (Sales: arrival status) */
@@ -183,9 +189,9 @@ export const isFinDocNo = (no?: string | null) => !!no && /^(TEST-)?(TI|IV|RC|CN
 const FIN_DOC_KEYS = new Set(["taxInvoices", "invoices", "receipts", "creditNotes", "taxInvoiceNo", "receiptRequests"]);
 export function stripMoney<T>(value: T, who: Who): T {
   const price = can.price(who), cost = can.cost(who), margin = can.margin(who), bank = can.bank(who);
-  const names = can.customerNames(who);
+  const details = can.customerDetails(who);
   const finDocs = can.invoiceStatus(who);
-  if (price && cost && margin && bank && names && finDocs) return value;
+  if (price && cost && margin && bank && details && finDocs) return value;
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return (finDocs ? v : v.filter((x) => !(x && typeof x === "object" && typeof (x as { type?: unknown }).type === "string" && FIN_DOC_TYPES.includes((x as { type: string }).type) && isFinDocNo((x as { no?: string }).no)))).map(walk);
     if (!v || typeof v !== "object" || v instanceof Date || typeof (v as { toFixed?: unknown }).toFixed === "function") return v;
@@ -196,9 +202,9 @@ export function stripMoney<T>(value: T, who: Who): T {
       if ((!price && PRICE_KEYS.has(k)) || (!cost && COST_KEYS.has(k)) || (!margin && (MARGIN_KEYS.has(k) || QUOTE_COST_KEYS.has(k))) || (!bank && BANK_KEYS.has(k))) continue;
       if (moneyEvent && (k === "summary" || k === "payload")) continue;
       if (!finDocs && (FIN_DOC_KEYS.has(k) || (typeof x === "string" && isFinDocNo(x)))) continue;
-      // PUR and HR work by order number: of the customer only the code travels (派修单 v2 第 4 条)
-      if (!names && k === "customer" && x && typeof x === "object") { out[k] = { code: (x as { code?: unknown }).code }; continue; }
-      if (!names && (k === "customerName" || k === "customerId")) continue;
+      // PUR and HR work by order number (派修单 v2 第 4 条): of the customer the code and — since 2026-11-30 — the name travel, nothing else
+      if (!details && k === "customer" && x && typeof x === "object") { const c = x as Record<string, unknown>; out[k] = Object.fromEntries(["code", "name", "nameLocal", "shortName"].filter((f) => c[f] != null).map((f) => [f, c[f]])); continue; }
+      if (!details && k === "customerId") continue;
       out[k] = walk(x);
     }
     return out;

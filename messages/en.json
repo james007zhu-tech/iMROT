@@ -3033,7 +3033,12 @@
     "quoteFromErthSay": "Machines taken in and not quoted yet, newest first. Tap one to start its quote.",
     "quoteFromNone": "Nothing is waiting for a quote here. Pick a machine (ATH) below, or another business mode.",
     "srcInspected": "inspected",
-    "srcNotInspected": "not inspected"
+    "srcNotInspected": "not inspected",
+    "removeLine": "Remove this line",
+    "inthStanding": "These machines already have their inspection report — open it to add to it, a second one is not written:",
+    "inthOthers": "Inspection reports of the other machines on this order:",
+    "err_INTH_EXISTS": "This machine already has inspection report {detail} for this stay — a second one cannot be written. Open {detail} and add to it",
+    "needsAmendHint": "Parts and hours found later are added or removed here — no second inspection report. Before the customer has agreed, short parts go to a purchase inquiry automatically; after that, tell sales to re-quote and purchasing to inquire."
   },
   "role": {
     "MD": "MD Managing Director",

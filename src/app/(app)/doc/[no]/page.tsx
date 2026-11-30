@@ -94,7 +94,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
   } else {
     const evs = await prisma.assetEvent.findMany({ where: { sourceDocNo: no, type: "RECEIVED_WORKSHOP" }, orderBy: { occurredAt: "asc" }, include: { asset: { include: { model: true } } } });
     const p0 = (evs[0]?.payload ?? {}) as { sender?: string; handling?: string; photoRefs?: string };
-    rows.push([u("sender"), names ? p0.sender ?? "—" : "—"], [u("receivedAt"), stamp(evs[0]?.occurredAt ?? doc.issuedAt)], [u("handling"), p0.handling ?? "—"], [u("photoRefs"), p0.photoRefs ?? "—"]);
+    rows.push([u("sender"), can.customerDetails(me) ? p0.sender ?? "—" : "—"], [u("receivedAt"), stamp(evs[0]?.occurredAt ?? doc.issuedAt)], [u("handling"), p0.handling ?? "—"], [u("photoRefs"), p0.photoRefs ?? "—"]);
     tables.push({ title: u("receiving"), head: [t("asset"), u("accessoriesList"), u("conditionArrival"), u("customerFault")], rows: evs.map((e) => { const p = (e.payload ?? {}) as { accessories?: string; condition?: string; fault?: string }; return [assetCell(e.asset), <span key="a" className="whitespace-pre-line">{p.accessories ?? "—"}</span>, <span key="c" className="whitespace-pre-line">{p.condition ?? "—"}</span>, <span key="f" className="whitespace-pre-line">{p.fault ?? "—"}</span>]; }) });
     atts = evs.flatMap((e) => (((e.payload ?? {}) as { attachments?: Att[] }).attachments ?? []));
   }

@@ -1,5 +1,6 @@
 import { fifoOf } from "@/server/fifo";
 import { pathAllows } from "@/lib/caps";
+import { partHref, skuFromPath } from "@/lib/part-href";
 import { can } from "@/lib/caps";
 import { localIso } from "@/lib/dates";
 import Link from "next/link";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 
 /** The shared-spare view: one part, its stock, and every asset across all customers that uses it. */
 export default async function PartPage({ params, searchParams }: { params: Promise<{ sku: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
-  const { sku } = await params;
+  const sku = skuFromPath((await params).sku), self = partHref(sku); // a number with a slash, a space or Chinese arrives encoded
   const { ok, error } = await searchParams;
   const t = await getTranslations("common"), u = await getTranslations("ui");
   const part = await prisma.part.findUnique({ where: { sku }, include: { brand: true, movements: { orderBy: { movedAt: "desc" }, take: 30, include: { asset: { select: { code: true } } } } } });
@@ -36,7 +37,7 @@ export default async function PartPage({ params, searchParams }: { params: Promi
     return { ...m, q, amt: Math.round(amt * 100) / 100, bal: Math.round(bal * 1000) / 1000, val: Math.round(val * 100) / 100, dead }; }).reverse();
   async function move(f: FormData) {
     "use server";
-    await guarded(async () => { const me = await currentEmployee(); const mv = await recordMovement({ actorCode: me.code, direction: f.get("direction") as "IN", partSku: sku, qty: Number(f.get("qty")), batch: String(f.get("batch") || "") || undefined, assetCode: String(f.get("assetCode") || "") || undefined, serviceOrderNo: String(f.get("serviceOrderNo") || "") || undefined, oldPartDisposition: String(f.get("old") || "") || undefined, unitCost: f.get("unitCost") ? Number(f.get("unitCost")) : undefined, costCurrency: "THB" }); return mv.no; }, `/parts/${sku}`);
+    await guarded(async () => { const me = await currentEmployee(); const mv = await recordMovement({ actorCode: me.code, direction: f.get("direction") as "IN", partSku: sku, qty: Number(f.get("qty")), batch: String(f.get("batch") || "") || undefined, assetCode: String(f.get("assetCode") || "") || undefined, serviceOrderNo: String(f.get("serviceOrderNo") || "") || undefined, oldPartDisposition: String(f.get("old") || "") || undefined, unitCost: f.get("unitCost") ? Number(f.get("unitCost")) : undefined, costCurrency: "THB" }); return mv.no; }, self);
   }
   const input = "rounded border px-2 py-1.5 text-sm";
   return (
