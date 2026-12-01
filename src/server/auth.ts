@@ -105,8 +105,11 @@ export async function currentContact() {
   const id = payload?.split("|")[0];
   if (!id) redirect("/portal/login");
   const c = await prisma.contact.findUnique({ where: { id }, include: { customer: true } });
-  if (!c) redirect("/portal/login");
-  return c;
+  // an account that was closed (no password any more) is signed out wherever it still has a cookie
+  if (!c || !c.portalPasswordHash) redirect("/portal/login");
+  // 长期客户门户 (朱总 2026-12-02): the same purchasers act for the companies handled by their accounts (鼎亨 + 泰鼎立)
+  const companies = await prisma.customer.findMany({ where: { OR: [{ id: c.customerId }, { portalWithId: c.customerId }] }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, nameLocal: true, shortName: true, poPrefixes: true } });
+  return { ...c, companies, customerIds: companies.map((x) => x.id) };
 }
 
 const REVEAL_COOKIE = "dcit_reveal";

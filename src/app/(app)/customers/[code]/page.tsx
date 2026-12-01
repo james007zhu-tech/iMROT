@@ -13,6 +13,8 @@ import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { currentEmployee, grantReveal, revealActive } from "@/server/auth";
 import { addContact, addPlant, authorizeReveal } from "@/server/crm";
+import { setPortalEntry } from "@/server/portal";
+import { PortalAccountButton } from "@/components/PortalAccountButton";
 import { issueMonthlyStatement } from "@/server/to";
 import { guarded } from "@/lib/action-result";
 import { maskEmail, maskLogin, maskName, maskPhone } from "@/lib/mask";
@@ -58,6 +60,11 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   async function plant(f: FormData) {
     "use server";
     await guarded(async () => { await mayChange(code); await addPlant(code, { code: String(f.get("code")), name: String(f.get("name")), address: String(f.get("address") || "") || undefined, accessNotes: String(f.get("access") || "") || undefined }); }, `/customers/${code}`);
+  }
+  async function portalEntry(f: FormData) {
+    "use server";
+    const s = (k: string) => String(f.get(k) ?? "").trim() || undefined;
+    await guarded(async () => { const me = await currentEmployee(); await setPortalEntry({ customerCode: code, actorCode: me.code, slug: s("slug"), prefix: s("prefix"), withCode: s("withCode"), poPrefixes: (s("poPrefixes") ?? "").split(/[,，\s]+/) }); }, `/customers/${code}#portal`);
   }
   async function contact(f: FormData) {
     "use server";
@@ -106,6 +113,11 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     .flatMap((o) => (((o.attachments as { name: string; url: string; kind: string }[] | null) ?? []).filter((a) => a.kind === "INQUIRY").map((a) => ({ ...a, orderNo: o.no, at: o.reportedAt }))));
   const statements = c.monthlyStatement && can.invoiceStatus(me0) ? await prisma.monthlyStatement.findMany({ where: { customerId: c.id }, orderBy: { issuedAt: "desc" }, take: 12, include: { _count: { select: { invoices: true } } } }) : [];
   const errorCode = error === "WRONG_PASSWORD" ? u("wrongPassword") : error;
+  // 长期客户门户 (朱总 2026-12-02): the MD sets the door; the MD and the customer's own sales person open accounts
+  const mayPortal = me0.role === "MD" || c.salesId === me0.id;
+  const portalKin = mayPortal ? await prisma.customer.findMany({ where: { OR: [{ portalWithId: c.id }, ...(c.portalWithId ? [{ id: c.portalWithId }] : [])] }, select: { id: true, code: true, name: true, portalSlug: true } }) : [];
+  const portalHead = portalKin.find((x) => x.id === c.portalWithId);
+  const accountLabels = { open: u("portalOpen"), again: u("portalAgain"), close: u("portalClose"), linkFor: u.raw("portalLinkFor") as string, copy: u("portalCopy"), copied: u("portalCopied"), note: u("portalLinkNote"), sure: u("portalCloseSure") };
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/customers", label: u("backToCustomers") }} title={<><span className="font-mono">{c.code}</span> <span className="text-lg font-semibold">{c.name}</span></>} badge={c.dbdStatus ? <Tag>DBD · {c.dbdStatus}</Tag> : undefined}
@@ -145,7 +157,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           {!open && <form action={reveal} className="flex items-center gap-2"><input name="password" type="password" required placeholder={u("reenterPassword")} className={`${inputCls} w-48`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("showFull")}</button></form>}
         </div>
         <Table head={[u("personName"), u("jobTitle"), t("plant"), u("phoneLine"), t("email"), u("portalLogin")]}>
-          {c.contacts.map((k) => <tr key={k.id}><td>{show(k.name, maskName)}</td><td>{k.title ?? ""}</td><td>{k.plant?.code ?? ""}</td><td>{show(k.phone, maskPhone)}{k.lineId ? ` · ${show(k.lineId, maskLogin)}` : ""}</td><td>{show(k.email, maskEmail)}</td><td>{k.portalLogin ? show(k.portalLogin, maskLogin) : "—"}</td></tr>)}
+          {c.contacts.map((k) => <tr key={k.id}><td>{show(k.name, maskName)}</td><td>{k.title ?? ""}</td><td>{k.plant?.code ?? ""}</td><td>{show(k.phone, maskPhone)}{k.lineId ? ` · ${show(k.lineId, maskLogin)}` : ""}</td><td>{show(k.email, maskEmail)}</td><td><div className="flex flex-wrap items-start gap-2">{k.portalLogin ? <span className="font-mono">{k.portalLogin}</span> : null}{k.portalLogin && !k.portalPasswordHash ? <Tag>{k.portalInviteUntil && k.portalInviteUntil > new Date() ? u("portalWaiting") : u("portalClosed")}</Tag> : null}{mayPortal ? <PortalAccountButton contactId={k.id} login={k.portalLogin} live={!!k.portalPasswordHash || !!k.portalInviteHash} labels={accountLabels} /> : !k.portalLogin ? "—" : null}</div></td></tr>)}
         </Table>
         {/* every box under its own label: the list's header above belongs to the list, not to these boxes */}
         <form action={contact} className="rounded-lg border border-hair bg-[#F8FAFC] p-3">
@@ -158,12 +170,29 @@ export default async function CustomerDetail({ params, searchParams }: { params:
             <Field label="LINE"><input name="line" className={inputCls} /></Field>
             <Field label={t("email")}><input name="email" type="email" className={inputCls} /></Field>
             <Field label={u("birthdayMmDd")}><input name="birthday" placeholder="11-25" className={inputCls} /></Field>
-            <Field label={u("portalLogin")}><input name="login" autoComplete="off" className={inputCls} /></Field>
-            <Field label={u("portalPassword")}><input name="pw" type="password" autoComplete="new-password" className={inputCls} /></Field>
           </div>
           <div className="mt-3"><button className={btnGhost}>{u("addContact")}</button></div>
         </form>
       </Card>
+      {mayPortal && (
+        <Card title={<span id="portal">{u("portalCard")}</span>}>
+          {portalHead ? <p className="text-sm">{u("portalHandledBy")} <Link href={`/customers/${portalHead.code}#portal`} className="text-blue hover:underline">{portalHead.code} {portalHead.name}</Link>{portalHead.portalSlug ? <span className="ml-2 font-mono text-navy/70">/{portalHead.portalSlug}</span> : null}</p> : null}
+          {c.portalSlug ? <p className="text-sm">{u("portalAddress")} <span className="font-mono">customer.ducheng-industrial.com/{c.portalSlug}</span>{portalKin.filter((x) => x.id !== c.portalWithId).map((x) => <span key={x.id} className="ml-3 text-navy/75">+ {x.code} {x.name}</span>)}</p> : !portalHead ? <p className="text-sm text-navy/65">{u("portalNone")}</p> : null}
+          {c.poPrefixes.length > 0 && <p className="mt-1 text-sm">{u("portalPoPrefixes")} <span className="font-mono">{c.poPrefixes.join(", ")}</span></p>}
+          {me0.role === "MD" && (
+            <form action={portalEntry} className="mt-3 rounded-lg border border-hair bg-[#F8FAFC] p-3">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-4">
+                <Field label={u("portalSlug")}><input name="slug" defaultValue={c.portalSlug ?? ""} placeholder="dingheng" className={`${inputCls} font-mono`} /></Field>
+                <Field label={u("portalPrefix")}><input name="prefix" defaultValue={c.portalPrefix ?? ""} placeholder="DH" maxLength={4} className={`${inputCls} font-mono uppercase`} /></Field>
+                <Field label={u("portalPoPrefixes")}><input name="poPrefixes" defaultValue={c.poPrefixes.join(", ")} placeholder="213" className={`${inputCls} font-mono`} /></Field>
+                <Field label={u("portalWith")}><input name="withCode" defaultValue={portalHead?.code ?? ""} placeholder="CTH…" className={`${inputCls} font-mono`} /></Field>
+              </div>
+              <p className="mt-2 text-xs text-navy/65">{u("portalEntryHint")}</p>
+              <div className="mt-2"><button className={btnGhost}>{t("save")}</button></div>
+            </form>
+          )}
+        </Card>
+      )}
       <Card title={`${t("assets")} (${c._count.assets})`}>
         {/* 2026-11-19 real data: one customer has 8,762 machines — the page lists the first 100 and the counts by plant; the rest are on the equipment list */}
         {c._count.assets > c.assets.length && <p className="mb-2 text-sm text-navy">{u("custAssetsMore", { shown: c.assets.length, total: c._count.assets })} <Link href={`/assets?customerId=${c.id}`} className="font-semibold text-blue underline">{u("custAssetsAll")}</Link>{byPlant.length > 1 ? ` · ${byPlant.map((p) => `${p.name} ${p.n}`).join(" · ")}` : ""}</p>}

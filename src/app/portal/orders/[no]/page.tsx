@@ -19,7 +19,7 @@ export default async function PortalOrder({ params }: { params: Promise<{ no: st
   const { no } = await params;
   const me = await currentContact();
   const order = await prisma.serviceOrder.findFirst({
-    where: { no, customerId: me.customerId },
+    where: { no, customerId: { in: me.customerIds } },
     include: { assets: { include: { asset: { include: { model: { include: { series: { include: { brand: true } } } } } } } }, lines: { orderBy: { lineNo: "asc" } }, documents: { where: { voidedAt: null, type: { in: ["QT", "IN", "RP", "PM", "ER", "DN", "PF"] } }, orderBy: { issuedAt: "asc" } }, decline: { select: { id: true } }, acceptance: true, repairJobs: true },
   });
   if (!order) notFound();
@@ -30,7 +30,7 @@ export default async function PortalOrder({ params }: { params: Promise<{ no: st
   async function confirmQuote(form: FormData) {
     "use server";
     const me = await currentContact();
-    const o = await prisma.serviceOrder.findFirstOrThrow({ where: { no, customerId: me.customerId } });
+    const o = await prisma.serviceOrder.findFirstOrThrow({ where: { no, customerId: { in: me.customerIds } } });
     if (o.status !== "QUOTE_PENDING") redirect(`/portal/orders/${no}`);
     const desk = await prisma.employee.findFirstOrThrow({ where: { entityId: o.entityId, active: true, role: { in: ["MD", "SALES"] } }, orderBy: { code: "asc" } });
     let attachments: { name: string; url: string; kind: string }[] = [];
@@ -41,7 +41,7 @@ export default async function PortalOrder({ params }: { params: Promise<{ no: st
   async function sign(form: FormData) {
     "use server";
     const me = await currentContact();
-    const o = await prisma.serviceOrder.findFirstOrThrow({ where: { no, customerId: me.customerId }, include: { repairJobs: true } });
+    const o = await prisma.serviceOrder.findFirstOrThrow({ where: { no, customerId: { in: me.customerIds } }, include: { repairJobs: true } });
     if (o.status !== "ACCEPTANCE_PENDING") redirect(`/portal/orders/${no}`);
     const desk = await prisma.employee.findFirstOrThrow({ where: { entityId: o.entityId, active: true, role: { in: ["MD", "SALES"] } }, orderBy: { code: "asc" } });
     const tests = (o.repairJobs.at(-1)?.tests as { test: string; criterion?: string; result?: string }[] | null) ?? [];

@@ -7,10 +7,22 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { gateKey } from "@/lib/gate-key";
 
+/** The host customers come in by: customer.<our domain> (or PORTAL_HOST). */
+const onPortalHost = (host: string | null) => { const h = (host ?? "").split(":")[0].toLowerCase(); return !!h && (h === (process.env.PORTAL_HOST ?? "").toLowerCase() || h.startsWith("customer.")); };
+
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname + req.nextUrl.search;
   const headers = new Headers(req.headers);
   headers.set("x-dcit-path", path);
+  // 长期客户门户 (朱总 2026-12-02): on the customers' host there is nothing but the portal. /<slug> is that customer's own
+  // door (the address stays as typed); every other path of the staff system leads to the portal's sign-in.
+  if (onPortalHost(req.headers.get("host"))) {
+    const seg = req.nextUrl.pathname.split("/").filter(Boolean);
+    const to = req.nextUrl.clone();
+    if (seg.length === 1 && /^[a-z][a-z0-9-]{1,39}$/.test(seg[0])) { to.pathname = `/portal/at/${seg[0]}`; return NextResponse.rewrite(to, { request: { headers } }); }
+    // the address the person typed, not the one the server listens on behind the proxy
+    return NextResponse.redirect(new URL("/portal", `${req.headers.get("x-forwarded-proto") ?? "https"}://${req.headers.get("host")}`));
+  }
   if (req.nextUrl.pathname === "/no-access" && req.method !== "GET" && req.method !== "HEAD") return new NextResponse("NO_ACCESS:roles=MD", { status: 403, headers: { "content-type": "text/plain" } }); // nothing is ever posted to the 无权限 page (N-43)
   if (req.nextUrl.pathname === "/no-access") return NextResponse.rewrite(req.nextUrl, { status: 403, request: { headers } }); // every refusal answers 403 (派修单 v2 第 9 条)
   if (req.cookies.has("dcit_session")) {

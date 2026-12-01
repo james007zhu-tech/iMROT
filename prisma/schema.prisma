@@ -351,6 +351,15 @@ model Customer {
   locale            String      @default("th")
   notes             String?
   createdAt         DateTime    @default(now())
+  /// 长期客户门户 (朱总 2026-12-02): the customer's own door — customer.ducheng-industrial.com/<portalSlug>; its people sign in as <portalPrefix><country><nn> (DHTH01 …)
+  portalSlug        String?     @unique
+  portalPrefix      String?
+  /// this company's orders and machines are handled by the portal accounts of that customer (泰鼎立 → 鼎亨: the same purchasers act for both)
+  portalWithId      String?
+  portalWith        Customer?   @relation("PortalGroup", fields: [portalWithId], references: [id])
+  portalMembers     Customer[]  @relation("PortalGroup")
+  /// what this company's own order numbers begin with (213 = 鼎亨, 212 = 泰鼎立): the prefix says whose order it is
+  poPrefixes        String[]    @default([])
 
   plants        Plant[]
   contacts      Contact[]
@@ -392,6 +401,10 @@ model Contact {
   birthday           String? /// "MM-DD" — the message centre reminds the account owner a week ahead (朱总 2026-11-10)
   portalLogin        String?  @unique
   portalPasswordHash String?
+  /// the one-time link by which the person sets their own password (only its hash is kept; nobody at DCiT sets or sees a customer's password)
+  portalInviteHash   String?  @unique
+  portalInviteUntil  DateTime?
+  portalSeenAt       DateTime?
   locale             String   @default("th")
 
   reportedOrders ServiceOrder[]

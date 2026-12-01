@@ -1,35 +1,39 @@
 import Link from "next/link";
-import { getLocale, getTranslations } from "next-intl/server";
-import { prisma } from "@/lib/db";
-import { currentContact, signOutContact } from "@/server/auth";
-import { AssetStatusBadge, OrderStatusBadge } from "@/components/StatusBadge";
 import { redirect } from "next/navigation";
+import { getLocale, getTranslations } from "next-intl/server";
+import { currentContact, signOutContact } from "@/server/auth";
+import { prisma } from "@/lib/db";
+import { OrderStatusBadge } from "@/components/StatusBadge";
 import { ScanButton } from "@/components/ScanButton";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Portal home. A purchaser may act for more than one company (鼎亨 + 泰鼎立, 朱总 2026-12-02): the orders of all of them
+ * are here, each saying whose it is. The machines are a page of their own with a search — a customer may have hundreds.
+ */
 export default async function PortalHome() {
   const me = await currentContact();
-  const t = await getTranslations("common");
-  const locale = await getLocale();
-  const [orders, assets] = await Promise.all([
-    prisma.serviceOrder.findMany({ where: { customerId: me.customerId }, orderBy: { reportedAt: "desc" }, take: 20, include: { assets: { include: { asset: { select: { code: true, location: true } } } } } }),
-    prisma.asset.findMany({ where: { customerId: me.customerId, status: { not: "RETIRED" } }, orderBy: { code: "asc" }, include: { model: { include: { series: { include: { brand: true } } } } } }),
+  const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
+  const [orders, assetCount] = await Promise.all([
+    prisma.serviceOrder.findMany({ where: { customerId: { in: me.customerIds } }, orderBy: { reportedAt: "desc" }, take: 20, include: { assets: { include: { asset: { select: { code: true, location: true } } } } } }),
+    prisma.asset.count({ where: { customerId: { in: me.customerIds }, status: { not: "RETIRED" } } }),
   ]);
   const fmt = (d: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(d);
+  const many = me.companies.length > 1, short = (id: string | null) => { const c = me.companies.find((x) => x.id === id); return c ? c.shortName || c.name.split(/\s+/).slice(0, 2).join(" ") : ""; };
   async function out() { "use server"; await signOutContact(); redirect("/portal/login"); }
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between"><div><div className="font-bold">{me.customer.name}</div><div className="text-sm text-navy/70">{me.name}</div></div><form action={out}><button className="text-sm text-blue">{t("signOut")}</button></form></div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">{me.companies.map((c) => <div key={c.id} className="font-bold">{c.name}</div>)}<div className="text-sm text-navy/70">{me.name}{me.portalLogin ? <span className="ml-2 font-mono">{me.portalLogin}</span> : null}</div></div>
+        <form action={out}><button className="whitespace-nowrap text-sm text-blue">{t("signOut")}</button></form>
+      </div>
       <Link href="/portal/report" className="block rounded-lg bg-blue py-4 text-center text-lg font-bold text-white">{t("reportIssue")}</Link>
       <ScanButton label={t("scanQr")} />
+      <Link href="/portal/assets" className="flex items-center justify-between rounded-xl border bg-white p-4"><span className="font-bold text-navy">{u("portalMyAssets")}</span><span className="text-sm text-navy/70">{u("portalAssetCount", { n: assetCount })} →</span></Link>
       <section>
         <h2 className="mb-2 font-bold text-navy">{t("serviceOrders")}</h2>
-        <ul className="space-y-2">{orders.map((o) => <li key={o.id}><Link href={`/portal/orders/${o.no}`} className="block rounded-xl border bg-white p-4"><div className="flex items-center justify-between"><span className="font-mono">{o.no}</span><OrderStatusBadge status={o.status} /></div><div className="text-sm text-navy/70">{o.assets.map((a) => a.asset.code).join(", ")} · {fmt(o.reportedAt)}</div>{o.reportedSymptom && <div className="truncate text-sm font-semibold text-fault">{o.reportedSymptom}</div>}</Link></li>)}{orders.length === 0 && <li className="text-sm text-navy/70">{t("none")}</li>}</ul>
-      </section>
-      <section>
-        <h2 className="mb-2 font-bold text-navy">{t("assets")}</h2>
-        <ul className="space-y-2">{assets.map((a) => <li key={a.id} className="rounded-xl border bg-white p-4"><div className="flex items-center justify-between"><span className="font-mono">{a.code}</span><AssetStatusBadge status={a.status} /></div><div className="text-sm text-navy/70">{a.model ? `${a.model.series.brand.name} ${a.model.code}` : t(a.type)} · {a.location ?? ""}</div><Link href={`/portal/report?asset=${a.code}`} className="text-sm text-blue">{t("reportIssue")} →</Link></li>)}</ul>
+        <ul className="space-y-2">{orders.map((o) => <li key={o.id}><Link href={`/portal/orders/${o.no}`} className="block rounded-xl border bg-white p-4"><div className="flex items-center justify-between gap-2"><span className="font-mono">{o.no}</span>{many && <span className="truncate text-xs text-navy/65">{short(o.customerId)}</span>}<OrderStatusBadge status={o.status} /></div><div className="text-sm text-navy/70">{o.assets.map((a) => a.asset.code).join(", ")} · {fmt(o.reportedAt)}</div>{o.reportedSymptom && <div className="truncate text-sm font-semibold text-fault">{o.reportedSymptom}</div>}</Link></li>)}{orders.length === 0 && <li className="text-sm text-navy/70">{t("none")}</li>}</ul>
       </section>
     </div>
   );

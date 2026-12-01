@@ -11,7 +11,7 @@ export async function requireSession(allowPortal = false): Promise<NextResponse 
   return NextResponse.json({ error: "not signed in" }, { status: 401 });
 }
 
-export type SessionScope = { kind: "staff"; employeeCode: string } | { kind: "portal"; contactId: string; customerId: string };
+export type SessionScope = { kind: "staff"; employeeCode: string } | { kind: "portal"; contactId: string; customerId: string; customerIds: string[] };
 
 /** Who is asking: staff (sees everything) or a portal contact (sees only `customerId`). null = not signed in. */
 export async function sessionScope(): Promise<SessionScope | null> {
@@ -19,15 +19,17 @@ export async function sessionScope(): Promise<SessionScope | null> {
   if (staff) return { kind: "staff", employeeCode: staff };
   const id = await sessionContactId();
   if (!id) return null;
-  const c = await prisma.contact.findUnique({ where: { id }, select: { id: true, customerId: true } });
-  return c ? { kind: "portal", contactId: c.id, customerId: c.customerId } : null;
+  const c = await prisma.contact.findUnique({ where: { id }, select: { id: true, customerId: true, portalPasswordHash: true } });
+  if (!c || !c.portalPasswordHash) return null;
+  const group = await prisma.customer.findMany({ where: { OR: [{ id: c.customerId }, { portalWithId: c.customerId }] }, select: { id: true } });
+  return { kind: "portal", contactId: c.id, customerId: c.customerId, customerIds: group.map((g) => g.id) };
 }
 
 /** May this session read document `no`? Portal contacts only their own customer's (a document with no customer is staff-only). */
 export async function canReadDocument(scope: SessionScope, no: string): Promise<boolean> {
   if (scope.kind === "staff") return staffMayReadDocument(no);
   const doc = await prisma.document.findUnique({ where: { no }, select: { customerId: true } });
-  return !!doc && doc.customerId === scope.customerId;
+  return !!doc?.customerId && scope.customerIds.includes(doc.customerId);
 }
 
 /** The signed-in employee behind an API call, or null. */

@@ -14,21 +14,21 @@ export default async function PortalReport({ searchParams }: { searchParams: Pro
   const { asset } = await searchParams;
   const me = await currentContact();
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
-  const assets = await prisma.asset.findMany({ where: { customerId: me.customerId, status: { not: "RETIRED" } }, orderBy: { code: "asc" } });
+  const assets = await prisma.asset.findMany({ where: { customerId: { in: me.customerIds }, status: { not: "RETIRED" } }, orderBy: { code: "asc" } });
   if (asset && !assets.some((a) => a.code === asset)) redirect("/portal/report"); // not this customer's asset
 
   async function submit(form: FormData) {
     "use server";
     const me = await currentContact();
     const code = String(form.get("assetCode"));
-    const a = await prisma.asset.findFirst({ where: { code, customerId: me.customerId } });
+    const a = await prisma.asset.findFirst({ where: { code, customerId: { in: me.customerIds } } });
     if (!a) redirect("/portal/report");
     // The portal has no employee; the order is created in the name of the entity's service desk (MD / manager).
     const desk = await prisma.employee.findFirst({ where: { entityId: a.entityId, active: true, role: { in: ["MD", "SALES"] } }, orderBy: { code: "asc" } });
     if (!desk) throw new Error("no service desk employee configured for this entity");
     let attachments: { name: string; url: string; kind: string }[] = [];
     try { attachments = JSON.parse(String(form.get("attachments") || "[]")); } catch { /* none */ }
-    const order = await createServiceOrder({ createdByEmployeeCode: desk.code, customerId: me.customerId, plantId: a.plantId ?? undefined, assetCodes: [code], kind: "REPAIR", reportedSymptom: String(form.get("reportedSymptom")), reportedAlarm: String(form.get("reportedAlarm") || "") || undefined, productionImpact: String(form.get("productionImpact") || "") || undefined, reportedByContactId: me.id, customerRef: String(form.get("customerRef") || "") || undefined, currency: me.customer.defaultCurrency, attachments });
+    const order = await createServiceOrder({ createdByEmployeeCode: desk.code, customerId: a.customerId ?? me.customerId, plantId: a.plantId ?? undefined, assetCodes: [code], kind: "REPAIR", reportedSymptom: String(form.get("reportedSymptom")), reportedAlarm: String(form.get("reportedAlarm") || "") || undefined, productionImpact: String(form.get("productionImpact") || "") || undefined, reportedByContactId: me.id, customerRef: String(form.get("customerRef") || "") || undefined, currency: me.customer.defaultCurrency, attachments });
     redirect(`/portal/orders/${order.no}`);
   }
   const input = "w-full rounded-md border px-3 py-3 text-base";
