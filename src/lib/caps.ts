@@ -107,7 +107,7 @@ const HOME = ["dash", "shortcuts", "flow"], DOCS = ["documents", "legacyDocs"], 
 const ALM = ["series", "assets", "knowledge"], REPORTS = ["inspectionReports", "repairReports", "maintenanceReports"];
 // 六角色的默认权限写在这里 (需求清单 v4 V4-P0-04): a new employee has them the moment a role is chosen — nobody ticks boxes.
 export const ROLE_MENU: Record<Exclude<Role, "MD">, string[]> = {
-  HR: [...HOME, ...SELF],
+  HR: [...HOME, ...SELF, "candidates"], // 人才池 (2026-12-01): HR and the MD
   FINANCE: [...HOME, ...DOCS, ...SELF, "customers", "opportunities", "deliveryNotes", "acceptance", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut",
     "ledger", "paymentVouchers", "statements", "cashPlan", "finReports", "fxRates", "proforma", "billing", "taxInvoices", "receipts", "wht", "entities"],
   PURCHASING: [...HOME, ...DOCS, ...SELF, "knowledge", "opportunities", "deliveryNotes", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut", "dictionary"],
@@ -140,6 +140,7 @@ const PATH_RULES: [RegExp, (who: Who) => boolean][] = [
   [/^\/admin\/dictionary/, can.purchase],
   [/^\/admin/, can.bank],
   [/^\/people\/new/, can.staff],
+  [/^\/people\/talent/, can.staff],
   [/^\/statements\/new/, can.invoice], // 新建 BLTH: finance and the MD (朱总 2026-11-28)
   [/^\/statements\/?$/, can.finance], // the list: finance and the MD (派修单 v3 第 7 条)
   [/^\/statements/, can.invoiceStatus],

@@ -186,6 +186,11 @@ export async function noticesFor(me: { id: string; code: string; role: string },
       for (const r of rows) push("flowStuck", -Math.max(1, Math.round(r.daysIn - r.usual)), r.no, r.href, `${r.customer} · ${ft ? ft(`step.${r.step}`) : r.step}`);
     }
   } catch (e) { console.warn(`[flow] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 人才池 (2026-12-01): a person in the pool to get in touch with, an interview held with no result written — to who follows the file
+  try {
+    const { talentNotices } = await import("@/server/talent");
+    for (const n of await talentNotices(me, today)) push(n.kind, n.days, n.name, `/people/talent/${n.id}`, n.position);
+  } catch (e) { console.warn(`[talent] notices: ${(e as Error).message.slice(0, 200)}`); }
   // someone locked out, and money waiting for the MD's word, are never pushed off the list by a long tail of late items
   const first = (n: Notice) => n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
   const sorted = sortNotices(out);

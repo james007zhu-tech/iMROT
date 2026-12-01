@@ -14,7 +14,7 @@
  */
 export type RecognizeKind =
   | "asset" | "customer" | "service" | "inspection" | "receive" | "repair" | "maintenance"
-  | "delivery" | "acceptance" | "payment" | "stock" | "employee" | "quote" | "purchase" | "entity" | "decline" | "shipment" | "project" | "faultcode" | "series" | "expense" | "training" | "leave";
+  | "delivery" | "acceptance" | "payment" | "stock" | "employee" | "quote" | "purchase" | "entity" | "decline" | "shipment" | "project" | "faultcode" | "series" | "expense" | "training" | "leave" | "candidate";
 
 /** `strict`: a document outside `accept` is refused (customer onboarding, HR papers). Without it `accept` only names the attachment; whatever the person uploads is read. */
 export interface RecognizeSpec { fields: Record<string, string>; lines?: Record<string, string>; accept?: string[]; strict?: boolean; attachKind: string }
@@ -89,6 +89,17 @@ export const RECOGNIZE: Record<RecognizeKind, RecognizeSpec> = {
       position: "current or applied-for job title", education: "highest degree and field, one line",
       passportNo: "passport number verbatim", passportExpiresAt: "passport expiry YYYY-MM-DD", idCardNo: "Thai ID card number verbatim (13 digits)", visaExpiresAt: "visa permitted-to-stay date YYYY-MM-DD", workPermitNo: "work permit number verbatim", workPermitExpiresAt: "work permit expiry YYYY-MM-DD",
       joinedAt: "start date on the labour contract YYYY-MM-DD", contractEndsAt: "contract end date YYYY-MM-DD if fixed-term",
+    },
+    lines: { fromYm: "start of the job, YYYY-MM", toYm: "end of the job, YYYY-MM (empty if current)", company: "employer name", title: "job title", summary: "main duties and skills in one line" },
+  },
+  // 人才池 (2026-12-01): a CV that came in — fills the candidate's file; identity papers are for the ETH file once the person is hired, not here
+  candidate: {
+    attachKind: "CV", strict: true,
+    accept: ["CV", "DEGREE", "CERTIFICATE"],
+    fields: {
+      name: "full name in Latin letters as on the CV", nameLocal: "name in Thai or Chinese characters if written", nationality: "nationality", phone: "mobile phone with country code", email: "e-mail address", lineId: "LINE ID",
+      position: "the job applied for; if not stated, the current or latest job title", education: "highest degree, field and school, one line", experienceYears: "years of relevant work experience, a whole number",
+      skills: "main skills, equipment and brands worked on, languages — one line", expectedSalary: "expected monthly salary if the CV states it, number only", availableFrom: "when the person can start, in their words",
     },
     lines: { fromYm: "start of the job, YYYY-MM", toYm: "end of the job, YYYY-MM (empty if current)", company: "employer name", title: "job title", summary: "main duties and skills in one line" },
   },

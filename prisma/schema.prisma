@@ -2235,3 +2235,57 @@ model CashPlan {
 
   @@unique([entityId, month])
 }
+
+/// 人才池 (朱总 2026-12-01): a person who is not ours yet — a CV that came in, screened, interviewed, and, when the
+/// person fits but the time is not right, kept in the pool: in touch on a date, to be brought in at the stage of the
+/// company written on the file. HR and the MD only. Never deleted: a file is closed (REJECTED / WITHDREW) with its reason.
+model Candidate {
+  id              String           @id @default(cuid())
+  entityId        String
+  name            String
+  nameLocal       String?
+  nationality     String?
+  phone           String?
+  email           String?
+  lineId          String?
+  position        String /// what the person applied for, or what we see them as
+  source          String? /// JobThai, a colleague's referral, walked in …
+  stage           String           @default("NEW") /// NEW | SCREENED | INTERVIEW | OFFER | HIRED | POOL | REJECTED | WITHDREW (src/lib/talent.ts)
+  rating          Int? /// HR's view, 1–5
+  education       String?
+  experienceYears Int?
+  skills          String?
+  careers         Json? /// [{fromYm, toYm, company, title, summary}] as read from the CV
+  expectedSalary  Decimal?         @db.Decimal(12, 2)
+  availableFrom   String? /// "one month's notice", "after the Songkran bonus"
+  readyWhen       String? /// POOL: at which stage of the company the person is to be brought in
+  nextContactAt   DateTime? /// POOL: when to get in touch next
+  ownerId         String /// who of HR follows the person
+  attachments     Json             @default("[]") /// [{name, url, kind}] the CV and what else came with it
+  note            String?
+  closedReason    String? /// REJECTED / WITHDREW: why
+  employeeId      String? /// HIRED: the ETH file
+  createdById     String
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  events          CandidateEvent[]
+
+  @@index([entityId, stage])
+  @@index([ownerId, nextContactAt])
+}
+
+/// What happened with a candidate: a stage change, an interview (planned, then its result), a contact, a note.
+model CandidateEvent {
+  id          String    @id @default(cuid())
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id])
+  at          DateTime /// when it happened, or — an interview not held yet — when it is planned
+  kind        String /// STAGE | INTERVIEW | CONTACT | NOTE
+  result      String? /// INTERVIEW: PENDING | PASS | FAIL | HOLD
+  who         String? /// INTERVIEW: who interviews; CONTACT: by which channel
+  note        String?
+  byId        String
+  createdAt   DateTime  @default(now())
+
+  @@index([candidateId, at])
+}
