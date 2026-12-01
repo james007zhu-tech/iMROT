@@ -108,7 +108,23 @@ stop_app() {
   pkill -f "next dev" 2>/dev/null || true
   pkill -f "next start" 2>/dev/null || true
   pkill -f "next-server" 2>/dev/null || true
+  # A server that does not go when asked is killed, and the log says so. One did not (started 2026-11-27 19:10): it
+  # served nothing but kept running the hourly jobs on the code of that day for three days, through every release —
+  # on 2026-12-01 00:11 it wrote December's cash plan before the new program did.
+  local left i
+  for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -f "$APP_PROCS" >/dev/null 2>&1 || break; sleep 1; done
+  left=$(pgrep -f "$APP_PROCS" 2>/dev/null | tr '\n' ' ')
+  if [ -n "$left" ]; then
+    log "still running 10 s after the stop, killing: $left"
+    pkill -9 -f "$APP_PROCS" 2>/dev/null || true
+    sleep 1
+    left=$(pgrep -f "$APP_PROCS" 2>/dev/null | tr '\n' ' ')
+    [ -n "$left" ] && log "COULD NOT STOP: $left"
+  fi
 }
+# what counts as the app (never this script, the build or a one-off tsx run)
+APP_PROCS='next-server|next start|next dev'
+
 
 trap 'stop_app; [ -n "${TUNNEL_PID:-}" ] && kill "$TUNNEL_PID" 2>/dev/null; exit 0' TERM INT
 
