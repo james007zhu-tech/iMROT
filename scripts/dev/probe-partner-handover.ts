@@ -6,6 +6,7 @@
  *   npx tsx scripts/dev/probe-partner-handover.ts
  */
 import { prisma } from "../../src/lib/db";
+import { thaiTaxIdFrom } from "../../src/lib/supplier";
 import { onboardAsset } from "../../src/server/alm";
 import { createServiceOrder, confirmCustomerPo, poLinesFromQuote } from "../../src/server/slm";
 import { receiveEquipment } from "../../src/server/slm-docs";
@@ -28,7 +29,7 @@ async function main() {
   const model = await prisma.model.findFirstOrThrow();
   const mk = (n: number) => onboardAsset({ createdByEmployeeCode: md.code, type: "MOTOR", serialNumber: `HO-${stamp}-${n}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
   const [m1, m2, m3] = [await mk(1), await mk(2), await mk(3)];
-  const a = await createSupplier({ actorCode: md.code, name: `Rayong Rewind ${stamp}`, taxId: `01066${stamp}01`, address: "Rayong" });
+  const a = await createSupplier({ actorCode: md.code, name: `Rayong Rewind ${stamp}`, taxId: thaiTaxIdFrom(`01066${stamp}0`.padEnd(12, "0").slice(0, 12)), address: "Rayong" });
   const b = await createSupplier({ actorCode: md.code, name: `Chonburi Motor ${stamp}`, address: "Chonburi" });
   for (const s of [a, b]) await savePartnerProfile({ code: s.code!, actorCode: md.code, isPartner: true, capabilities: ["MOTOR"], countryCode: "TH" });
 

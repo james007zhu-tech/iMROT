@@ -1240,6 +1240,17 @@ model Supplier {
   paymentMode  SupplierPaymentMode @default(PER_ORDER) /// TH partners: MONTHLY (月结 15 天); others per order (decided 2026-11-08)
   paymentDays  Int? /// MONTHLY: days after month end (15)
   files        Json? /// [{name,url}] — company papers kept on the supplier file (DBD certificate, ภ.พ.20, bank book …), 2026-11-27
+  /// 采购建档实测 (朱总 2026-12-01): what a purchaser needs on the file beyond the company's registration
+  note         String? /// free words: how to order, who to ask, what to watch out for
+  lineId       String?
+  brands       String? /// brands it sells or represents, one line
+  products     String? /// what we buy from it, one line
+  platform     String? /// Taobao, 1688, Lazada, Shopee … when the supplier is a shop on a platform
+  website      String? /// the shop's or the company's link
+  city         String?
+  province     String?
+  postalCode   String?
+  contacts     Json? /// more people than the first: [{name, role, phone, email, line}]
   createdAt    DateTime            @default(now())
 
   quotes   SupplierQuote[]

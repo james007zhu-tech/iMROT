@@ -84,7 +84,7 @@ const TOOLS: ActionTool[] = [
       const files = supplierFiles(i.files);
       const dup = await prisma.supplier.findFirst({ where: { name: { equals: str(i.name)!, mode: "insensitive" } }, select: { code: true, name: true } });
       if (dup) throw new Error(`supplier ${dup.code} ${dup.name} already exists — use update_supplier to add what is new`);
-      const sp = await createSupplier({ actorCode: ctx.employeeCode, name: str(i.name)!, nameLocal: str(i.nameLocal), taxId: str(i.taxId)?.replace(/[\s-]/g, ""), branchCode: str(i.branchCode), address: str(i.address), contactName: str(i.contactName), phone: str(i.phone), email: str(i.email), currency: str(i.currency) ?? "THB", paymentTerms: str(i.paymentTerms), leadTimeDays: num(i.leadTimeDays) });
+      const sp = await createSupplier({ actorCode: ctx.employeeCode, name: str(i.name)!, nameLocal: str(i.nameLocal), taxId: str(i.taxId)?.replace(/[\s-]/g, ""), branchCode: str(i.branchCode), address: str(i.address), contactName: str(i.contactName), phone: str(i.phone), email: str(i.email), currency: str(i.currency), paymentTerms: str(i.paymentTerms), leadTimeDays: num(i.leadTimeDays) });
       if (files.length) await prisma.supplier.update({ where: { id: sp.id }, data: { files } });
       return { ok: true, summary: `${sp.code} ${sp.name}${files.length ? ` + ${files.length} file(s)` : ""}`, href: `/suppliers/${sp.code}`, data: { code: sp.code } };
     } },
@@ -232,7 +232,7 @@ const TOOLS: ActionTool[] = [
       let opened = false;
       if (!sp) {
         if (!str(ns?.name)) throw new Error(`no supplier matches "${q ?? ""}" — give newSupplier, or create it first`);
-        sp = await createSupplier({ actorCode: ctx.employeeCode, name: str(ns!.name)!, nameLocal: str(ns!.nameLocal), taxId: str(ns!.taxId)?.replace(/\D/g, ""), branchCode: str(ns!.branchCode), address: str(ns!.address), contactName: str(ns!.contactName), phone: str(ns!.phone), email: str(ns!.email), currency: str(i.currency) ?? "THB", paymentTerms: str(i.paymentTerms) });
+        sp = await createSupplier({ actorCode: ctx.employeeCode, name: str(ns!.name)!, nameLocal: str(ns!.nameLocal), taxId: str(ns!.taxId)?.replace(/\D/g, ""), branchCode: str(ns!.branchCode), address: str(ns!.address), contactName: str(ns!.contactName), phone: str(ns!.phone), email: str(ns!.email), currency: str(i.currency), paymentTerms: str(i.paymentTerms) });
         opened = true;
       }
       const d = (v: unknown) => (str(v) ? new Date(str(v)!) : undefined);

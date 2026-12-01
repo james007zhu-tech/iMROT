@@ -123,7 +123,7 @@ export const menuOwners = (key: string): Role[] => ROLES6.filter((r) => r !== "M
 const PATH_RULES: [RegExp, (who: Who) => boolean][] = [
   [/^\/fault-codes\/import/, (w) => hasRole(w, "MD")], // 导入只开放给 MD (N-18)
   [/^\/customers\/new/, can.customers],
-  [/^\/suppliers\/new/, can.purchase],
+  [/^\/suppliers\/(new|import)/, can.purchase],
   [/^\/purchasing\/orders\/new/, can.purchase],
   [/^\/purchasing\/inquiries\/new/, is("MD", "PURCHASING", "SALES", "ENGINEER")],
   [/^\/parts\/new/, can.purchase],

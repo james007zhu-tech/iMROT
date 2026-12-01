@@ -17,26 +17,160 @@ import { assertNotLocked } from "@/server/slm";
 import { recomputeMargin, partnerCostByAsset } from "@/server/slm-docs";
 import { paymentTermsText } from "@/lib/srm";
 import { findPart, normPartNo, recordStockDoc, resolveParts, createPart } from "@/server/scm";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { nameKey } from "@/lib/intake";
+import { COLUMNS, cleanContacts, countryCodeOf, countryOfTaxId, currencyFor, emailOk, parseTable, sameSupplier, splitEmails, tableToRows, taxIdProblem, toCsv, webLink, type Contact } from "@/lib/supplier";
 
 const Att = z.object({ name: z.string(), url: z.string(), kind: z.string().optional() });
 
 // ───────────── suppliers ─────────────
+const ContactZ = z.object({ name: z.string().optional(), role: z.string().optional(), phone: z.string().optional(), email: z.string().optional(), line: z.string().optional() });
 export const SupplierInput = z.object({
-  name: z.string().min(1), nameLocal: z.string().optional(), taxId: z.string().optional(), branchCode: z.string().optional(),
+  name: z.string().trim().min(1), nameLocal: z.string().optional(), taxId: z.string().optional(), branchCode: z.string().optional(),
   contactName: z.string().optional(), phone: z.string().optional(), email: z.string().optional(), address: z.string().optional(),
-  currency: z.string().default("THB"), paymentTerms: z.string().optional(), leadTimeDays: z.number().int().optional(),
+  /** left out = the country's own currency (a Chinese supplier is not paid in baht by default) */
+  currency: z.string().optional(), paymentTerms: z.string().optional(), leadTimeDays: z.number().int().min(0).optional(),
+  // 采购建档实测 (朱总 2026-12-01)
+  countryCode: z.string().optional(), note: z.string().optional(), lineId: z.string().optional(), brands: z.string().optional(), products: z.string().optional(),
+  platform: z.string().optional(), website: z.string().optional(), city: z.string().optional(), province: z.string().optional(), postalCode: z.string().optional(),
+  contacts: z.array(ContactZ).optional(),
+  /** the person has seen the supplier of the same name and says this is another company */
+  allowSameName: z.boolean().optional(),
 });
+type SupplierData = z.infer<typeof SupplierInput>;
+const TEXT = ["nameLocal", "branchCode", "contactName", "phone", "address", "paymentTerms", "note", "lineId", "brands", "products", "platform", "city", "province", "postalCode"] as const;
+
+/** Suppliers already on file under the same company name (legal form, spaces and case do not count). */
+export async function sameNameSuppliers(names: (string | undefined | null)[], exceptId?: string) {
+  const all = await prisma.supplier.findMany({ where: exceptId ? { id: { not: exceptId } } : {}, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, nameLocal: true } });
+  const mine = names.filter(Boolean);
+  return all.filter((x) => mine.some((n) => sameSupplier(n, x.name) || sameSupplier(n, x.nameLocal)));
+}
+
+/**
+ * What goes on the supplier's file, checked the same way whoever writes it (the form, the import, a quote, the assistant):
+ * the country decides the currency when none is given; a tax number must pass its country's check; e-mails are one to a
+ * field (several typed together become further contacts); the link is one a person can press.
+ */
+function supplierFile(d: SupplierData, before?: { taxId: string | null; countryCode: string; currency: string }) {
+  const squashed = d.taxId?.replace(/[\s-]/g, "") || undefined;
+  const said = d.countryCode ? countryCodeOf(d.countryCode) : null;
+  if (d.countryCode && !said) throw new Error(`COUNTRY_UNKNOWN:${d.countryCode}`);
+  const country = said ?? before?.countryCode ?? countryOfTaxId(squashed) ?? "TH";
+  const taxId = country === "TH" || country === "CN" ? squashed?.toUpperCase() : d.taxId?.trim() || undefined;
+  // a country nobody stated is checked only when the number has that country's shape (the rule of the intake)
+  if (taxId && (taxId !== before?.taxId || country !== before?.countryCode) && (said || before || /^\d{13}$/.test(taxId))) { const bad = taxIdProblem(country, taxId); if (bad) throw new Error(`${bad}:${taxId}`); }
+  const mails = splitEmails(d.email);
+  const people = cleanContacts(d.contacts ?? []);
+  const wrong = [...mails.bad, ...people.map((c) => c.email).filter((e): e is string => !!e && !emailOk(e))];
+  if (wrong.length) throw new Error(`EMAIL_BAD:${wrong.join(", ")}`);
+  for (const e of mails.good.slice(1)) if (!people.some((c) => c.email?.toLowerCase() === e)) people.push({ email: e });
+  const website = d.website?.trim() ? webLink(d.website) : null;
+  if (d.website?.trim() && !website) throw new Error(`WEBSITE_BAD:${d.website.trim().slice(0, 80)}`);
+  const text = Object.fromEntries(TEXT.map((k) => [k, d[k]?.trim() || null])) as Record<(typeof TEXT)[number], string | null>;
+  return {
+    ...text, name: d.name, taxId: taxId ?? null, branchCode: text.branchCode ?? (country === "TH" && taxId ? "00000" : null), email: mails.good[0] ?? null, website,
+    countryCode: country, currency: (d.currency?.trim() || before?.currency || currencyFor(country)).toUpperCase(), leadTimeDays: d.leadTimeDays ?? null,
+    contacts: people.length ? (people as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+  };
+}
+
 export async function createSupplier(input: z.input<typeof SupplierInput> & { actorCode: string }) {
   await actorWith(input.actorCode, can.purchase); // 六角色: 供应商归 PUR
   const { actorCode, ...rest } = input;
   const d = SupplierInput.parse(rest);
-  if (d.taxId && (await prisma.supplier.findUnique({ where: { taxId: d.taxId } }))) throw new Error(`SUPPLIER_EXISTS:${d.taxId}`);
+  const data = supplierFile(d);
+  if (data.taxId && (await prisma.supplier.findUnique({ where: { taxId: data.taxId } }))) throw new Error(`SUPPLIER_EXISTS:${data.taxId}`);
+  // 查重 (朱总 2026-12-01): the same company is one file — refused with the file that exists, unless the person says it is another company
+  if (!d.allowSameName) { const [same] = await sameNameSuppliers([d.name, d.nameLocal]); if (same) throw new Error(`SUPPLIER_SAME_NAME:${same.code ?? ""} ${same.name}`.trim()); }
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } });
   return prisma.$transaction(async (tx) => {
     const code = await allocateNumber(tx, { prefix: "S", createdByEmployeeCode: actor.code, entityId: actor.entityId });
-    return tx.supplier.create({ data: { ...d, code, entityId: actor.entityId, taxId: d.taxId || undefined } });
+    const made = await tx.supplier.create({ data: { ...data, taxId: data.taxId ?? undefined, code, entityId: actor.entityId } });
+    await tx.auditLog.create({ data: { actorId: actor.id, action: "SUPPLIER_CREATED", target: code } });
+    return made;
   });
+}
+
+/** The supplier's file changed by a person: the same checks as a new one, and the audit says which fields moved. */
+export async function updateSupplier(input: z.input<typeof SupplierInput> & { actorCode: string; id: string }) {
+  const actor = await actorWith(input.actorCode, can.purchase);
+  const { actorCode: _a, id, ...rest } = input;
+  const d = SupplierInput.parse(rest);
+  const old = await prisma.supplier.findUniqueOrThrow({ where: { id } });
+  const data = supplierFile(d, old);
+  if (data.taxId && data.taxId !== old.taxId && (await prisma.supplier.findUnique({ where: { taxId: data.taxId } }))) throw new Error(`SUPPLIER_EXISTS:${data.taxId}`);
+  const renamed = nameKey(d.name) !== nameKey(old.name) || nameKey(d.nameLocal) !== nameKey(old.nameLocal);
+  if (renamed && !d.allowSameName) { const [same] = await sameNameSuppliers([d.name, d.nameLocal], id); if (same) throw new Error(`SUPPLIER_SAME_NAME:${same.code ?? ""} ${same.name}`.trim()); }
+  const changed = Object.keys(data).filter((k) => JSON.stringify((old as Record<string, unknown>)[k] ?? null) !== JSON.stringify((data as Record<string, unknown>)[k] === Prisma.DbNull ? null : ((data as Record<string, unknown>)[k] ?? null)));
+  const saved = await prisma.supplier.update({ where: { id }, data });
+  if (changed.length) await audit(actor.id, "SUPPLIER_UPDATED", saved.code ?? saved.id, { fields: changed });
+  return saved;
+}
+
+/** The note on the supplier's file, written where it is read (the supplier's page). */
+export async function saveSupplierNote(input: { code: string; actorCode: string; note: string }) {
+  const actor = await actorWith(input.actorCode, can.purchase);
+  const saved = await prisma.supplier.update({ where: { code: input.code }, data: { note: input.note.trim() || null } });
+  await audit(actor.id, "SUPPLIER_UPDATED", input.code, { fields: ["note"] });
+  return saved;
+}
+
+/**
+ * 从询价单带进来 (朱总 2026-12-01): the supplier a quote came from. On file already (by tax number, then by name) → that
+ * one; otherwise the file is opened from what the quote says, so nobody types a supplier twice.
+ */
+export async function supplierForQuote(input: { actorCode: string; name: string; taxId?: string; currency?: string; inquiryNo?: string }) {
+  await actorWith(input.actorCode, can.purchase);
+  const taxId = input.taxId?.replace(/[\s-]/g, "").toUpperCase() || undefined;
+  const known = (taxId ? await prisma.supplier.findUnique({ where: { taxId } }) : null) ?? (await sameNameSuppliers([input.name]))[0];
+  if (known) return { supplier: await prisma.supplier.findUniqueOrThrow({ where: { id: known.id } }), created: false };
+  const country = countryOfTaxId(taxId) ?? ({ CNY: "CN", JPY: "JP", THB: "TH" } as Record<string, string>)[input.currency ?? ""];
+  return { supplier: await createSupplier({ actorCode: input.actorCode, name: input.name, taxId, countryCode: country, currency: input.currency, note: input.inquiryNo ? `← ${input.inquiryNo}` : undefined }), created: true };
+}
+
+// ───────────── 批量导入 ─────────────
+export interface ImportLine { line: number; name: string; status: "new" | "exists" | "twice" | "problem" | "created"; code?: string; problem?: string }
+/**
+ * 批量导入 (朱总 2026-12-01): a table pasted from a spreadsheet or a CSV file. Shown first (commit false), written only
+ * when the person says so. A supplier already on file — same tax number or same name — is left as it is and named;
+ * a row with a problem is named with its problem and the others still go in.
+ */
+export async function importSuppliers(input: { actorCode: string; text: string; commit?: boolean }): Promise<{ rows: ImportLine[]; unknown: string[] }> {
+  await actorWith(input.actorCode, can.purchase);
+  const { rows, unknown } = tableToRows(parseTable(input.text));
+  if (!rows.length) throw new Error("IMPORT_EMPTY");
+  if (rows.length > 500) throw new Error(`IMPORT_TOO_MANY:${rows.length}`);
+  const all = await prisma.supplier.findMany({ orderBy: { code: "asc" }, select: { code: true, name: true, nameLocal: true, taxId: true } });
+  const seen: { name: string; nameLocal?: string; taxId?: string }[] = [], out: ImportLine[] = [];
+  for (const [i, r] of rows.entries()) {
+    const line = i + 2, name = r.name?.trim() || r.nameLocal?.trim() || "";
+    const put = (status: ImportLine["status"], more: Partial<ImportLine> = {}) => out.push({ line, name, status, ...more });
+    if (!name) { put("problem", { problem: "NAME_MISSING" }); continue; }
+    const taxId = r.taxId?.replace(/[\s-]/g, "").toUpperCase() || undefined;
+    const on = all.find((x) => (taxId && x.taxId === taxId) || sameSupplier(name, x.name) || sameSupplier(name, x.nameLocal) || sameSupplier(r.nameLocal, x.name) || sameSupplier(r.nameLocal, x.nameLocal));
+    if (on) { put("exists", { code: on.code ?? undefined }); continue; }
+    if (seen.some((x) => (taxId && x.taxId === taxId) || sameSupplier(name, x.name) || sameSupplier(name, x.nameLocal))) { put("twice"); continue; }
+    const lead = r.leadTimeDays ? Number(r.leadTimeDays.replace(/[^\d.]/g, "")) : undefined;
+    const data = { ...r, name, taxId, leadTimeDays: lead != null && Number.isFinite(lead) ? Math.round(lead) : undefined };
+    try {
+      const parsed = SupplierInput.parse(data);
+      supplierFile(parsed); // the checks of the form, before anything is written
+      if (input.commit) { const made = await createSupplier({ ...data, actorCode: input.actorCode }); put("created", { code: made.code ?? undefined }); }
+      else put("new");
+      seen.push({ name, nameLocal: r.nameLocal, taxId });
+    } catch (e) { put("problem", { problem: (e as Error).message.slice(0, 120) }); }
+  }
+  if (input.commit) { const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } }); await audit(actor.id, "SUPPLIERS_IMPORTED", "suppliers", { created: out.filter((x) => x.status === "created").length, rows: rows.length }); }
+  return { rows: out, unknown };
+}
+
+/** The suppliers as a table that the import reads back (column names are the import's own). */
+export async function exportSuppliers(actorCode: string): Promise<string> {
+  await actorWith(actorCode, can.purchasing);
+  const all = await prisma.supplier.findMany({ orderBy: { code: "asc" } });
+  const people = (c: unknown) => (Array.isArray(c) ? (c as Contact[]).map((x) => [x.name, x.role, x.phone, x.email, x.line].filter(Boolean).join(" / ")).join("; ") : "");
+  return toCsv([["code", ...COLUMNS, "contacts", "isPartner"], ...all.map((s) => [s.code ?? "", ...COLUMNS.map((c) => (s as Record<string, unknown>)[c] ?? ""), people(s.contacts), s.isPartner ? "yes" : ""])]);
 }
 
 // ───────────── PRTH ─────────────

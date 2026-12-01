@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
-import { addSupplierQuote, createPurchaseOrder, selectSupplierQuote, type InquiryLine } from "@/server/purchasing";
+import { addSupplierQuote, createPurchaseOrder, selectSupplierQuote, supplierForQuote, type InquiryLine } from "@/server/purchasing";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { Flash } from "@/components/Flash";
@@ -43,7 +43,11 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
       if (!qlines.length) throw new Error("QUOTE_NEEDS_LINE");
       const vatTyped = str(f, "vatRate");
       const vat = vatTyped != null && Number(vatTyped) >= 1 ? String(Number(vatTyped) / 100) : vatTyped; // typed as per cent (7); a fraction (0.07) still reads
-      await addSupplierQuote({ inquiryNo: no, actorCode: me.code, supplierId: String(f.get("supplierId")), quoteNo: str(f, "quoteNo"), quoteDate: str(f, "quoteDate") ? new Date(str(f, "quoteDate")!) : undefined, validUntil: str(f, "validUntil") ? new Date(str(f, "validUntil")!) : undefined, currency: str(f, "currency") ?? "THB", vatRate: vat ? Number(vat) : undefined, leadTimeDays: str(f, "leadTime") ? Number(str(f, "leadTime")) : undefined, paymentTerms: str(f, "paymentTerms"), warrantyDays: str(f, "warrantyDays") ? Number(str(f, "warrantyDays")) : undefined, solution: str(f, "solution"), lines: qlines, attachments: JSON.parse(String(f.get("attachments") || "[]")) });
+      // 从询价单带进来 (朱总 2026-12-01): a supplier that is not on file yet is filed from the quote, in the same save
+      let supplierId = str(f, "supplierId");
+      if (!supplierId && str(f, "supplier") && !sub) supplierId = (await supplierForQuote({ actorCode: me.code, name: str(f, "supplier")!, taxId: str(f, "supplierTaxId"), currency: str(f, "currency"), inquiryNo: no })).supplier.id;
+      if (!supplierId) throw new Error("QUOTE_NEEDS_SUPPLIER");
+      await addSupplierQuote({ inquiryNo: no, actorCode: me.code, supplierId, quoteNo: str(f, "quoteNo"), quoteDate: str(f, "quoteDate") ? new Date(str(f, "quoteDate")!) : undefined, validUntil: str(f, "validUntil") ? new Date(str(f, "validUntil")!) : undefined, currency: str(f, "currency") ?? "THB", vatRate: vat ? Number(vat) : undefined, leadTimeDays: str(f, "leadTime") ? Number(str(f, "leadTime")) : undefined, paymentTerms: str(f, "paymentTerms"), warrantyDays: str(f, "warrantyDays") ? Number(str(f, "warrantyDays")) : undefined, solution: str(f, "solution"), lines: qlines, attachments: JSON.parse(String(f.get("attachments") || "[]")) });
       return { ok: no, to: `/purchasing/inquiries/${no}` };
     }, `/purchasing/inquiries/${no}`);
   }
@@ -116,7 +120,9 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         <form id="q" action={addQuote}>
           <Card title={u("addSupplierQuote")}>
             <Grid>
-              <Field label={u("supplier")} required><select name="supplierId" required className={inputCls}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</select></Field>
+              <Field label={u("supplier")} required><select name="supplierId" required={sub} className={inputCls}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</select></Field>
+              {!sub && <Field label={u("supNewOnQuote")}><input name="supplier" className={inputCls} /></Field>}
+              {!sub && <Field label={u("supNewTaxId")}><input name="supplierTaxId" className={`${inputCls} font-mono`} /></Field>}
               <Field label={u("quoteNo")}><input name="quoteNo" className={`${inputCls} font-mono`} /></Field>
               <Field label={u("quoteDate")}><input name="quoteDate" type="date" defaultValue={localIso(new Date())!.slice(0, 10)} className={inputCls} /></Field>
               <Field label={u("validUntil")}><input name="validUntil" type="date" className={inputCls} /></Field>

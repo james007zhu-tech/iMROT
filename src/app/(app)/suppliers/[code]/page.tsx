@@ -6,25 +6,66 @@ import { prisma } from "@/lib/db";
 import { averageScore, ratingScore } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
-import { savePartnerAction } from "./actions";
+import { saveNoteAction, savePartnerAction } from "./actions";
+import { getLocale } from "next-intl/server";
+import { currentEmployee } from "@/server/auth";
+import { can } from "@/lib/caps";
+import { webLink, type Contact } from "@/lib/supplier";
 import { defaultPaymentMode } from "@/lib/srm";
 
 export const dynamic = "force-dynamic";
 const ASSET_TYPES = ["MOTOR", "VFD", "PLC", "PANEL", "DRIVE_TRAIN", "SENSOR", "OTHER"] as const;
 
-/** Supplier file: partner profile (合作维修 — what it repairs, payment terms), ratings, purchase orders, payables. */
+/**
+ * Supplier file. First what a purchaser opens it for (朱总 2026-12-01: 详情页要直接看到基本资料和备注，不用点「编辑」):
+ * the note, the people and how to reach them, what it sells and where its shop is. Then the partner profile (合作维修 — what it repairs, payment terms), ratings, purchase orders, payables. */
 export default async function SupplierPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const [{ code }, { ok, error }] = await Promise.all([params, searchParams]);
   const [t, u, tPo] = await Promise.all([getTranslations("common"), getTranslations("ui"), getTranslations("poStatus")]);
   const s = await prisma.supplier.findUnique({ where: { code }, include: { ratings: { orderBy: { createdAt: "desc" }, include: { purchaseOrder: { select: { no: true } }, by: { select: { name: true } } } }, orders: { orderBy: { createdAt: "desc" }, take: 30, include: { serviceOrder: { select: { no: true } } } }, invoices: { orderBy: { dueDate: "asc" }, include: { purchaseOrder: { select: { no: true } } } } } });
   if (!s) notFound();
+  const [me, locale] = await Promise.all([currentEmployee(), getLocale()]);
+  const mayEdit = can.purchase(me);
+  const people = (s.contacts as Contact[] | null) ?? [];
+  const link = webLink(s.website);
+  const place = [s.address, s.city, s.province, s.postalCode].filter(Boolean).join(", ");
+  const country = `${s.countryCode} · ${new Intl.DisplayNames([locale], { type: "region" }).of(s.countryCode) ?? ""}`;
+  // one row per thing known — an empty field is not a row
+  const facts: [string, React.ReactNode][] = ([
+    [u("nameLocal"), s.nameLocal], [t("country"), country], [t("taxId"), s.taxId ? <span className="font-mono">{s.taxId}{s.branchCode ? ` · ${s.branchCode}` : ""}</span> : null],
+    [t("currency"), s.currency], [u("paymentTerms"), s.paymentTerms], [u("leadTime"), s.leadTimeDays != null ? `${s.leadTimeDays} d` : null],
+    [u("supBrands"), s.brands], [u("supProducts"), s.products], [u("supPlatform"), s.platform],
+    [u("supWebsite"), link ? <a href={link} target="_blank" rel="noreferrer" className="break-all text-blue hover:underline">{s.website}</a> : null], [t("address"), place],
+  ] as [string, React.ReactNode][]).filter(([, v]) => v);
   const avg = averageScore(s.ratings);
   const extra = s.capabilities.filter((c) => !(ASSET_TYPES as readonly string[]).includes(c)).join(", ");
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/suppliers", label: u("suppliers") }} title={<span><span className="font-mono">{s.code}</span> {s.name}</span>} badge={<>{s.isPartner && <Tag>{u("partnerRepair")}</Tag>}{avg != null && <Tag>{u("partnerScore")} {avg}</Tag>}</>}
-        actions={<Link href={`/suppliers/new?id=${s.id}`} className={btnGhost}>{t("edit")}</Link>} />
+        actions={mayEdit ? <Link href={`/suppliers/new?id=${s.id}`} className={btnGhost}>{t("edit")}</Link> : undefined} />
       <Flash ok={ok} error={error} />
+      <Card title={u("supNote")} accent={!!s.note}>
+        {mayEdit ? (
+          <form action={saveNoteAction.bind(null, code)} className="space-y-2">
+            <textarea name="note" rows={s.note ? Math.min(8, Math.max(2, s.note.split("\n").length + 1)) : 2} defaultValue={s.note ?? ""} placeholder={u("supNoteHint")} className={inputCls} />
+            <div className="text-right"><button className={`${btnGhost} !min-h-9 !px-3`}>{t("save")}</button></div>
+          </form>
+        ) : <p className="whitespace-pre-line text-sm">{s.note || "—"}</p>}
+      </Card>
+      <Card title={u("supBasics")}>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm md:grid-cols-2">
+          {facts.map(([k, v]) => <div key={k} className="flex gap-3"><dt className="w-32 shrink-0 text-navy/65">{k}</dt><dd className="min-w-0 flex-1">{v}</dd></div>)}
+        </dl>
+      </Card>
+      <Card title={u("supContactCard")}>
+        {s.contactName || s.phone || s.email || s.lineId || people.length ? (
+          <Table head={[u("contactName"), u("supRole"), t("phone"), t("email"), "LINE"]}>
+            {[{ name: s.contactName, phone: s.phone, email: s.email, line: s.lineId } as Contact, ...people].filter((c) => c.name || c.phone || c.email || c.line).map((c, i) => (
+              <tr key={i}><td className="whitespace-nowrap">{c.name ?? ""}</td><td>{c.role ?? ""}</td><td className="whitespace-nowrap">{c.phone ? <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} className="text-blue hover:underline">{c.phone}</a> : ""}</td><td>{c.email ? <a href={`mailto:${c.email}`} className="text-blue hover:underline">{c.email}</a> : ""}</td><td className="whitespace-nowrap">{c.line ?? ""}</td></tr>
+            ))}
+          </Table>
+        ) : <p className="text-sm text-navy/60">{u("supNoContact")}</p>}
+      </Card>
       {Array.isArray(s.files) && s.files.length > 0 && <Card title={u("supplierPapers")}>
         <ul className="space-y-1 text-sm">{(s.files as { name: string; url: string }[]).map((f) => <li key={f.url}><a href={f.url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{f.name}</a></li>)}</ul>
       </Card>}
@@ -32,9 +73,9 @@ export default async function SupplierPage({ params, searchParams }: { params: P
         <form action={savePartnerAction.bind(null, code)} className="space-y-3">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="isPartner" defaultChecked={s.isPartner} /> {u("isPartner")}</label>
           <Field label={u("capabilities")}><div className="flex flex-wrap gap-3 text-sm">{ASSET_TYPES.map((x) => <label key={x} className="flex items-center gap-1"><input type="checkbox" name="cap" value={x} defaultChecked={s.capabilities.includes(x)} /> {t(x)}</label>)}</div></Field>
-          <Grid cols={4}>
+          <input type="hidden" name="countryCode" value={s.countryCode} />
+          <Grid cols={3}>
             <Field label={u("capabilitiesExtra")}><input name="extraCapabilities" defaultValue={extra} placeholder="CNC, SERVO" className={inputCls} /></Field>
-            <Field label={u("countryCode")}><input name="countryCode" defaultValue={s.countryCode} maxLength={2} className={`${inputCls} font-mono uppercase`} /></Field>
             <Field label={u("paymentMode")}><select name="paymentMode" defaultValue={s.isPartner ? s.paymentMode : defaultPaymentMode(s.countryCode)} className={inputCls}><option value="MONTHLY">{u("pay_MONTHLY")}</option><option value="PER_ORDER">{u("pay_PER_ORDER")}</option></select></Field>
             <Field label={u("paymentDays")}><input name="paymentDays" type="number" min="0" defaultValue={s.paymentDays ?? (!s.isPartner && defaultPaymentMode(s.countryCode) === "MONTHLY" ? 15 : "")} placeholder="15" className={inputCls} /></Field>
           </Grid>

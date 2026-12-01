@@ -7,6 +7,7 @@
  *   npx tsx scripts/dev/probe-partner-repair.ts
  */
 import { prisma } from "../../src/lib/db";
+import { thaiTaxIdFrom } from "../../src/lib/supplier";
 import { onboardAsset } from "../../src/server/alm";
 import { createServiceOrder, confirmCustomerPo, poLinesFromQuote } from "../../src/server/slm";
 import { createInspection, receiveEquipment, missingForAcceptance } from "../../src/server/slm-docs";
@@ -37,7 +38,7 @@ async function main() {
   });
   const model = await prisma.model.findFirstOrThrow();
   const motor = await onboardAsset({ createdByEmployeeCode: md.code, type: "MOTOR", serialNumber: `MOT-${stamp}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
-  const th = await createSupplier({ actorCode: md.code, name: `Rayong Rewind ${stamp}`, taxId: `01055${stamp}01`, address: "Rayong", contactName: "Khun Somchai", phone: "081" });
+  const th = await createSupplier({ actorCode: md.code, name: `Rayong Rewind ${stamp}`, taxId: thaiTaxIdFrom(`01055${stamp}0`.padEnd(12, "0").slice(0, 12)), address: "Rayong", contactName: "Khun Somchai", phone: "081" });
   const cn = await createSupplier({ actorCode: md.code, name: `Ningbo Motor Works ${stamp}`, address: "Ningbo" });
   await savePartnerProfile({ code: th.code!, actorCode: md.code, isPartner: true, capabilities: ["motor", "CNC"], countryCode: "TH" });
   await savePartnerProfile({ code: cn.code!, actorCode: md.code, isPartner: true, capabilities: ["MOTOR"], countryCode: "CN" });
