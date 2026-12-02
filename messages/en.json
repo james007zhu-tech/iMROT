@@ -3382,7 +3382,13 @@
     "alsoSupplier": "This company is also our supplier",
     "alsoCustomer": "This company is also our customer",
     "fileAsSupplier": "File it as a supplier too",
-    "fileAsCustomer": "File it as a customer too"
+    "fileAsCustomer": "File it as a customer too",
+    "binLabel": "Location",
+    "binFilterPh": "Location, e.g. A or A-03",
+    "binAll": "All (by location)",
+    "binNone": "No location yet",
+    "binSheet": "Count sheet",
+    "err_BIN_TOO_LONG": "The location is too long (40 characters at most)"
   },
   "role": {
     "MD": "MD Managing Director",

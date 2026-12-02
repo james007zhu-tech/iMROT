@@ -44,19 +44,22 @@ async function ownOrders(me: Me): Promise<Prisma.ServiceOrderWhereInput> {
  */
 export async function customerScope(_me?: Me): Promise<Prisma.CustomerWhereInput> { return {}; }
 
-/** The customers whose own data this person works with: MD and finance all; Sales their own; the shop floor those of their orders; HR and PUR none. */
+/**
+ * The customers whose own data (people, terms, papers, machines) this person works with.
+ * 朱总 2026-12-02 09:02: "所有可以操作 ERTH 和 INTH 的人，都可以看到所有的客户信息，工程师不分客户的" — whoever the menu table
+ * lets work with receiving notes and inspections (MD, Sales, engineers) works with every customer; so do MD and
+ * finance as before. HR and PUR: none. Which ORDERS a person sees is another matter (orderScope).
+ */
 export async function ownCustomers(me: Me): Promise<Prisma.CustomerWhereInput> {
-  if (can.customersAll(me)) return {};
-  const or: Prisma.CustomerWhereInput[] = [];
-  if (hasRole(me, "SALES")) or.push({ salesId: me.id });
-  if (hasRole(me, "SALES", "ENGINEER")) or.push({ serviceOrders: { some: await ownOrders(me) } });
-  return or.length ? { OR: or } : { id: NONE };
+  if (can.customersAll(me) || (menuAllows(me, "receiving") && menuAllows(me, "inspectionReports"))) return {};
+  return { id: NONE };
 }
 
 /** Assets (machines) this person may see: those of the customers they may see. */
 export async function assetScope(me: Me): Promise<Prisma.AssetWhereInput> {
   if (can.customersAll(me)) return {};
   const c = await ownCustomers(me);
+  if (!Object.keys(c).length) return {}; // works with every customer: every machine, also the ones no customer is named on
   return "id" in c && c.id === NONE ? { id: NONE } : { OR: [{ customer: c }, { orderLinks: { some: { serviceOrder: await ownOrders(me) } } }] };
 }
 

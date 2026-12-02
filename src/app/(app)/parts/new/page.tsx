@@ -18,7 +18,7 @@ export default async function NewPart({ searchParams }: { searchParams: Promise<
   async function save(f: FormData) {
     "use server";
     await guarded(async () => {
-      const p = await createPart({ brandCode: String(f.get("brandCode") || "") || undefined, vendorPartNo: String(f.get("vendorPartNo") || ""), name: String(f.get("name") || ""), nameLocal: String(f.get("nameLocal") || "") || undefined, unit: String(f.get("unit") || "pcs"), safetyStock: f.get("safetyStock") ? Number(f.get("safetyStock")) : undefined });
+      const p = await createPart({ brandCode: String(f.get("brandCode") || "") || undefined, vendorPartNo: String(f.get("vendorPartNo") || ""), name: String(f.get("name") || ""), nameLocal: String(f.get("nameLocal") || "") || undefined, unit: String(f.get("unit") || "pcs"), safetyStock: f.get("safetyStock") ? Number(f.get("safetyStock")) : undefined , binLocation: String(f.get("binLocation") || "") || undefined });
       return { ok: p.sku, to: backTo };
     }, "/parts/new");
   }
@@ -37,6 +37,7 @@ export default async function NewPart({ searchParams }: { searchParams: Promise<
             <Field label={u("nameLocal")}><input name="nameLocal" className={inputCls} /></Field>
             <Field label={t("unit")}><input name="unit" defaultValue="pcs" className={inputCls} /></Field>
             <Field label={u("safetyStock")}><input name="safetyStock" type="number" className={inputCls} /></Field>
+            <Field label={u("binLabel")}><input name="binLocation" placeholder="A-03-2" className={`${inputCls} font-mono uppercase`} /></Field>
           </Grid>
         </Card>
       </form>

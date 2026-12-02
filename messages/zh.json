@@ -3382,7 +3382,13 @@
     "alsoSupplier": "这家公司也是我们的供应商",
     "alsoCustomer": "这家公司也是我们的客户",
     "fileAsSupplier": "同时建为供应商",
-    "fileAsCustomer": "同时建为客户"
+    "fileAsCustomer": "同时建为客户",
+    "binLabel": "库位",
+    "binFilterPh": "库位，如 A 或 A-03",
+    "binAll": "全部（按库位排）",
+    "binNone": "未设库位",
+    "binSheet": "盘点表",
+    "err_BIN_TOO_LONG": "库位太长（最多 40 个字符）"
   },
   "role": {
     "MD": "MD 董事总经理",

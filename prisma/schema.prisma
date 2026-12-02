@@ -1178,6 +1178,8 @@ model Part {
   lastCostCurrency String?
   substitutes      Json? /// [sku, …]
   safetyStock      Int?
+  /// 库位 (朱总 2026-12-02): where the part lies in the store — shelf, row, level as written on the shelf (A-03-2). Stock is counted shelf by shelf.
+  binLocation      String?
 
   bomLines   ModelPart[]
   quoteLines QuoteLine[]

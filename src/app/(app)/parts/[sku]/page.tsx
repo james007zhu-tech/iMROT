@@ -14,6 +14,7 @@ import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { Flash } from "@/components/Flash";
 import { Table } from "@/components/ui";
+import { setBinAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function PartPage({ params, searchParams }: { params: Promi
   return (
     <div className="space-y-4">
       <Flash ok={ok} error={error} />
+      <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-navy/65">{u("binLabel")}</span>{can.stock(me) ? <form action={setBinAction.bind(null, part.sku, partHref(part.sku))} data-nodraft className="flex items-center gap-1"><input name="binLocation" defaultValue={part.binLocation ?? ""} placeholder="A-03-2" aria-label={u("binLabel")} className="h-9 w-32 rounded-md border border-navy/35 px-2 font-mono uppercase" /><button className="h-9 rounded-md border border-navy/35 px-3 text-xs font-semibold text-navy hover:bg-navy/5">{t("save")}</button></form> : <b className="font-mono">{part.binLocation ?? "—"}</b>}</div>
       <div className="flex items-center gap-3"><Link href="/parts" className="text-sm text-blue">← {t("nav_scm")}</Link><h1 className="font-mono text-2xl font-bold">{part.sku}</h1><span>{part.name}</span><span className="rounded bg-blue/8 px-2 py-0.5 text-sm">{t("onHand")} {onHand}{byWh.size > 1 ? `（${[...byWh].map(([w, n]) => `${w} ${n}`).join(" · ")}）` : ""}</span>{seeCost && part.lastCost != null && <span className="text-sm text-navy/70">{t("lastCost")} {part.lastCostCurrency} {Number(part.lastCost).toFixed(2)}</span>}{seeCost && f && <span className="text-sm font-semibold text-navy">{u("stockValue")} {f.value.toFixed(2)}</span>}</div>
       {seeCost && f && f.batches.some((b) => b.left > 1e-9) && <section className="rounded-xl border bg-white p-4"><h2 className="mb-2 font-bold text-navy">{u("fifoBatches")}</h2>
         <Table head={[u("fifoBatch"), u("time"), u("fifoLeft"), u("unitCost"), t("amount")]}>{f.batches.filter((b) => b.left > 1e-9).map((b, i) => <tr key={b.inId + i}><td><Link href={`/parts/movement/${b.inNo}`} className="font-mono text-blue hover:underline">{b.inNo}</Link>{i === 0 ? <span className="ml-2 rounded bg-tint px-1.5 py-0.5 text-[11px] text-navy">{u("fifoNext")}</span> : null}</td><td className="whitespace-nowrap">{localIso(b.date)!.slice(0, 10)}</td><td className="tabular-nums">{b.left} / {b.qty}</td><td className="tabular-nums">{b.cost.toFixed(2)}</td><td className="text-right tabular-nums">{(b.left * b.cost).toFixed(2)}</td></tr>)}</Table></section>}

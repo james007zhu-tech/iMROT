@@ -3,6 +3,7 @@
  * Parts are keyed by brand + vendor part no, never by customer, so the same SKU can be matched across customers.
  */
 import { assertNotSettled } from "./job-cost";
+import { cleanBin } from "@/lib/bin";
 import { can, hasRole } from "@/lib/caps";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -252,12 +253,25 @@ export async function assetsUsingPart(partSku: string) {
 }
 
 /** New part number: SKU = brand code + vendor part no (so the same part matches across customers). */
-export async function createPart(input: { brandCode?: string; vendorPartNo: string; name: string; nameLocal?: string; unit?: string; safetyStock?: number }) {
+export async function createPart(input: { brandCode?: string; vendorPartNo: string; name: string; nameLocal?: string; unit?: string; safetyStock?: number; binLocation?: string }) {
   const vendor = input.vendorPartNo.trim();
   if (!vendor) throw new Error("vendor part number is required");
   const brand = input.brandCode ? await prisma.brand.findUnique({ where: { code: input.brandCode } }) : null;
   const sku = `${brand?.code ?? "GEN"}-${vendor}`;
-  return prisma.part.create({ data: { sku, brandId: brand?.id, vendorPartNo: vendor, name: input.name, nameLocal: input.nameLocal, unit: input.unit ?? "pcs", safetyStock: input.safetyStock } });
+  return prisma.part.create({ data: { sku, brandId: brand?.id, vendorPartNo: vendor, name: input.name, nameLocal: input.nameLocal, unit: input.unit ?? "pcs", safetyStock: input.safetyStock, binLocation: cleanBin(input.binLocation) } });
+}
+
+/** 库位 (朱总 2026-12-02): where the part lies in the store — set by who handles stock (MD, purchasing, engineers), audited. Empty = no place yet. */
+export async function setPartBin(input: { sku: string; actorCode: string; binLocation: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!actor.active || !can.stock(actor)) throw new Error("NO_PERMISSION");
+  const part = await prisma.part.findUniqueOrThrow({ where: { sku: input.sku } });
+  const bin = cleanBin(input.binLocation);
+  if (bin && bin.length > 40) throw new Error("BIN_TOO_LONG");
+  if (bin === part.binLocation) return part;
+  const saved = await prisma.part.update({ where: { id: part.id }, data: { binLocation: bin } });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "PART_BIN_SET", target: part.sku, detail: { from: part.binLocation, to: bin } } });
+  return saved;
 }
 
 
