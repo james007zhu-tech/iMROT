@@ -39,9 +39,9 @@ function compare(exp, got) {
   const miss = [];
   let n = 0;
   for (const [k, want] of Object.entries(exp)) {
-    if (k === "lines") {
-      n++; if ((got.lines ?? []).length !== want.length) { miss.push(`lines: ${got.lines?.length} read, ${want.length} printed`); continue; }
-      want.forEach((w, i) => { for (const [f, v] of Object.entries(w)) { n++; const g = got.lines[i][f]; const ok = typeof v === "number" ? Math.abs((g ?? NaN) - v) < 0.005 : squash(g) === squash(v); if (!ok) miss.push(`lines.${i}.${f}: read ${JSON.stringify(g)}, printed ${JSON.stringify(v)}`); } });
+    if (k === "lines" || k === "machines") {
+      n++; if ((got[k] ?? []).length !== want.length) { miss.push(`${k}: ${got[k]?.length} read, ${want.length} printed`); continue; }
+      want.forEach((w, i) => { for (const [f, v] of Object.entries(w)) { n++; const g = got[k][i][f]; const ok = typeof v === "number" ? Math.abs((g ?? NaN) - v) < 0.005 : squash(g) === squash(v); if (!ok) miss.push(`${k}.${i}.${f}: read ${JSON.stringify(g)}, printed ${JSON.stringify(v)}`); } });
       continue;
     }
     n++;

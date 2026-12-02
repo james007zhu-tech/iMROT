@@ -95,7 +95,7 @@ export async function intake(files: IntakeFile[], text: string | undefined, acto
   const plates: Plate[] = [], plateFiles: string[] = [];
   for (const d of first.documents) {
     const names = d.files.map((i) => files[i]?.name).filter(Boolean);
-    if (d.kind === "OTHER" || d.confidence < 0.6) { unknown.push(...names); continue; }
+    if (d.kind === "OTHER" || d.kind === "ITEM_LIST" || d.kind === "REPAIR_LIST" || d.confidence < 0.6) { unknown.push(...names); continue; } // the two lists are handled where a customer hands them in (the portal), not as a card here yet
     if (d.kind === "NAMEPLATE") {
       const other = second?.documents.find((x) => x.kind === d.kind && x.files.join() === d.files.join());
       const unsure = d.lowConfidence.includes("nameplate.serialNumber") || (twice && !!second && (!other || disagreements(d, other).includes("nameplate.serialNumber")));
@@ -528,9 +528,11 @@ const supplierDelivery: Proposer = async (d, doubt, ctx) => {
   return { kind: d.kind, files: [], summary: d.summary, facts, checks, lines: views, buttons };
 };
 
-const PROPOSE: Record<Exclude<IntakeKind, "OTHER">, Proposer> & { OTHER: Proposer } = {
+const NONE: Proposer = async (d) => ({ kind: d.kind, files: [], summary: d.summary, facts: [], checks: [], buttons: [] });
+const PROPOSE: Record<IntakeKind, Proposer> = {
+  ITEM_LIST: NONE, REPAIR_LIST: NONE,
   COMPANY_PAPER: companyPaper, SUPPLIER_QUOTE: supplierQuote, CUSTOMER_PO: customerPo, BANK_SLIP: bankSlip, SIGNED_DELIVERY: signedDelivery, SIGNED_ACCEPTANCE: signedAcceptance, NAMEPLATE: nameplate, SUPPLIER_DELIVERY: supplierDelivery,
-  OTHER: async (d) => ({ kind: d.kind, files: [], summary: d.summary, facts: [], checks: [], buttons: [] }),
+  OTHER: NONE,
 };
 
 /** For the test set: the proposal a recorded reading leads to, without calling the model (scripts/dev/probe-intake.ts). */

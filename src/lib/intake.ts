@@ -9,11 +9,13 @@
  * (scripts/dev/intake-read.mjs, on the machine that holds the test key).
  */
 
-export const INTAKE_KINDS = ["COMPANY_PAPER", "SUPPLIER_QUOTE", "CUSTOMER_PO", "BANK_SLIP", "SIGNED_DELIVERY", "SIGNED_ACCEPTANCE", "NAMEPLATE", "SUPPLIER_DELIVERY", "OTHER"] as const;
+export const INTAKE_KINDS = ["COMPANY_PAPER", "SUPPLIER_QUOTE", "CUSTOMER_PO", "BANK_SLIP", "SIGNED_DELIVERY", "SIGNED_ACCEPTANCE", "NAMEPLATE", "SUPPLIER_DELIVERY", "ITEM_LIST", "REPAIR_LIST", "OTHER"] as const;
 export type IntakeKind = (typeof INTAKE_KINDS)[number];
 
 export interface Party { name?: string; nameLocal?: string; taxId?: string; branchCode?: string; address?: string; phone?: string; email?: string; contactName?: string }
-export interface ReadLine { partNo?: string; description?: string; qty?: number; unit?: string; unitPrice?: number; amount?: number }
+export interface ReadLine { partNo?: string; description?: string; qty?: number; unit?: string; unitPrice?: number; amount?: number; /** ITEM_LIST: the customer's own code for the item, and its make */ customerCode?: string; brand?: string }
+/** REPAIR_LIST: one machine a customer wants repaired, as their list names it. */
+export interface ReadMachine { customerAssetNo?: string; equipmentType?: string; brand?: string; model?: string; serialNumber?: string; location?: string; fault?: string }
 export interface Reading {
   /** which of the files handed over make up this document (0-based) */
   files: number[];
@@ -32,6 +34,7 @@ export interface Reading {
   vatAmount?: number;
   total?: number;
   lines: ReadLine[];
+  machines?: ReadMachine[];
   leadTimeDays?: number;
   paymentTerms?: string;
   validUntil?: string;
@@ -75,7 +78,8 @@ export const READ_TOOL = {
             subtotal: { ...N, description: "amount before VAT (after discount)" },
             vatAmount: N,
             total: { ...N, description: "grand total including VAT" },
-            lines: { type: "array", description: "the printed line items in order; [] when the paper has none", items: { type: "object", properties: { partNo: { ...S, description: "part / model / order number of the item exactly as printed" }, description: S, qty: N, unit: S, unitPrice: N, amount: { ...N, description: "the line's printed amount" } } } },
+            lines: { type: "array", description: "the printed line items in order; [] when the paper has none", items: { type: "object", properties: { partNo: { ...S, description: "part / model / order number of the item exactly as printed (the maker's number or the specification, not the customer's own item code)" }, description: S, qty: N, unit: S, unitPrice: N, amount: { ...N, description: "the line's printed amount" }, customerCode: { ...S, description: "ITEM_LIST only: the customer's own code for the item (material no., item code), character for character" }, brand: { ...S, description: "ITEM_LIST only: the make, when the list states it" } } } },
+            machines: { type: "array", description: "REPAIR_LIST only: the machines listed, in order", items: { type: "object", properties: { customerAssetNo: { ...S, description: "the customer's own number for the machine (equipment no., asset tag), character for character" }, equipmentType: { type: "string", enum: ["VFD", "MOTOR", "PLC", "PANEL", "DRIVE_TRAIN", "SENSOR", "OTHER"] }, brand: S, model: { ...S, description: "model / type / order number as printed" }, serialNumber: { ...S, description: "the maker's serial number, only when the list prints one" }, location: { ...S, description: "where the machine is installed (line, area), as printed" }, fault: { ...S, description: "what the list says is wrong, in the list's own words" } } } },
             leadTimeDays: { ...N, description: "delivery time in days, when stated" },
             paymentTerms: S,
             validUntil: { ...S, description: "quote validity date YYYY-MM-DD" },
@@ -106,7 +110,9 @@ Decide what each paper is:
 - SIGNED_ACCEPTANCE — OUR acceptance sheet or service report carrying the customer's signature.
 - NAMEPLATE — a photo of a machine's rating plate.
 - SUPPLIER_DELIVERY — a supplier's delivery note or goods invoice for things delivered to us.
-- OTHER — anything else (a customer's request for a price, a fault report, a contract, a résumé, a screenshot of a chat …).
+- ITEM_LIST — a list or table of goods (parts, hardware, materials) with quantities that a customer wants prices for: a purchase requisition, a screenshot of their ERP or spreadsheet, a photographed list. It has no prices of ours and is not an order. Give every row in "lines" (partNo = the maker's part / model number or the specification; customerCode = the customer's own item code; brand when stated).
+- REPAIR_LIST — a customer's list or system screenshot of machines to be repaired (drives, motors …), one machine a row. Give every row in "machines"; "lines" stays [].
+- OTHER — anything else (a request for a price written as a letter with no item list, a fault report, a contract, a résumé, a screenshot of a chat …).
 
 Rules. Copy numbers, codes, part numbers, serial numbers and names character for character; when a character cannot be read with certainty, still give your best reading and list the field in lowConfidence — never repair a code from memory of similar codes. Leave a field out when the paper does not state it; never compute a figure the paper does not print. Numbers without thousands separators or currency signs. Dates as YYYY-MM-DD; a Thai Buddhist year is the Christian year + 543. A tax ID is digits only. Unrelated papers are separate documents. Write "summary" and "notes" in ${us.locale === "th" ? "Thai" : us.locale === "en" ? "English" : "Chinese"}; put in notes only what a person must check or what could not be read — nothing when there is nothing. Answer only by calling the report_documents tool, once, with every document in it — no text before or after.`;
 }
@@ -149,7 +155,8 @@ export function parseReading(input: unknown, fileCount: number): ReadResult {
     const r = d as Record<string, unknown>;
     const kind = (INTAKE_KINDS as readonly string[]).includes(String(r.kind)) ? (String(r.kind) as IntakeKind) : "OTHER";
     const files = (Array.isArray(r.files) ? r.files : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n < fileCount);
-    const lines = (Array.isArray(r.lines) ? r.lines : []).filter((l) => l && typeof l === "object").map((l) => { const x = l as Record<string, unknown>; return { partNo: strOf(x.partNo), description: strOf(x.description), qty: numOf(x.qty), unit: strOf(x.unit), unitPrice: numOf(x.unitPrice), amount: numOf(x.amount) }; }).filter((l) => l.partNo || l.description);
+    const lines = (Array.isArray(r.lines) ? r.lines : []).filter((l) => l && typeof l === "object").map((l) => { const x = l as Record<string, unknown>; return { partNo: strOf(x.partNo), description: strOf(x.description), qty: numOf(x.qty), unit: strOf(x.unit), unitPrice: numOf(x.unitPrice), amount: numOf(x.amount), customerCode: strOf(x.customerCode), brand: strOf(x.brand) }; }).filter((l) => l.partNo || l.description);
+    const machines = (Array.isArray(r.machines) ? r.machines : []).filter((m) => m && typeof m === "object").map((m) => { const x = m as Record<string, unknown>; return { customerAssetNo: strOf(x.customerAssetNo), equipmentType: strOf(x.equipmentType), brand: strOf(x.brand), model: strOf(x.model), serialNumber: strOf(x.serialNumber), location: strOf(x.location), fault: strOf(x.fault) }; }).filter((m) => m.customerAssetNo || m.model || m.serialNumber);
     const pay = r.payment && typeof r.payment === "object" ? (r.payment as Record<string, unknown>) : null;
     const sg = r.signed && typeof r.signed === "object" ? (r.signed as Record<string, unknown>) : null;
     const np = r.nameplate && typeof r.nameplate === "object" ? (r.nameplate as Record<string, unknown>) : null;
@@ -159,7 +166,7 @@ export function parseReading(input: unknown, fileCount: number): ReadResult {
       kind, confidence: conf == null ? 0 : Math.max(0, Math.min(1, conf)), summary: strOf(r.summary) ?? "",
       issuer: partyOf(r.issuer), recipient: partyOf(r.recipient), docNo: strOf(r.docNo), docDate: dateOf(r.docDate),
       refs: [...new Set((Array.isArray(r.refs) ? r.refs : []).map(strOf).filter((x): x is string => !!x))],
-      currency: strOf(r.currency)?.toUpperCase().replace(/^BAHT$|^฿$|^บาท$/, "THB"), discount: numOf(r.discount), subtotal: numOf(r.subtotal), vatAmount: numOf(r.vatAmount), total: numOf(r.total), lines,
+      currency: strOf(r.currency)?.toUpperCase().replace(/^BAHT$|^฿$|^บาท$/, "THB"), discount: numOf(r.discount), subtotal: numOf(r.subtotal), vatAmount: numOf(r.vatAmount), total: numOf(r.total), lines, machines: machines.length ? machines : undefined,
       leadTimeDays: numOf(r.leadTimeDays), paymentTerms: strOf(r.paymentTerms), validUntil: dateOf(r.validUntil),
       payment: pay ? { paidAt: dateOf(pay.paidAt), amount: numOf(pay.amount), payerName: strOf(pay.payerName), payeeName: strOf(pay.payeeName), bankRef: strOf(pay.bankRef) } : undefined,
       signed: sg ? { hasSignature: sg.hasSignature === true, signedBy: strOf(sg.signedBy), signedAt: dateOf(sg.signedAt) } : undefined,

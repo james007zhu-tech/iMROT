@@ -317,9 +317,79 @@
   "files": [
    "inquiry.txt"
   ],
+  "note": "a request for a price written as a letter, with no item list, is still OTHER",
   "expect": [
    {
     "kind": "OTHER"
+   }
+  ]
+ },
+ {
+  "id": "item-list",
+  "files": [
+   "items-erp.png"
+  ],
+  "note": "客户门户 场景 1: a screenshot of the items a customer wants prices for — every row, the maker's number apart from the customer's own code",
+  "expect": [
+   {
+    "kind": "ITEM_LIST",
+    "lines": [
+     {
+      "partNo": "LC1D32M7",
+      "customerCode": "30104-00218",
+      "qty": 20
+     },
+     {
+      "partNo": "LRD32",
+      "customerCode": "30104-00231",
+      "qty": 20
+     },
+     {
+      "partNo": "E2E-X5ME1",
+      "customerCode": "30211-00077",
+      "qty": 50
+     },
+     {
+      "partNo": "6312-2Z/C3",
+      "customerCode": "40102-00340",
+      "qty": 16
+     },
+     {
+      "partNo": "M12×40",
+      "customerCode": "40311-00092",
+      "qty": 200
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "repair-list",
+  "files": [
+   "repair-erp.png"
+  ],
+  "note": "客户门户 场景 2: a screenshot of the machines a customer wants repaired — every machine with the customer's own number, and a motor told from a drive",
+  "expect": [
+   {
+    "kind": "REPAIR_LIST",
+    "machines": [
+     {
+      "customerAssetNo": "DH-VFD-0412",
+      "equipmentType": "VFD"
+     },
+     {
+      "customerAssetNo": "DH-VFD-0377",
+      "equipmentType": "VFD"
+     },
+     {
+      "customerAssetNo": "DH-MOT-1108",
+      "equipmentType": "MOTOR"
+     },
+     {
+      "customerAssetNo": "DH-MOT-1190",
+      "equipmentType": "MOTOR"
+     }
+    ]
    }
   ]
  },
