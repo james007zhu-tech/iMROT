@@ -1,8 +1,17 @@
 # The public door of the AWS server. SITE_ADDRESS is ":80" until the host name points here, then the host name itself
 # (opth.ducheng-industrial.com) — Caddy then serves HTTPS and renews the certificate on its own.
-{$SITE_ADDRESS} {
+# 长期客户门户 (朱总 2026-12-02): the customers' host is a second name for the same system; the application's middleware
+# shows nothing but the portal on a host that starts with "customer." (AGENTS.md rule 41). Its DNS record must point here
+# without Cloudflare's proxy, or Caddy cannot obtain the certificate.
+(app) {
 	encode gzip
 	reverse_proxy app:3000 {
 		header_up X-Forwarded-Proto {scheme}
 	}
+}
+{$SITE_ADDRESS} {
+	import app
+}
+{$PORTAL_ADDRESS:customer.ducheng-industrial.com} {
+	import app
 }
