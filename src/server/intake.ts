@@ -121,6 +121,9 @@ export async function intake(files: IntakeFile[], text: string | undefined, acto
     proposals.push({ ...p, files: names });
   }
   if (plates.length) proposals.unshift({ ...(await batchProposal(plates, me, text ?? "")), files: plateFiles });
+  // a file no document of the reading speaks of is said, never dropped in silence (2026-12-02: two photos sent, one answered)
+  const spoken = new Set(first.documents.flatMap((d) => d.files));
+  files.forEach((f, n) => { if (!spoken.has(n) && !unknown.includes(f.name)) unknown.push(f.name); });
   return { proposals, fallback: proposals.length === 0, unknown, usedModel: true };
 }
 

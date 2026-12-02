@@ -90,7 +90,9 @@ export async function recommendPartners(no: string) {
  * PRTH for partner work: one line per machine, carrying only what the partner needs to quote — make, model, S/N,
  * symptom and our INTH findings. No customer name, plant, PO or contact (principle: the partner never meets the customer).
  */
-export async function createSubcontractInquiry(input: { no: string; actorCode: string; neededBy?: Date; note?: string; attachments?: AttT[] }) {
+export async function createSubcontractInquiry(input: { no: string; actorCode: string; neededBy?: Date; note?: string; attachments?: AttT[]; /** the partner the inquiry is for (one partner per PRTH) */ supplierId?: string }) {
+  const partner = input.supplierId ? await prisma.supplier.findUniqueOrThrow({ where: { id: input.supplierId } }) : null;
+  if (partner && !partner.isPartner) throw new Error(`NOT_A_PARTNER:${partner.code ?? partner.name}`);
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, include: { assets: { include: { asset: { include: { model: { include: { series: { include: { brand: true } } } } } } } }, inspections: { where: { draft: false }, orderBy: { inspectedAt: "desc" } } } });
   if (order.mode !== "PARTNER_REPAIR") throw new Error(`NOT_PARTNER_ORDER:${order.no}`);
   const open = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: order.id, kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] } } });
@@ -101,7 +103,8 @@ export async function createSubcontractInquiry(input: { no: string; actorCode: s
     const detail = [insp?.symptoms ?? order.reportedSymptom, insp?.findings, insp?.probableCause].filter(Boolean).join(" / ");
     return { description: `Repair ${make} · S/N ${a.serialNumber}${detail ? ` — ${detail}` : ""}`, qty: 1, unit: "set", assetCode: a.code };
   });
-  return createInquiry({ actorCode: input.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: input.neededBy, note: input.note, lines, attachments: input.attachments });
+  const inq = await createInquiry({ actorCode: input.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: input.neededBy, note: input.note, lines, attachments: input.attachments });
+  return partner ? prisma.purchaseInquiry.update({ where: { id: inq.id }, data: { supplierId: partner.id } }) : inq;
 }
 
 // ───────────── 交接: the machines go to the partner on the PRTH (朱总 2026-11-30) ─────────────
@@ -145,7 +148,11 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
   assertNotLocked(order);
   if (!supplier.isPartner) throw new Error(`NOT_A_PARTNER:${supplier.code ?? supplier.name}`);
   const open = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: order.id, kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] } } });
-  if (open) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`);
+  // 朱总 2026-12-02 ("推进到给腾辉出询价单"): the inquiry may be written before the machines go — the handover is then
+  // entered on that same PRTH (still one PRTH, one partner). An inquiry that already carries a handover, or is another
+  // partner's, stays what it is: a machine is in one pair of hands.
+  const adopt = open && !open.handover && (!open.supplierId || open.supplierId === supplier.id) ? open : null;
+  if (open && !adopt) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`);
   if (d.at.getTime() > Date.now() + 86_400_000) throw new Error("HANDOVER_IN_FUTURE");
   const items: HandoverItem[] = [];
   for (const it of d.items) {
@@ -164,7 +171,10 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
     const detail = [insp?.symptoms ?? order.reportedSymptom, insp?.findings, insp?.probableCause].filter(Boolean).join(" / ");
     return { description: `Repair ${make} · S/N ${a.serialNumber}${detail ? ` — ${detail}` : ""}`, qty: 1, unit: "set", assetCode: a.code };
   });
-  const inq = await createInquiry({ actorCode: d.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: d.neededBy, note: d.note, lines, attachments: [...(d.sheet ?? []), ...items.flatMap((i) => i.photos)] });
+  const papers = [...(d.sheet ?? []), ...items.flatMap((i) => i.photos)];
+  const inq = adopt
+    ? await prisma.purchaseInquiry.update({ where: { id: adopt.id }, data: { attachments: [...((adopt.attachments as AttT[] | null) ?? []), ...papers] as unknown as Prisma.InputJsonValue, ...(d.neededBy ? { neededBy: d.neededBy } : {}) } })
+    : await createInquiry({ actorCode: d.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: d.neededBy, note: d.note, lines, attachments: papers });
   const handover: Handover = { supplierId: supplier.id, supplierName: supplier.name, deliveredBy: d.deliveredBy, receivedBy: d.receivedBy, at: d.at.toISOString(), place: d.place, note: d.note?.trim() || undefined, sheet: d.sheet, items };
   await prisma.$transaction(async (tx) => {
     await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { supplierId: supplier.id, handover: handover as unknown as Prisma.InputJsonValue } });

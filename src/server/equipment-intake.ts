@@ -12,6 +12,7 @@
  * not moved — 设备归属只能朱总批准之后改 — it is named on the card and left out. Nothing is written until the person
  * presses; every write goes through the same server function as its page.
  */
+import { randomUUID } from "node:crypto";
 import type { Employee } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { hasRole } from "@/lib/caps";
@@ -26,7 +27,7 @@ import type { ActionResult } from "@/server/ai-actions";
 import type { Ask, Machine, Proposal } from "@/server/intake";
 import type { Check } from "@/lib/intake";
 
-export interface Plate { type?: string; brand?: string; series?: string; model?: string; serial?: string; powerKw?: number; voltageV?: number; currentA?: number; photo?: { name: string; url: string }; doubt?: boolean }
+export interface Plate { type?: string; brand?: string; series?: string; model?: string; serial?: string; powerKw?: number; voltageV?: number; currentA?: number; photo?: { name: string; url: string }; doubt?: boolean; /** nothing readable on the plate: filed with a DCiT internal serial number, a label goes on the machine */ noSerial?: boolean }
 type In = Record<string, unknown>;
 type Ctx = { employeeCode: string };
 const TYPES = ["VFD", "MOTOR", "PLC", "PANEL", "DRIVE_TRAIN", "SENSOR", "OTHER"] as const;
@@ -55,13 +56,32 @@ function namedCustomer(text: string, all: { id: string; code: string; name: stri
   return hit.length === 1 ? hit[0].id : undefined;
 }
 
+/**
+ * The customer the person meant when the words are not the name on file — "长安汽车" for CHANGAN AUTO SOUTHEAST ASIA
+ * (朱总 2026-12-02). The model picks one code from our own list or says none; the card shows the pick as a guess the
+ * person can change, and nothing is written before they press.
+ */
+async function customerSaid(text: string, all: { id: string; code: string; name: string; nameLocal: string | null }[]): Promise<string | undefined> {
+  if (!process.env.ANTHROPIC_API_KEY || nameKey(text).length < 2 || !all.length) return undefined;
+  try {
+    const { complete } = await import("@/server/ai");
+    const out = await complete(
+      "You match the customer named in a colleague's short message to a customer list. The message may name the company in Chinese, Thai or English, by a short, spoken or translated name (for example 长安汽车 for a company registered as CHANGAN AUTO …). Answer with exactly one customer code from the list when the message clearly names that company; answer NONE when it names no customer, or when more than one company on the list could be meant. Answer with the code or NONE only.",
+      [{ role: "user", content: `Message:\n${text.slice(0, 400)}\n\nCustomers (code, name, local name):\n${all.map((c) => [c.code, c.name, c.nameLocal ?? ""].join("\t")).join("\n")}` }], 30);
+    const code = out.trim().split(/\s/)[0]?.toUpperCase();
+    return all.find((c) => c.code.toUpperCase() === code)?.id;
+  } catch (e) { console.warn(`[intake] customer not matched by the model: ${(e as Error).message.slice(0, 120)}`); return undefined; }
+}
+
 /** 一批铭牌: which machines are new, which we know — and whose are they? */
 export async function batchProposal(plates: Plate[], me: Employee, text = ""): Promise<Proposal> {
   const seen = new Set<string>(), fresh: Plate[] = [], knownCodes: string[] = [], machines: Machine[] = [];
   let blind = 0, twice = 0;
   for (const p of plates) {
     const serial = p.serial ? normSerial(p.serial) : "";
-    if (!serial) { blind++; machines.push({ type: typeOf(p.type), brand: p.brand, model: p.model, rated: rated(p), state: "noSerial" }); continue; }
+    // 朱总 2026-12-02 ("长安汽车的一台电机。推进维修。" stopped here): a plate without a serial number is still a machine —
+    // it is filed with a DCiT internal serial number (the rule of the 新建设备 page) and goes on with the others
+    if (!serial) { blind++; fresh.push({ ...p, serial: undefined, type: typeOf(p.type), noSerial: true }); machines.push({ type: typeOf(p.type), brand: p.brand, model: p.model, rated: rated(p), state: "noSerial" }); continue; }
     if (seen.has(serial)) { twice++; continue; }
     seen.add(serial);
     const twin = await assetBySerial(prisma, serial);
@@ -72,7 +92,7 @@ export async function batchProposal(plates: Plate[], me: Employee, text = ""): P
   machines.push(...known.map((a) => rowOfAsset(a)));
   const checks: Check[] = [{ level: "ok", code: "BATCH_COUNT", p: { n: fresh.length + known.length, fresh: fresh.length, known: known.length } }];
   if (twice) checks.push({ level: "ok", code: "BATCH_TWICE", p: { n: twice } });
-  if (blind) checks.push({ level: "warn", code: "BATCH_NO_SERIAL", p: { n: blind } });
+  if (blind) checks.push({ level: "warn", code: "BATCH_INTERNAL_SERIAL", p: { n: blind } });
   if (fresh.some((p) => p.doubt)) checks.push({ level: "warn", code: "BATCH_SERIAL_DOUBT" });
   const base = { files: [], summary: "", facts: [], machines };
   if (!may(me)) return { ...base, kind: "EQUIPMENT_BATCH", checks: [...checks, { level: "warn", code: "BATCH_NOT_YOURS" }], buttons: [] };
@@ -84,23 +104,40 @@ export async function batchProposal(plates: Plate[], me: Employee, text = ""): P
   }
   const options = await prisma.customer.findMany({ where: await customerScope(me), orderBy: { name: "asc" }, select: { id: true, code: true, name: true, nameLocal: true }, take: 1000 });
   const owners = [...new Set(known.map((a) => a.customerId).filter(Boolean))] as string[];
-  const value = namedCustomer(text, options) ?? (owners.length === 1 && options.some((c) => c.id === owners[0]) ? owners[0] : undefined);
+  const exact = namedCustomer(text, options) ?? (owners.length === 1 && options.some((c) => c.id === owners[0]) ? owners[0] : undefined);
+  const guessed = exact ? undefined : await customerSaid(text, options);
+  const value = exact ?? guessed;
+  if (guessed) checks.push({ level: "warn", code: "CUSTOMER_GUESSED", p: { who: options.find((c) => c.id === guessed)?.name ?? "" } });
   const asks: Ask[] = [{ key: "customerId", kind: "customer", options, value, required: true }];
-  const id = await park("onboard_batch", { plates: fresh, known: known.map((a) => a.code), customerId: value }, me.code, `File ${fresh.length} machine(s): ${fresh.map((p) => p.serial).join(", ")}`.slice(0, 380));
-  return { ...base, kind: "EQUIPMENT_BATCH", checks, asks, buttons: [{ label: `ONBOARD_BATCH:${fresh.length}`, id, primary: true }, ...(blind ? [{ label: "NEW_ASSET", href: "/assets/new" }] : [])] };
+  const input = { plates: fresh, known: known.map((a) => a.code), customerId: value, batchKey: randomUUID() }, what = `${fresh.length} machine(s): ${fresh.map((p) => p.serial ?? "internal S/N").join(", ")}`;
+  const id = await park("onboard_batch", input, me.code, `File ${what}`.slice(0, 380));
+  // the person said what they want ("推进维修"): one press carries the machines from the file to the order
+  if (wantsRepair(text)) {
+    const motors = fresh.filter((p) => p.type === "MOTOR").length + known.filter((a) => a.type === "MOTOR").length, others = fresh.length + known.length - motors;
+    const partner = motors ? await motorPartner() : null, canPartner = hasRole(me, "MD", "SALES");
+    checks.push({ level: "ok", code: "PLAN_ADVANCE", p: { n: fresh.length + known.length } });
+    if (motors) checks.push(!canPartner ? { level: "warn", code: "ROUTE_NEEDS_SALES" } : partner ? { level: "ok", code: "PLAN_PARTNER", p: { n: motors, partner: partner.name } } : { level: "warn", code: "ROUTE_PARTNER_NONE" });
+    if (others) checks.push({ level: "ok", code: "PLAN_REPAIR", p: { n: others } });
+    const all = await park("advance_batch", { ...input, said: text.slice(0, 300) }, me.code, `File, take in (ERTH) and open the order for ${what}`.slice(0, 380));
+    return { ...base, kind: "EQUIPMENT_BATCH", checks, asks: [...asks, { key: "fault", kind: "text" }, { key: "sender", kind: "text" }], buttons: [{ label: `ADVANCE_BATCH:${fresh.length + known.length}`, id: all, primary: true }, { label: `ONBOARD_BATCH:${fresh.length}`, id }] };
+  }
+  return { ...base, kind: "EQUIPMENT_BATCH", checks, asks, buttons: [{ label: `ONBOARD_BATCH:${fresh.length}`, id, primary: true }] };
 }
+
+/** The person asked for the repair to go ahead, not only for a file. */
+export const wantsRepair = (text: string) => /推进|维修|修理|送修|报修|要修|来修|repair|ซ่อม/i.test(text);
 
 /** 建档: one ATH per new serial number, all for the customer the person named. Leads on to the ERTH. */
 /**
  * One machine file per nameplate with a serial number nobody has filed yet — for the batch card and for a repair asked
  * through the customer portal alike. A serial already on file is returned, not filed again and never moved.
  */
-export async function filePlates(plates: Plate[], customerId: string, me: { id: string; code: string }, filedFrom: string): Promise<{ made: string[]; already: string[] }> {
-  const made: string[] = [], already: string[] = [];
+export async function filePlates(plates: Plate[], customerId: string, me: { id: string; code: string }, filedFrom: string): Promise<{ made: string[]; already: string[]; internal: string[] }> {
+  const made: string[] = [], already: string[] = [], internal: string[] = [];
   for (const p of plates) {
     const serial = str(p.serial);
-    if (!serial) continue;
-    const twin = await assetBySerial(prisma, serial); // filed by someone else since the card was shown
+    if (!serial && !p.noSerial) continue;
+    const twin = serial ? await assetBySerial(prisma, serial) : null; // filed by someone else since the card was shown
     if (twin) { already.push(twin.code); continue; }
     const type = typeOf(p.type);
     let modelId: string | undefined;
@@ -108,16 +145,19 @@ export async function filePlates(plates: Plate[], customerId: string, me: { id: 
       const have = await findModelByCode(p.model!);
       modelId = have?.id ?? (str(p.brand) && str(p.series) ? (await ensureModel({ brand: p.brand!, series: p.series!, modelCode: p.model!, assetType: type, ratedPowerKw: p.powerKw, ratedVoltageV: p.voltageV, ratedCurrentA: p.currentA, actorId: me.id }).catch(() => null))?.model.id : undefined);
     }
-    const a = await onboardAsset({ createdByEmployeeCode: me.code, type, serialNumber: serial, modelId, customerId, origin: "TAKEOVER", nameplatePhoto: p.photo?.url,
+    const a = await onboardAsset({ createdByEmployeeCode: me.code, type, serialNumber: serial, noSerial: !serial || undefined, modelId, customerId, origin: "TAKEOVER", nameplatePhoto: p.photo?.url,
       configuration: { nameplate: { brand: p.brand, series: p.series, model: p.model, ratedPowerKw: p.powerKw, ratedVoltageV: p.voltageV, ratedCurrentA: p.currentA }, filedFrom } });
     made.push(a.code);
+    if (!serial) internal.push(a.code);
   }
-  return { made, already };
+  return { made, already, internal };
 }
 
-export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
-  const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+/** The filing itself, for the one-step card and for the card that goes all the way. */
+async function fileBatch(i: In, me: Employee) {
   if (!may(me)) throw new Error("NO_PERMISSION");
+  // one card, two buttons (办到底 / 只建档): the batch is filed once — the other button's action is withdrawn
+  if (str(i.batchKey)) await prisma.aiAction.updateMany({ where: { status: "PENDING", input: { path: ["batchKey"], equals: str(i.batchKey) } }, data: { status: "CANCELLED", decidedAt: new Date() } });
   const customerId = str((i.answers as In | undefined)?.customerId) ?? str(i.customerId);
   if (!customerId) throw new Error("BATCH_CUSTOMER_REQUIRED");
   const customer = await prisma.customer.findFirst({ where: { AND: [{ id: customerId }, await customerScope(me)] }, select: { id: true, name: true } });
@@ -129,8 +169,54 @@ export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   // machines we knew already come along only when they are this customer's: ownership is the MD's to change
   const known = await prisma.asset.findMany({ where: { code: { in: [...new Set(already)] } }, select: { code: true, customerId: true } });
   const ours = known.filter((a) => a.customerId === customer.id).map((a) => a.code), elsewhere = known.filter((a) => a.customerId !== customer.id).map((a) => a.code);
-  const next = await receiveProposals([...made, ...ours], me, elsewhere);
+  return { made, ours, elsewhere, internal: filed.internal, customer };
+}
+/** A machine filed with an internal serial number needs its label on it: the card that says so, with the label one press away. */
+async function labelProposals(internal: string[], me: Employee): Promise<Proposal[]> {
+  if (!internal.length) return [];
+  const rows = await knownAssets(internal, me);
+  return [{ kind: "EQUIPMENT_BATCH", files: [], summary: "", facts: [], checks: [{ level: "warn", code: "LABEL_INTERNAL", p: { n: internal.length } }], machines: rows.map((a) => rowOfAsset(a)), buttons: internal.slice(0, 6).map((c, n) => ({ label: `PRINT_LABEL:${c}`, href: `/assets/${c}/label`, primary: n === 0 })) }];
+}
+
+export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
+  const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  const { made, ours, elsewhere, internal, customer } = await fileBatch(i, me);
+  const next = [...(await labelProposals(internal, me)), ...(await receiveProposals([...made, ...ours], me, elsewhere))];
   return { ok: true, summary: `${made.join(" ")} · ${customer.name}`, href: made.length === 1 ? `/assets/${made[0]}` : `/assets?q=${encodeURIComponent(customer.name)}`, next };
+}
+
+/**
+ * 推进维修 (朱总 2026-12-02): the person said what they want and pressed once — the machines are filed, taken in on one
+ * ERTH and put on their orders (a motor to the partner, anything else to our own bench with the engineer named), each
+ * step through the same function as its own card. It stops where a person is needed: a machine already on an open
+ * order stays there, an order the person may not open comes back as its card, the partner's hand-over is filled on its page.
+ */
+export async function advanceBatch(i: In, ctx: Ctx): Promise<ActionResult> {
+  const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  const { made, ours, elsewhere, internal, customer } = await fileBatch(i, me);
+  const a = (i.answers ?? {}) as In, fault = str(a.fault), codes = [...made, ...ours];
+  const rows = await prisma.asset.findMany({ where: { code: { in: codes } }, select: { id: true, code: true, type: true } });
+  const free: typeof rows = [], busy: string[] = [];
+  for (const r of rows) { const o = await openOrderFor(prisma, r.id); if (o) busy.push(`${r.code} → ${o.no}`); else free.push(r); }
+  const next: Proposal[] = await labelProposals(internal, me);
+  const orders: string[] = [];
+  let erNo = "", href = made.length === 1 ? `/assets/${made[0]}` : `/assets?q=${encodeURIComponent(customer.name)}`;
+  if (free.length) {
+    const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: free.map((r) => ({ assetCode: r.code, fault, accessories: str(a.accessories) })) });
+    erNo = ev.sourceDocNo!; href = `/doc/${erNo}`;
+    const motors = free.filter((r) => r.type === "MOTOR").map((r) => r.code), rest = free.filter((r) => r.type !== "MOTOR").map((r) => r.code), later: string[] = [];
+    if (motors.length) {
+      if (hasRole(me, "MD", "SALES")) { const partner = await motorPartner(); const r = await routeBatch({ assetCodes: motors, route: "PARTNER", erNo, fault, partner: partner?.name, partnerId: partner?.id }, ctx); orders.push(r.summary); href = r.href ?? href; }
+      else later.push(...motors); // 合作维修单由销售或 MD 开
+    }
+    if (rest.length) {
+      const eng = await nominate(free.filter((r) => r.type !== "MOTOR").map((r) => r.id));
+      const r = await routeBatch({ assetCodes: rest, route: "REPAIR", erNo, fault, engineerCode: eng?.code }, ctx); orders.push(r.summary); if (!motors.length) href = r.href ?? href;
+    }
+    if (later.length) next.push(...(await routeProposals(later, erNo, me, fault)));
+  }
+  if (busy.length || elsewhere.length) next.push(...(await routeProposals([...rows.filter((r) => !free.includes(r)).map((r) => r.code)], erNo, me, fault)));
+  return { ok: true, summary: [made.join(" "), customer.name, erNo, orders.join(" ")].filter(Boolean).join(" · "), href, next };
 }
 
 /** 设备到厂了吗？ One ERTH per customer; asks who brought the machines and what the customer says is wrong. */
@@ -202,7 +288,7 @@ export async function routeProposals(codes: string[], erNo: string, me: Employee
     const checks: Check[] = [partner ? { level: "ok", code: "ROUTE_PARTNER", p: { partner: partner.name, jobs: partner.jobs } } : { level: "warn", code: "ROUTE_PARTNER_NONE" }];
     const canOpen = hasRole(me, "MD", "SALES"); // 合作维修单由销售或 MD 开
     if (!canOpen) checks.push({ level: "warn", code: "ROUTE_NEEDS_SALES" });
-    const id = canOpen ? await park("route_batch", { assetCodes: motors.map((a) => a.code), route: "PARTNER", erNo, fault, partner: partner?.name }, me.code, `Partner repair order for ${motors.map((a) => a.code).join(", ")}`.slice(0, 380)) : undefined;
+    const id = canOpen ? await park("route_batch", { assetCodes: motors.map((a) => a.code), route: "PARTNER", erNo, fault, partner: partner?.name, partnerId: partner?.id }, me.code, `Partner repair order for ${motors.map((a) => a.code).join(", ")}`.slice(0, 380)) : undefined;
     out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks, machines: motors.map((a) => rowOfAsset(a)), buttons: id ? [{ label: "ROUTE_PARTNER", id, primary: true }] : [] });
   }
   if (rest.length) {
@@ -223,7 +309,13 @@ export async function routeBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   if (customers.length !== 1 || !customers[0]) throw new Error("RECEIVE_ONE_CUSTOMER");
   const partner = i.route === "PARTNER";
   const order = await createServiceOrder({ createdByEmployeeCode: me.code, customerId: customers[0], mode: partner ? "PARTNER_REPAIR" : "REPAIR", assetCodes: codes, reportedSymptom: str(i.fault), partnerReason: partner ? "MOTOR" : undefined });
-  if (partner) return { ok: true, summary: `${order.no}${str(i.partner) ? ` · ${str(i.partner)}` : ""}`, href: `/service-orders/${order.no}/partner` };
+  if (partner) {
+    // 朱总 2026-12-02: the partner's inquiry is written with the order — one line a machine, nothing of the customer on it;
+    // the hand-over is entered on this same PRTH when the machines go
+    let prNo = "";
+    if (str(i.partnerId)) try { prNo = (await (await import("@/server/srm")).createSubcontractInquiry({ no: order.no, actorCode: me.code, supplierId: str(i.partnerId) })).no; } catch (e) { console.warn(`[intake] partner inquiry not written for ${order.no}: ${(e as Error).message.slice(0, 160)}`); }
+    return { ok: true, summary: [order.no, prNo, str(i.partner)].filter(Boolean).join(" · "), href: prNo ? `/purchasing/inquiries/${prNo}` : `/service-orders/${order.no}/partner` };
+  }
   if (str(i.engineerCode)) try { await advanceServiceOrder(order.no, "ASSIGNED", me.code, undefined, str(i.engineerCode)); } catch { /* the order stands; assigning is done on its page */ }
   return { ok: true, summary: order.no, href: `/service-orders/${order.no}` };
 }

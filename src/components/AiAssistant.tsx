@@ -8,7 +8,7 @@ import { readForm, type FormInfo } from "@/lib/form-read";
 import { useDictation } from "@/lib/dictation";
 import { IntakeCard, type IntakeProposal } from "@/components/IntakeCard";
 
-type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; proposals?: IntakeProposal[]; /** cards that follow from a step just done (设备进门: 建档 → ERTH → 去向) */ follow?: boolean };
+type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; proposals?: IntakeProposal[]; /** files sent along that no card speaks of */ unknown?: string[]; /** cards that follow from a step just done (设备进门: 建档 → ERTH → 去向) */ follow?: boolean };
 type Action = { type: "navigate" | "fill_form" | "dashboard" | "confirm" | "done"; href?: string; fields?: Record<string, string>; id?: string; summary?: string; state?: "done" | "cancelled" | "failed"; note?: string };
 
 /**
@@ -71,7 +71,7 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
           const ps = ij.proposals as IntakeProposal[];
           const lines = ps.map((p) => `${ti.has(`kind.${p.kind}`) ? ti(`kind.${p.kind}`) : p.kind}: ${p.summary}`);
           if (Array.isArray(ij.unknown) && ij.unknown.length) lines.push(ti("unknown", { list: ij.unknown.join("、") }));
-          setMsgs([...next, { role: "assistant", content: lines.join("\n"), proposals: ps }]);
+          setMsgs([...next, { role: "assistant", content: lines.join("\n"), proposals: ps, unknown: Array.isArray(ij.unknown) ? (ij.unknown as string[]).slice(0, 12) : undefined }]);
           return;
         }
       }
@@ -174,8 +174,9 @@ export function AiAssistant({ scope, variant = "float", suggestions = [], seed, 
 
   const bubble = (m: Msg, i: number) => (
     <div key={i} className={m.role === "user" ? "ml-auto max-w-[85%] rounded-2xl bg-blue/10 px-3 py-2" : m.proposals?.length ? "w-full rounded-2xl bg-[#F4F7FB] py-2 md:px-3" : "mr-auto max-w-[95%] rounded-2xl bg-[#F4F7FB] px-3 py-2"}>
-      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{m.follow ? ti("followLead") : ti("lead", { n: Math.max(m.proposals.length, m.proposals.reduce((k, p) => k + p.files.length, 0)) })}</div> : <Md text={m.content} />}
+      {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : m.proposals?.length ? <div className="text-navy/70">{m.follow ? ti("followLead") : ti("lead", { n: Math.max(m.proposals.length, m.proposals.reduce((k, p) => k + p.files.length, 0)) + (m.unknown?.length ?? 0) })}</div> : <Md text={m.content} />}
       {m.proposals?.map((p, k) => <IntakeCard key={k} p={p} onDecide={(b, go, answers) => void decideProposal(i, k, b, go, answers)} />)}
+      {m.proposals?.length && m.unknown?.length ? <div className="mt-2 text-[13px] text-[#8A5A12]">{ti("unused", { n: m.unknown.length, list: m.unknown.join("、") })}</div> : null}
       {m.actions?.map((a, j) =>
         a.type === "fill_form" && a.fields ? <button key={j} onClick={() => fillForm(a.fields!)} className="mt-2 rounded bg-navy px-2 py-1 text-xs text-white">{t("fillForm")}</button>
         : a.type === "navigate" ? <a key={j} href={a.href} className="mt-2 flex items-center gap-2 rounded-lg border border-blue/40 bg-white px-3 py-2 text-[13px] font-semibold text-blue hover:bg-blue hover:text-white"><span className="flex-1">{t("openPage")}</span><span>→</span></a>

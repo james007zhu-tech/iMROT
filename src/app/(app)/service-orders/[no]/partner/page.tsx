@@ -77,11 +77,12 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
                 </form>
               </details>}
             </div>); })}
-          {!openInquiry && !locked && !pos.length && <form action={handoverAction.bind(null, order.no)} className="mt-3 space-y-3 rounded-lg border border-blue/40 p-3">
+          {(!openInquiry || !openInquiry.handover) && !locked && !pos.length && <form action={handoverAction.bind(null, order.no)} className="mt-3 space-y-3 rounded-lg border border-blue/40 p-3">
             <p className="font-semibold">{u("handoverTitle")}</p>
             <p className="text-xs text-navy/70">{u("handoverHint")}</p>
+            {openInquiry && <p className="text-xs font-semibold text-navy">{u("handoverOnInquiry", { no: openInquiry.no })}</p>}
             <Grid>
-              <Field label={u("handoverPartner")} required><select name="supplierId" required className={inputCls}><option value="">—</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select></Field>
+              <Field label={u("handoverPartner")} required><select name="supplierId" required defaultValue={openInquiry?.supplierId ?? ""} className={inputCls}><option value="">—</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select></Field>
               <Field label={u("handoverAt")} required><input name="at" type="datetime-local" required defaultValue={now} className={inputCls} /></Field>
               <Field label={u("handoverPlace")} required><input name="place" required className={inputCls} /></Field>
               <Field label={u("handoverBy")} required><input name="deliveredBy" required className={inputCls} /></Field>

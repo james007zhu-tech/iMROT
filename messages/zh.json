@@ -3419,7 +3419,8 @@
     "err_ANSWER_EMPTY": "请填业务单号或给客户的话。",
     "err_ORDER_UNKNOWN": "没有这张业务单：{detail}",
     "err_ORDER_OTHER_CUSTOMER": "这张业务单是别家客户的。",
-    "deskNewOrder": "给这家客户新建业务单"
+    "deskNewOrder": "给这家客户新建业务单",
+    "handoverOnInquiry": "询价单 {no} 已经开给合作伙伴：交接登记在这张询价单上，不会另开一张"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -4254,13 +4255,19 @@
       "RECEIVE_ONE_ERTH": "设备到厂了吗？到了就开一张 ERTH，这 {n} 台都挂在上面",
       "RECEIVE_SPLIT": "这批分属 {n} 家客户：一家一张 ERTH",
       "OWNER_ELSEWHERE": "{code} 在别家名下，没有带上。归属变更要 MD 批准",
-      "ROUTE_PARTNER": "电机交给 {partner} 修（合作维修）。现在开单，交接单在下一页填",
+      "ROUTE_PARTNER": "电机交给 {partner} 修（合作维修）。现在开单，并给 {partner} 出询价单；设备交给对方时在询价单上登记交接",
       "ROUTE_PARTNER_NONE": "电机走合作维修，但还没有登记能修电机的合作伙伴",
       "ROUTE_NEEDS_SALES": "合作维修单由销售或 MD 开",
       "ROUTE_REPAIR": "自己修，派给 {engineer}：这个品牌他一年内修过 {jobs} 台，手上有 {open} 张单",
       "ROUTE_REPAIR_LOAD": "自己修，派给 {engineer}：他手上的单最少（{open} 张）",
       "ROUTE_REPAIR_NOBODY": "自己修；还没有可派的工程师",
-      "ROUTE_HAS_ORDER": "{code} 已经在 {no} 上"
+      "ROUTE_HAS_ORDER": "{code} 已经在 {no} 上",
+      "BATCH_INTERNAL_SERIAL": "{n} 台铭牌上读不出序列号：用 DCiT 内部编号建档，建档后打印标签贴在设备上（内部编号由经理或 MD 确认）",
+      "PLAN_ADVANCE": "按一次办到底：建档 → 接收单（设备已在我们车间）→ 开单",
+      "PLAN_PARTNER": "{n} 台电机走合作维修：开合作维修单，并给 {partner} 出询价单（PRTH，不带任何客户信息）；设备交给对方时在这张询价单上登记交接",
+      "PLAN_REPAIR": "{n} 台自己修，开维修单并派给最合适的工程师",
+      "LABEL_INTERNAL": "{n} 台用的是 DCiT 内部编号：现在打印标签，贴到设备上",
+      "CUSTOMER_GUESSED": "你说的客户我认作 {who}。不对就点「换一个」"
     },
     "b": {
       "UPDATE_SUPPLIER": "补充到供应商档案",
@@ -4286,10 +4293,12 @@
       "OPEN_POS": "打开采购单列表",
       "SKIP": "不办",
       "OPEN_ORDER": "打开 {no}",
-      "ONBOARD_BATCH": "建档 {no} 台",
+      "ONBOARD_BATCH": "只建档 {no} 台",
       "RECEIVE_BATCH": "到厂了，开 ERTH",
-      "ROUTE_PARTNER": "开合作维修单",
-      "ROUTE_REPAIR": "开维修单并派工"
+      "ROUTE_PARTNER": "开合作维修单，出询价单",
+      "ROUTE_REPAIR": "开维修单并派工",
+      "ADVANCE_BATCH": "一次办到底",
+      "PRINT_LABEL": "打印标签 {no}"
     },
     "done": {
       "UPDATE_SUPPLIER": "已补充到供应商档案",
@@ -4301,8 +4310,9 @@
       "RECEIVE_PO": "已收货入库",
       "ONBOARD_BATCH": "已建档",
       "RECEIVE_BATCH": "已开进厂单",
-      "ROUTE_PARTNER": "已开合作维修单，去填交接单",
-      "ROUTE_REPAIR": "已开维修单"
+      "ROUTE_PARTNER": "已开合作维修单和询价单",
+      "ROUTE_REPAIR": "已开维修单",
+      "ADVANCE_BATCH": "已办到底"
     },
     "followLead": "接下来：",
     "m": {
@@ -4310,7 +4320,7 @@
       "serial": "序列号",
       "file": "档案",
       "new": "新建档",
-      "noSerial": "序列号读不出",
+      "noSerial": "读不出，用内部编号",
       "elsewhere": "在别家名下",
       "type": {
         "VFD": "变频器",
@@ -4330,7 +4340,8 @@
       "sender": "谁送来的",
       "fault": "客户说的故障",
       "accessories": "随机附件（如：端子盒盖 × 1）"
-    }
+    },
+    "unused": "另有 {n} 个文件我没有用上：{list}。它不是铭牌也不是单据；如果是这台设备的照片，建档后可以在设备页补传。"
   },
   "flow": {
     "title": "每张单停在哪一步",

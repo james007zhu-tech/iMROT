@@ -3419,7 +3419,8 @@
     "err_ANSWER_EMPTY": "Enter our order number or a few words for the customer.",
     "err_ORDER_UNKNOWN": "No such order: {detail}",
     "err_ORDER_OTHER_CUSTOMER": "That order belongs to another customer.",
-    "deskNewOrder": "New order for this customer"
+    "deskNewOrder": "New order for this customer",
+    "handoverOnInquiry": "Inquiry {no} is already written for the partner: the hand-over is entered on it, no second inquiry"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4254,13 +4255,19 @@
       "RECEIVE_ONE_ERTH": "Are the machines at the workshop? If so: one ERTH for these {n}",
       "RECEIVE_SPLIT": "The batch belongs to {n} customers: one ERTH each",
       "OWNER_ELSEWHERE": "{code} is filed under another customer and was left out. A change of owner needs the MD",
-      "ROUTE_PARTNER": "Motors go to {partner} (partner repair). Open the order now; the handover is filled in on the next page",
+      "ROUTE_PARTNER": "Motors go to {partner} (partner repair). Open the order and write the inquiry for {partner} now; the hand-over is entered on the inquiry when the machines go",
       "ROUTE_PARTNER_NONE": "Motors go to a partner, but no partner is on file for motors yet",
       "ROUTE_NEEDS_SALES": "A partner-repair order is opened by sales or the MD",
       "ROUTE_REPAIR": "Our own repair, for {engineer}: {jobs} of this make finished in the last year, {open} order(s) open",
       "ROUTE_REPAIR_LOAD": "Our own repair, for {engineer}: the fewest orders open ({open})",
       "ROUTE_REPAIR_NOBODY": "Our own repair; no engineer to assign yet",
-      "ROUTE_HAS_ORDER": "{code} is already on {no}"
+      "ROUTE_HAS_ORDER": "{code} is already on {no}",
+      "BATCH_INTERNAL_SERIAL": "{n} machine(s) without a readable serial number: filed with a DCiT internal number — print the label and put it on the machine (a manager or the MD confirms the number)",
+      "PLAN_ADVANCE": "One press does it all: file → equipment receipt (the machines are at our workshop) → order",
+      "PLAN_PARTNER": "{n} motor(s) go to partner repair: a partner repair order and an inquiry (PRTH, nothing of the customer on it) for {partner}; the hand-over is entered on that inquiry when the machines go",
+      "PLAN_REPAIR": "{n} machine(s) repaired by us: a repair order assigned to the best-placed engineer",
+      "LABEL_INTERNAL": "{n} machine(s) carry a DCiT internal number: print the label now and put it on the machine",
+      "CUSTOMER_GUESSED": "I took the customer you named to be {who}. Press “change” if that is wrong"
     },
     "b": {
       "UPDATE_SUPPLIER": "Add to the supplier file",
@@ -4286,10 +4293,12 @@
       "OPEN_POS": "Open purchase orders",
       "SKIP": "Skip",
       "OPEN_ORDER": "Open {no}",
-      "ONBOARD_BATCH": "File {no} machine(s)",
+      "ONBOARD_BATCH": "File {no} only",
       "RECEIVE_BATCH": "They are here — issue the ERTH",
-      "ROUTE_PARTNER": "Open the partner-repair order",
-      "ROUTE_REPAIR": "Open the repair order and assign"
+      "ROUTE_PARTNER": "Open partner order and inquiry",
+      "ROUTE_REPAIR": "Open the repair order and assign",
+      "ADVANCE_BATCH": "Do it all",
+      "PRINT_LABEL": "Print label {no}"
     },
     "done": {
       "UPDATE_SUPPLIER": "Added to the supplier file",
@@ -4301,8 +4310,9 @@
       "RECEIVE_PO": "Received into stock",
       "ONBOARD_BATCH": "Filed",
       "RECEIVE_BATCH": "ERTH issued",
-      "ROUTE_PARTNER": "Order opened — on to the handover",
-      "ROUTE_REPAIR": "Repair order opened"
+      "ROUTE_PARTNER": "Partner order and inquiry written",
+      "ROUTE_REPAIR": "Repair order opened",
+      "ADVANCE_BATCH": "Done all the way"
     },
     "followLead": "Next:",
     "m": {
@@ -4310,7 +4320,7 @@
       "serial": "Serial no.",
       "file": "File",
       "new": "new file",
-      "noSerial": "serial not readable",
+      "noSerial": "Unreadable — internal number",
       "elsewhere": "filed under another customer",
       "type": {
         "VFD": "Drive",
@@ -4330,7 +4340,8 @@
       "sender": "Who brought them",
       "fault": "What the customer says is wrong",
       "accessories": "Accessories that came along (e.g. terminal box cover × 1)"
-    }
+    },
+    "unused": "{n} more file(s) I did not use: {list}. Not a nameplate or a paper; if it is a photo of the machine, add it on the machine's page after filing."
   },
   "flow": {
     "title": "Where every order stands",
