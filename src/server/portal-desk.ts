@@ -132,7 +132,9 @@ export async function reviewSelfRegistered(input: { customerCode: string; actorC
 
 export interface ReqMachine { line: number; photo?: { name: string; url: string }; type?: string; brand?: string; series?: string; model?: string; serial?: string; powerKw?: number; voltageV?: number; currentA?: number; doubt?: boolean;
   /** ours = on file under this account's companies · new = to be filed · check = the serial is on file elsewhere (a colleague looks; never moved) · noSerial = filed when collected */
-  state: "ours" | "new" | "check" | "noSerial"; assetCode?: string }
+  state: "ours" | "new" | "check" | "noSerial"; assetCode?: string;
+  /** from a customer's repair list: their own number for the machine, where it stands, what they say is wrong */
+  customerNo?: string; location?: string; fault?: string }
 export interface Pickup { place?: string; wish?: string; who?: string; phone?: string; when?: string; by?: string }
 type Me = { id: string; customerId: string; customerIds: string[] };
 
@@ -193,13 +195,21 @@ export async function submitRepairRequest(me: Me, id: string, fixes: { line: num
 }
 
 /** Papers handed in for sales (an inquiry, an order): kept, shown to sales, answered by a person. */
-export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: string; companyId?: string; topic?: string; refNo?: string }) {
+export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: string; companyId?: string; topic?: string; refNo?: string; pickup?: Pickup; locale?: string }) {
   if (!input.files.length) throw new Error("REQUEST_NO_FILE");
   const topic = topicOf(input.topic), refNo = refNoOf(topic, input.refNo);
   // an order says whose it is by what its number begins with (212… 泰鼎立, 213… 鼎亨); otherwise the company the person chose
   const byNo = topic === "PO" ? companyOfOrderNo(refNo, await prisma.customer.findMany({ where: { id: { in: me.customerIds } }, select: { id: true, poPrefixes: true } })) : null;
   const customerId = byNo?.id ?? (input.companyId && me.customerIds.includes(input.companyId) ? input.companyId : me.customerId);
-  const r = await prisma.portalRequest.create({ data: { customerId, contactId: me.id, kind: "FILES", topic, refNo, status: "NEW", note: clean(input.note), files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
+  const r = await prisma.portalRequest.create({ data: { customerId, contactId: me.id, kind: "FILES", topic, refNo, status: "NEW", note: clean(input.note), pickup: input.pickup ? (input.pickup as object) : undefined, files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
+  // 朱总 2026-12-02 13:55: the system goes on by itself — an item list as far as the order and the inquiry, a repair
+  // list as far as the machines matched to their files (the ERTH waits for a colleague). When the papers are not such
+  // a list, or cannot be read, the request stays on the desk as papers.
+  try {
+    const auto = await import("@/server/portal-auto");
+    if (topic === "RFQ") await auto.autoItemList(r.id, input.files, input.locale);
+    if (topic === "REPAIR_LIST") await auto.autoRepairList(r.id, input.files, me.customerIds, input.locale);
+  } catch (e) { console.warn(`[portal] ${topic} not carried on for ${r.id}: ${(e as Error).message.slice(0, 200)}`); }
   return r.id;
 }
 
@@ -232,7 +242,7 @@ export async function receiveRequest(input: { id: string; actorCode: string; sen
   const machines = r.machines as unknown as ReqMachine[], codes = machines.filter((m) => m.state === "ours" && m.assetCode).map((m) => m.assetCode!);
   if (!codes.length) throw new Error("REQUEST_NOTHING_FILED");
   if (machines.some((m) => m.state !== "ours")) throw new Error("REQUEST_UNFILED_MACHINES"); // file them first (nameplate at the door), so no machine travels without a file
-  const ev = await receiveEquipment({ actorCode: actor.code, sender: clean(input.sender), items: codes.map((c) => ({ assetCode: c, fault: r.note ?? undefined, accessories: clean(input.accessories) })) });
+  const ev = await receiveEquipment({ actorCode: actor.code, sender: clean(input.sender), items: codes.map((c) => ({ assetCode: c, fault: machines.find((m) => m.assetCode === c)?.fault ?? r.note ?? undefined, accessories: clean(input.accessories) })) });
   await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "RECEIVED", erNo: ev.sourceDocNo, handledById: actor.id } });
   return ev.sourceDocNo!;
 }

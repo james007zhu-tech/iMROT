@@ -315,7 +315,7 @@ export async function selectSupplierQuote(input: { inquiryNo: string; quoteId: s
   const qLines = q.lines as { lineNo: number; unitPrice: number }[];
   // 合作维修: warranty back-to-back — the partner must cover at least what we promise; with no promise yet, theirs becomes ours
   if (inq.kind === "SUBCONTRACT" && inq.serviceOrder?.warrantyDays != null && (q.warrantyDays ?? 0) < inq.serviceOrder.warrantyDays) throw new Error(`WARRANTY_SHORT:${q.warrantyDays ?? 0}<${inq.serviceOrder.warrantyDays}`);
-  return prisma.$transaction(async (tx) => {
+  const chosen = await prisma.$transaction(async (tx) => {
     await tx.supplierQuote.updateMany({ where: { inquiryId: inq.id }, data: { selected: false } });
     await tx.supplierQuote.update({ where: { id: q.id }, data: { selected: true } });
     await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { status: "COMPARED" } });
@@ -339,6 +339,9 @@ export async function selectSupplierQuote(input: { inquiryNo: string; quoteId: s
     }
     return q;
   });
+  // 朱总 2026-12-02: with the supplier chosen, a trade order's quote for the customer is drafted and Sales is told it is ready
+  if (inq.kind === "PARTS" && inq.serviceOrder?.mode === "DOMESTIC_TRADE" && !inq.serviceOrder.lines.length) await (await import("@/server/portal-auto")).draftTradeQuote(inq.serviceOrder.no).catch((e) => console.warn(`[quote] not drafted for ${inq.serviceOrder!.no}: ${(e as Error).message.slice(0, 160)}`));
+  return chosen;
 }
 
 // ───────────── POTH ─────────────

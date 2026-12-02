@@ -22,6 +22,7 @@ export default async function PortalRequestPage({ params, searchParams }: { para
   if (!r) notFound();
   const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
   const machines = (r.machines as unknown as ReqMachine[] | null) ?? [], pickup = (r.pickup as Pickup | null) ?? {}, files = (r.files as { name: string }[] | null) ?? [];
+  const items = (r.lines as unknown as { lineNo: number; customerCode?: string; partNo?: string; description: string; qty: number; unit: string; doubt?: boolean }[] | null) ?? [];
   const fmt = (x: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(x);
   const ref = r.id.slice(-6).toUpperCase();
   const codes = machines.map((m) => m.assetCode).filter((c): c is string => !!c);
@@ -79,16 +80,24 @@ export default async function PortalRequestPage({ params, searchParams }: { para
       ) : (
         <ul className="space-y-2">
           {step(true, st === "NEW", u("reqStepSent"), st === "NEW" ? u("reqFilesSent") : null)}
-          {step(st === "IN_HAND" || st === "CLOSED", st === "IN_HAND", u("reqStepInHand"), <>{r.reply ? <span className="block whitespace-pre-line font-semibold text-navy">{r.reply}</span> : null}{r.orderNo ? <Link href={`/portal/orders/${r.orderNo}`} className="font-mono text-blue">{r.orderNo} →</Link> : st === "NEW" ? null : u("reqInHandSub")}</>)}
+          {step(st === "IN_HAND" || st === "CLOSED", st === "IN_HAND", u("reqStepInHand"), <>{r.reply ? <span className="block whitespace-pre-line font-semibold text-navy">{r.reply}</span> : null}{r.orderNo ? <><span className="block">{items.length ? u("autoQuoting") : null}</span><Link href={`/portal/orders/${r.orderNo}`} className="font-mono text-blue">{r.orderNo} →</Link></> : st === "NEW" ? null : u("reqInHandSub")}</>)}
           {step(st === "CLOSED", false, u("reqStatus_CLOSED"), r.closedNote && r.closedNote !== "customer" ? r.closedNote : null)}
         </ul>
+      )}
+      {items.length > 0 && (
+        <section className="rounded-lg border bg-white p-3">
+          <h2 className="text-sm font-semibold">{u("autoRead", { n: items.length })}</h2>
+          <ul className="mt-1 divide-y divide-hair">{items.map((l) => <li key={l.lineNo} className="flex gap-2 py-1.5 text-sm"><span className="w-5 shrink-0 text-navy/60">{l.lineNo}</span><span className="min-w-0 flex-1 break-words">{l.customerCode ? <span className="mr-1.5 font-mono text-navy/70">{l.customerCode}</span> : null}{l.description}{l.partNo && l.partNo !== l.description ? <span className={`ml-1.5 font-mono ${l.doubt ? "rounded bg-[#FFF1C2] px-1" : ""}`}>{l.partNo}</span> : null}</span><span className="whitespace-nowrap font-semibold">{l.qty} {l.unit}</span></li>)}</ul>
+          <p className="mt-2 text-xs text-navy/70">{u(items.some((l) => l.doubt) ? "autoReadDoubt" : "autoReadNote")}</p>
+        </section>
       )}
       {machines.length > 0 && (
         <ul className="space-y-2">
           {machines.map((m) => { const o = orderOf(m.assetCode); return (
             <li key={m.line} className="rounded-xl border bg-white p-3">
               <div className="flex items-center justify-between gap-2"><span className="font-mono">{m.assetCode ?? u("reqMachine", { n: m.line })}</span>{o ? <OrderStatusBadge status={o.status} /> : tag(m.state)}</div>
-              <div className="text-sm text-navy/80">{[m.brand, m.model].filter(Boolean).join(" ")}{m.serial ? <span className="ml-2 font-mono text-navy/65">{m.serial}</span> : null}</div>
+              <div className="text-sm text-navy/80">{m.customerNo ? <span className="mr-2 font-mono font-semibold">{m.customerNo}</span> : null}{[m.brand, m.model].filter(Boolean).join(" ")}{m.serial ? <span className="ml-2 font-mono text-navy/65">{m.serial}</span> : null}</div>
+              {(m.location || m.fault) && <div className="text-sm text-navy/70">{[m.location, m.fault].filter(Boolean).join(" · ")}</div>}
               {o ? <Link href={`/portal/orders/${o.no}`} className="text-sm text-blue">{o.no} →</Link> : m.state !== "ours" ? <div className="text-xs text-alert-ink">{u(`reqHint_${m.state}`)}</div> : null}
             </li>
           ); })}

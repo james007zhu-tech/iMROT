@@ -3477,7 +3477,18 @@
     "err_PARTNER_LOGIN_NAME": "Enter the person's name.",
     "err_SUPPLIER_INACTIVE": "This supplier is not active.",
     "ptByPortal": "entered by the partner",
-    "ptNotAcked": "The partner has not confirmed receipt in the portal yet"
+    "ptNotAcked": "The partner has not confirmed receipt in the portal yet",
+    "autoRead": "We read {n} line(s)",
+    "autoReadNote": "Pricing has started. The quotation will appear on the order below when it is ready.",
+    "autoReadDoubt": "We could not read the highlighted numbers for certain and will check them with you. Pricing of the rest has started.",
+    "autoQuoting": "Preparing the quotation",
+    "autoDeskTitle": "The list as the system read it ({n} lines)",
+    "autoDeskNote": "The system opened the trade order by itself and wrote an inquiry for what is not in stock. Once a supplier quote is chosen, the customer's quotation is drafted and Sales is told to check and send it.",
+    "autoNoInquiry": "Everything is in stock — no inquiry; the quotation draft is ready",
+    "autoCustomerCode": "Customer's item code",
+    "autoDoubt": "unsure",
+    "autoNewPart": "new part",
+    "autoRepairNote": "The system read the customer's repair list: {n} machine(s), {m} matched to a file. The others are filed from the nameplate at collection. A colleague arranges the collection; the receiving note is written only when the machines are in our hands and a colleague confirms."
   },
   "role": {
     "MD": "MD Managing Director",
@@ -3656,7 +3667,14 @@
     "k_talentInterview": "{ref}: the interview's result is not written yet ({who})",
     "k_portalRequest": "Portal request: {ref} ({who})",
     "k_portalSignup": "Self-registration to check: {ref}",
-    "k_partnerQuote": "A partner entered its quote: {ref} ({who})"
+    "k_partnerQuote": "A partner entered its quote: {ref} ({who})",
+    "k_portal_RFQ": "Customer portal · parts inquiry: {ref} ({who})",
+    "k_portal_REPAIR_LIST": "Customer portal · repair list: {ref} ({who})",
+    "k_portal_PO": "Customer portal · purchase order: {ref} ({who})",
+    "k_portal_OTHER": "Customer portal · papers: {ref} ({who})",
+    "k_portalRepair": "Customer portal · repair, collection to arrange: {ref} ({who})",
+    "k_portalAuto": "Customer portal · parts inquiry, order opened by the system: {ref} ({who})",
+    "k_quoteReady": "Quotation ready — check and send it to the customer: {ref} ({who})"
   },
   "reports": {
     "searchPh": "Report no., machine, serial, customer",

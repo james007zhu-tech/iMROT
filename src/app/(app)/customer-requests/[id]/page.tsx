@@ -17,6 +17,7 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
   if (!r || r.status === "DRAFT") notFound();
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
   const machines = (r.machines as unknown as ReqMachine[] | null) ?? [], pickup = (r.pickup as Pickup | null) ?? {}, files = (r.files as { name: string; url: string }[] | null) ?? [];
+  const items = (r.lines as unknown as { lineNo: number; customerCode?: string; partNo?: string; description: string; qty: number; unit: string; sku?: string; madeSku?: boolean; doubt?: boolean }[] | null) ?? [];
   const open = ["NEW", "PICKUP_SET"].includes(r.status), unfiled = machines.filter((m) => m.state !== "ours");
   const small = `${btnGhost} !min-h-9 !px-3 !text-sm`;
   return (
@@ -31,11 +32,12 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
       </Card>
       {r.kind === "REPAIR" && (
         <>
+          {r.topic === "REPAIR_LIST" && <p className="rounded-lg border border-blue bg-blue/8 px-4 py-2 text-sm">{u("autoRepairNote", { n: machines.length, m: machines.filter((x) => x.assetCode).length })}</p>}
           <Card title={u("deskMachines")}>
             <Table head={["#", u("reqBrand"), u("reqModel"), u("reqSerial"), u("deskFile"), ""]}>
               {machines.map((m) => (
                 <tr key={m.line}>
-                  <td>{m.line}</td><td>{m.brand ?? ""}</td><td className="font-mono">{m.model ?? ""}</td><td className="font-mono">{m.serial ?? ""}</td>
+                  <td>{m.line}{m.customerNo ? <span className="block whitespace-nowrap font-mono text-xs text-navy/70">{m.customerNo}</span> : null}</td><td>{m.brand ?? ""}</td><td className="font-mono">{m.model ?? ""}{(m.location || m.fault) && <span className="block font-sans text-xs text-navy/70">{[m.location, m.fault].filter(Boolean).join(" · ")}</span>}</td><td className="font-mono">{m.serial ?? ""}</td>
                   <td>{m.assetCode ? <Link href={`/assets/${m.assetCode}`} className="font-mono text-blue hover:underline">{m.assetCode}</Link> : <Tag hot>{u(`reqState_${m.state}`)}</Tag>}</td>
                   <td>{m.state !== "ours" && open ? <form action={linkAction.bind(null, r.id, m.line)} className="flex items-center gap-2"><input name="assetCode" required placeholder="ATH…" className={`${inputCls} !w-36 font-mono`} /><button className={small}>{u("deskLink")}</button></form> : null}</td>
                 </tr>
@@ -59,6 +61,14 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
           )}
           {r.erNo && <Card title={u("reqStepReceived")}><Link href={`/doc/${r.erNo}`} className="font-mono text-blue hover:underline">{r.erNo}</Link><p className="mt-1 text-sm text-navy/70">{u("deskAfterReceive")}</p></Card>}
         </>
+      )}
+      {r.kind === "FILES" && items.length > 0 && (
+        <Card title={u("autoDeskTitle", { n: items.length })} accent>
+          <p className="mb-2 text-sm">{u("autoDeskNote")} {r.orderNo ? <Link href={`/service-orders/${r.orderNo}`} className="font-mono text-blue hover:underline">{r.orderNo}</Link> : null}{r.inquiryNo ? <> · <Link href={`/purchasing/inquiries/${r.inquiryNo}`} className="font-mono text-blue hover:underline">{r.inquiryNo}</Link></> : <span className="text-navy/70"> · {u("autoNoInquiry")}</span>}</p>
+          <Table head={["#", u("autoCustomerCode"), t("description"), t("qty"), u("partSku")]}>
+            {items.map((l) => <tr key={l.lineNo}><td>{l.lineNo}</td><td className="whitespace-nowrap font-mono">{l.customerCode ?? ""}</td><td>{l.description}{l.partNo && l.partNo !== l.description ? <span className={`ml-1.5 font-mono ${l.doubt ? "rounded bg-[#FFF1C2] px-1" : ""}`}>{l.partNo}</span> : null}{l.doubt ? <span className="ml-1 text-xs text-[#B7791F]">{u("autoDoubt")}</span> : null}</td><td className="whitespace-nowrap">{l.qty} {l.unit}</td><td className="whitespace-nowrap font-mono">{l.sku ?? "—"}{l.madeSku ? <Tag>{u("autoNewPart")}</Tag> : null}</td></tr>)}
+          </Table>
+        </Card>
       )}
       {r.kind === "FILES" && (r.reply || r.orderNo) && <Card title={u("deskAnswered")}>{r.orderNo ? <Link href={`/service-orders/${r.orderNo}`} className="font-mono text-blue hover:underline">{r.orderNo}</Link> : null}{r.reply ? <p className="mt-1 whitespace-pre-line text-sm">{r.reply}</p> : null}</Card>}
       {r.kind === "FILES" && ["NEW", "IN_HAND"].includes(r.status) && (

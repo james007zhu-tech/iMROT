@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { currentContact } from "@/server/auth";
 import { PendingButton } from "@/components/PendingButton";
 import { sendFiles } from "@/server/portal-desk";
@@ -20,7 +20,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ e
     "use server";
     const me = await currentContact();
     let id = "";
-    try { id = await sendFiles(me, { files: await takeFiles(form, "files", "ask", 10), note: String(form.get("note") ?? ""), companyId: String(form.get("company") ?? "") || undefined, topic: String(form.get("topic") ?? ""), refNo: String(form.get("refNo") ?? "") }); }
+    try { id = await sendFiles(me, { files: await takeFiles(form, "files", "ask", 10), note: String(form.get("note") ?? ""), companyId: String(form.get("company") ?? "") || undefined, topic: String(form.get("topic") ?? ""), refNo: String(form.get("refNo") ?? ""), locale: await getLocale(), pickup: form.get("place") != null ? { place: String(form.get("place") ?? "").trim() || undefined, wish: String(form.get("wish") ?? "").trim() || undefined, who: String(form.get("who") ?? "").trim() || undefined } : undefined }); }
     catch (err) { const c = errorCode(err); redirect(`/portal/send?k=${encodeURIComponent(String(form.get("topic") ?? ""))}&e=${encodeURIComponent(c.split(":")[0])}&d=${encodeURIComponent(c.split(":").slice(1).join(":").slice(0, 80))}`); }
     redirect(`/portal/requests/${id}`);
   }
@@ -35,6 +35,7 @@ export default async function Send({ searchParams }: { searchParams: Promise<{ e
         <label className={lab}>{u(topic === "PO" ? "sendPoNo" : "sendRefNoOpt")}{topic === "PO" ? " *" : ""}<input name="refNo" required={topic === "PO"} autoComplete="off" inputMode={topic === "PO" ? "numeric" : undefined} className={`${box} font-mono`} /></label>
         {topic === "PO" && me.companies.some((c) => c.poPrefixes.length) ? <p className="text-xs text-navy/70">{me.companies.filter((c) => c.poPrefixes.length).map((c) => `${c.poPrefixes.join(" / ")}… = ${c.shortName || c.name}`).join(" · ")}</p> : null}
         {me.companies.length > 1 && <label className={lab}>{u("repCompany")}<select name="company" defaultValue={me.customerId} className={box}>{me.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+        {topic === "REPAIR_LIST" && <><label className={lab}>{u("repPlace")}<input name="place" autoComplete="off" className={box} /></label><div className="grid grid-cols-2 gap-3"><label className={lab}>{u("repWish")}<input name="wish" autoComplete="off" className={box} /></label><label className={lab}>{u("repWho")}<input name="who" autoComplete="off" className={box} /></label></div></>}
         <label className={lab}>{u("sendNote")}<textarea name="note" rows={3} placeholder={u("sendNoteHint")} className={box} /></label>
       </div>
       {e && <p className="text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: d ?? "" }) : e}</p>}

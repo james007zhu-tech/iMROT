@@ -153,6 +153,8 @@ export const QuoteLinesInput = z.object({
     charge: z.string().optional(), /// 国际贸易: this line is a cost of the Incoterm (freight, insurance …), not goods — src/lib/export.ts
   })).min(1),
   warrantyDays: z.number().int().min(0).optional(), /// what we promise the customer; partner work carries the same days on the POTH
+  /** a draft the system prepared (朱总 2026-12-02: "报价已准备好，由销售确认是否发出"): the lines are saved, the order does not move and nothing goes to the customer — Sales saving the quote is what sends it */
+  hold: z.boolean().optional(),
 });
 
 /**
@@ -298,6 +300,7 @@ export async function setQuoteLines(input: z.input<typeof QuoteLinesInput>) {
     }
     if (itemsOnly) { await audit(actor.id, "QUOTE_ITEMS", order.no, { lines: d.lines.length }, tx); return Object.assign(updated, { costPending: [] as number[] }); }
     if (costPending.length) { await audit(actor.id, "QUOTE_COST_PENDING", order.no, { lines: costPending }, tx); return Object.assign(updated, { costPending }); } // saved; it goes out once the cost is in
+    if (d.hold) { await audit(actor.id, "QUOTE_DRAFTED", order.no, { lines: d.lines.length, total: t.total }, tx); return Object.assign(updated, { costPending: [] as number[] }); }
     await tx.serviceOrder.update({ where: { id: order.id }, data: { priceHint: null, priceHintById: null, priceHintAt: null } });
     await progressOrder(tx, order, "QUOTE_PENDING", actor.id);
     return Object.assign(updated, { costPending: [] as number[] });

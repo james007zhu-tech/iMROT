@@ -201,12 +201,20 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const { deskOpen } = await import("@/server/portal-desk");
     const d = await deskOpen(me);
     const days = (at: Date) => -Math.max(0, Math.floor((today.getTime() - at.getTime()) / 86_400_000));
-    for (const r of d.requests.filter((x) => x.status === "NEW")) push("portalRequest", days(r.at) - 1, r.customer.shortName || r.customer.name, `/customer-requests/${r.id}`, r.contact.name);
+    // 朱总 2026-12-02 13:55 ("在铃铛里看不到提醒"): it was there — in the middle of the list, named "门户申请：<company>" and
+    // marked a day late the minute it arrived. Now: what it is (物料询价 / 待修清单 / 订单 / 报修), today is today, one line a request, on top.
+    for (const r of d.requests.filter((x) => x.status === "NEW")) out.push({ id: `portal:${r.id}`, kind: r.kind === "REPAIR" ? "portalRepair" : `portal_${r.topic ?? "OTHER"}`, level: days(r.at) < 0 ? "late" : "soon", days: days(r.at), ref: `${r.customer.shortName || r.customer.name}${r.refNo ? ` · ${r.refNo}` : ""}`, who: r.contact.name, href: `/customer-requests/${r.id}` });
+    // an item list the system carried to an order: Sales knows it exists and where it stands
+    for (const r of d.requests.filter((x) => x.status === "IN_HAND" && x.orderNo && x.lines != null && !x.reply)) out.push({ id: `portal:${r.id}`, kind: "portalAuto", level: "soon", days: days(r.at), ref: `${r.customer.shortName || r.customer.name} · ${r.orderNo}${r.inquiryNo ? ` · ${r.inquiryNo}` : ""}`, who: r.contact.name, href: `/customer-requests/${r.id}` });
     for (const s of d.signups) push("portalSignup", days(s.at) - 1, (s.company as { name?: string }).name ?? s.email, "/customer-requests");
     for (const c of d.newCustomers) push("portalSignup", days(c.selfRegisteredAt!), `${c.code} ${c.name}`, "/customer-requests");
   } catch (e) { console.warn(`[portal] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 报价已准备好 (朱总 2026-12-02): a trade order whose supplier is chosen and whose quote is drafted waits for Sales to look and send
+  if (hasRole(me, "MD", "SALES")) try {
+    for (const o of await prisma.serviceOrder.findMany({ where: { status: "RECEIVED", mode: "DOMESTIC_TRADE", quoteSentAt: null, lines: { some: {} }, ...mine }, select: { no: true, customer: { select: { name: true, shortName: true } } }, take: 30 })) push("quoteReady", 0, o.no, `/service-orders/${o.no}/quote`, o.customer.shortName || o.customer.name);
+  } catch (e) { console.warn(`[quote] notices: ${(e as Error).message.slice(0, 200)}`); }
   // someone locked out, and money waiting for the MD's word, are never pushed off the list by a long tail of late items
-  const first = (n: Notice) => n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
+  const first = (n: Notice) => n.kind.startsWith("portal") || n.kind === "quoteReady" || n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
   const sorted = sortNotices(out);
   // the bell shows how many are open, not how many fit in the list (2026-11-19: a capped list stayed at 60 after an approval)
   return Object.assign([...sorted.filter(first), ...sorted.filter((n) => !first(n))].slice(0, 60), { total: out.length });

@@ -2370,6 +2370,19 @@ model PortalSignup {
 
 /// 门户申请 (朱总 2026-12-02): what a customer asks for through the portal before there is an order — a repair with the
 /// machines' nameplates and where to collect them, or papers (an inquiry, an order) handed in for sales.
+/// 客户的物料编码 ↔ 我们的料号 (朱总 2026-12-02 设计稿第四节): learnt when a customer's item list is read, so the same
+/// code is recognised next time whatever the list calls the item.
+model CustomerPart {
+  id         String   @id @default(cuid())
+  customerId String
+  code       String /// the customer's own item code, as written
+  partId     String
+  createdAt  DateTime @default(now())
+
+  @@unique([customerId, code])
+  @@index([partId])
+}
+
 model PortalRequest {
   id          String    @id @default(cuid())
   at          DateTime  @default(now())
@@ -2382,6 +2395,8 @@ model PortalRequest {
   refNo       String? /// the customer's own number for it (their PO number, their request number) — kept as written
   orderNo     String? /// our order the papers became (the customer follows it from the request)
   reply       String? /// our words to the customer while the request is open
+  lines       Json? /// what the system read from the papers of an item list: [{lineNo, customerCode?, brand?, partNo?, description, qty, unit, sku?, madeSku?, doubt?}]
+  inquiryNo   String? /// the PRTH raised for what is not in stock
   status      String    @default("DRAFT") /// DRAFT (the person is still checking) → NEW → PICKUP_SET → RECEIVED → CLOSED; CANCELLED. FILES: NEW → IN_HAND (answered or turned into an order) → CLOSED
   note        String? /// the customer's words: what is wrong, what they want
   machines    Json? /// [{line, photo, type, brand, series, model, serial, powerKw, doubt, state, assetCode}]
