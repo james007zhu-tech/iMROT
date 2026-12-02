@@ -15,6 +15,7 @@ export async function PortalLoginForm({ e, next, door, title }: { e?: string; ne
       <PasswordInput name="password" autoComplete="current-password" placeholder={t("password")} className="w-full rounded border px-3 py-3 text-base" required label={{ show: t("pwShow"), hide: t("pwHide") }} />
       {e && <p className="text-sm text-alert-ink">{t(e === "wait" ? "loginWait" : "invalidPortalLogin")}</p>}
       <button className="w-full rounded bg-blue py-3 text-base text-white">{t("ok")}</button>
+      <Link href="/portal/register" className="block rounded border border-navy/40 py-3 text-center text-base font-semibold text-navy">{t("portalRegister")}</Link>
       {!door && <Link href="/login" className="block text-center text-sm text-blue">{t("staffSignInLink")}</Link>}
     </form>
   );

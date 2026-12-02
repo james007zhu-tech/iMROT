@@ -57,16 +57,37 @@ async function fitImage(f: IntakeFile): Promise<{ mediaType: string; bytes: Buff
   } catch (e) { console.warn(`[intake] image not scaled: ${(e as Error).message.slice(0, 120)}`); return f; }
 }
 
-export async function intake(files: IntakeFile[], text: string | undefined, actorCode: string, locale = "zh"): Promise<IntakeResult> {
-  const none: IntakeResult = { proposals: [], fallback: true, unknown: [], usedModel: false };
-  if (!process.env.ANTHROPIC_API_KEY || !files.length) return none;
-  const me = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode }, include: { entity: true } });
-  const us: Us = { name: me.entity.nameEn, nameLocal: me.entity.nameLocal ?? undefined, taxId: me.entity.taxId ?? undefined, locale };
+/**
+ * The papers read, and read again when they carry no text of their own (a scan, a photo): what `intake` builds its
+ * cards from, and what the customer portal reads a registration's papers and a repair's nameplates with.
+ */
+export async function readPapers(files: IntakeFile[], text: string | undefined, us: Us) {
   const inFiles: InFile[] = await Promise.all(files.map(async (f) => { const img = await fitImage(f); return { name: f.name, mediaType: img.mediaType, base64: img.bytes.toString("base64") }; }));
   const texts = await Promise.all(files.map((f) => (f.mediaType === "application/pdf" ? pdfText(f.bytes) : f.mediaType.startsWith("text/") ? Promise.resolve(f.bytes.toString("utf8")) : Promise.resolve(""))));
   // a scan or a photo carries no text to check the reading against: it is read twice and the two must agree
   const twice = texts.some((t) => t.replace(/\s/g, "").length < 40) && process.env.INTAKE_READS !== "1";
   const [first, second] = await Promise.all([readOnce(inFiles, text, us), twice ? readOnce(inFiles, text, us).catch(() => null) : Promise.resolve(null)]);
+  return { first, second, twice, texts };
+}
+/** The nameplates among the papers read, each with whether its serial number is in doubt (the model says so, or two readings differ). */
+export function platesOf(r: Awaited<ReturnType<typeof readPapers>>, files: IntakeFile[]): Plate[] {
+  const out: Plate[] = [];
+  for (const d of r.first.documents) {
+    if (d.kind !== "NAMEPLATE" || d.confidence < 0.6) continue;
+    const other = r.second?.documents.find((x) => x.kind === d.kind && x.files.join() === d.files.join());
+    const unsure = d.lowConfidence.includes("nameplate.serialNumber") || (r.twice && !!r.second && (!other || disagreements(d, other).includes("nameplate.serialNumber")));
+    const np = d.nameplate ?? {}, f = files[d.files[0]];
+    out.push({ type: np.equipmentType, brand: np.brand, series: np.series, model: np.model, serial: np.serialNumber, powerKw: np.ratedPowerKw, voltageV: np.ratedVoltageV, currentA: np.ratedCurrentA, photo: f ? { name: f.name, url: f.url } : undefined, doubt: unsure });
+  }
+  return out;
+}
+
+export async function intake(files: IntakeFile[], text: string | undefined, actorCode: string, locale = "zh"): Promise<IntakeResult> {
+  const none: IntakeResult = { proposals: [], fallback: true, unknown: [], usedModel: false };
+  if (!process.env.ANTHROPIC_API_KEY || !files.length) return none;
+  const me = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode }, include: { entity: true } });
+  const us: Us = { name: me.entity.nameEn, nameLocal: me.entity.nameLocal ?? undefined, taxId: me.entity.taxId ?? undefined, locale };
+  const { first, second, twice, texts } = await readPapers(files, text, us);
   if (first.otherRequest) return { ...none, usedModel: true };
   const ctx: Ctx = { me, files, said: ourNumbers(text ?? ""), us };
   const proposals: Proposal[] = [], unknown: string[] = [];

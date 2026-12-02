@@ -191,6 +191,15 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const { talentNotices } = await import("@/server/talent");
     for (const n of await talentNotices(me, today)) push(n.kind, n.days, n.name, `/people/talent/${n.id}`, n.position);
   } catch (e) { console.warn(`[talent] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 门户申请 (2026-12-02): a repair or papers a customer sent through the portal and nobody has answered; a registration waiting for a look
+  try {
+    const { deskOpen } = await import("@/server/portal-desk");
+    const d = await deskOpen(me);
+    const days = (at: Date) => -Math.max(0, Math.floor((today.getTime() - at.getTime()) / 86_400_000));
+    for (const r of d.requests.filter((x) => x.status === "NEW")) push("portalRequest", days(r.at) - 1, r.customer.shortName || r.customer.name, `/customer-requests/${r.id}`, r.contact.name);
+    for (const s of d.signups) push("portalSignup", days(s.at) - 1, (s.company as { name?: string }).name ?? s.email, "/customer-requests");
+    for (const c of d.newCustomers) push("portalSignup", days(c.selfRegisteredAt!), `${c.code} ${c.name}`, "/customer-requests");
+  } catch (e) { console.warn(`[portal] notices: ${(e as Error).message.slice(0, 200)}`); }
   // someone locked out, and money waiting for the MD's word, are never pushed off the list by a long tail of late items
   const first = (n: Notice) => n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
   const sorted = sortNotices(out);

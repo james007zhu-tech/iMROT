@@ -91,15 +91,12 @@ export async function batchProposal(plates: Plate[], me: Employee, text = ""): P
 }
 
 /** 建档: one ATH per new serial number, all for the customer the person named. Leads on to the ERTH. */
-export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
-  const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
-  if (!may(me)) throw new Error("NO_PERMISSION");
-  const customerId = str((i.answers as In | undefined)?.customerId) ?? str(i.customerId);
-  if (!customerId) throw new Error("BATCH_CUSTOMER_REQUIRED");
-  const customer = await prisma.customer.findFirst({ where: { AND: [{ id: customerId }, await customerScope(me)] }, select: { id: true, name: true } });
-  if (!customer) throw new Error("NO_PERMISSION");
-  const plates = (Array.isArray(i.plates) ? i.plates : []) as Plate[];
-  const made: string[] = [], already: string[] = Array.isArray(i.known) ? (i.known as string[]) : [];
+/**
+ * One machine file per nameplate with a serial number nobody has filed yet — for the batch card and for a repair asked
+ * through the customer portal alike. A serial already on file is returned, not filed again and never moved.
+ */
+export async function filePlates(plates: Plate[], customerId: string, me: { id: string; code: string }, filedFrom: string): Promise<{ made: string[]; already: string[] }> {
+  const made: string[] = [], already: string[] = [];
   for (const p of plates) {
     const serial = str(p.serial);
     if (!serial) continue;
@@ -111,10 +108,24 @@ export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
       const have = await findModelByCode(p.model!);
       modelId = have?.id ?? (str(p.brand) && str(p.series) ? (await ensureModel({ brand: p.brand!, series: p.series!, modelCode: p.model!, assetType: type, ratedPowerKw: p.powerKw, ratedVoltageV: p.voltageV, ratedCurrentA: p.currentA, actorId: me.id }).catch(() => null))?.model.id : undefined);
     }
-    const a = await onboardAsset({ createdByEmployeeCode: me.code, type, serialNumber: serial, modelId, customerId: customer.id, origin: "TAKEOVER", nameplatePhoto: p.photo?.url,
-      configuration: { nameplate: { brand: p.brand, series: p.series, model: p.model, ratedPowerKw: p.powerKw, ratedVoltageV: p.voltageV, ratedCurrentA: p.currentA }, filedFrom: "NAMEPLATE_BATCH" } });
+    const a = await onboardAsset({ createdByEmployeeCode: me.code, type, serialNumber: serial, modelId, customerId, origin: "TAKEOVER", nameplatePhoto: p.photo?.url,
+      configuration: { nameplate: { brand: p.brand, series: p.series, model: p.model, ratedPowerKw: p.powerKw, ratedVoltageV: p.voltageV, ratedCurrentA: p.currentA }, filedFrom } });
     made.push(a.code);
   }
+  return { made, already };
+}
+
+export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
+  const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  if (!may(me)) throw new Error("NO_PERMISSION");
+  const customerId = str((i.answers as In | undefined)?.customerId) ?? str(i.customerId);
+  if (!customerId) throw new Error("BATCH_CUSTOMER_REQUIRED");
+  const customer = await prisma.customer.findFirst({ where: { AND: [{ id: customerId }, await customerScope(me)] }, select: { id: true, name: true } });
+  if (!customer) throw new Error("NO_PERMISSION");
+  const plates = (Array.isArray(i.plates) ? i.plates : []) as Plate[];
+  const already: string[] = Array.isArray(i.known) ? (i.known as string[]) : [];
+  const filed = await filePlates(plates, customer.id, me, "NAMEPLATE_BATCH");
+  const made = filed.made; already.push(...filed.already);
   // machines we knew already come along only when they are this customer's: ownership is the MD's to change
   const known = await prisma.asset.findMany({ where: { code: { in: [...new Set(already)] } }, select: { code: true, customerId: true } });
   const ours = known.filter((a) => a.customerId === customer.id).map((a) => a.code), elsewhere = known.filter((a) => a.customerId !== customer.id).map((a) => a.code);

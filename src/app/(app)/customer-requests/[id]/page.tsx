@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { prisma } from "@/lib/db";
+import { localIso } from "@/lib/dates";
+import { type Pickup, type ReqMachine } from "@/server/portal-desk";
+import { Flash } from "@/components/Flash";
+import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
+import { closeAction, linkAction, pickupAction, receiveAction } from "../actions";
+
+export const dynamic = "force-dynamic";
+
+/** One portal request, for the colleague who handles it: tell the customer when we come, file what is not filed, take the machines in (ERTH), close. */
+export default async function DeskRequest({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const r = await prisma.portalRequest.findUnique({ where: { id }, include: { customer: { select: { code: true, name: true } }, contact: { select: { name: true, phone: true, email: true, portalLogin: true } } } });
+  if (!r || r.status === "DRAFT") notFound();
+  const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
+  const machines = (r.machines as unknown as ReqMachine[] | null) ?? [], pickup = (r.pickup as Pickup | null) ?? {}, files = (r.files as { name: string; url: string }[] | null) ?? [];
+  const open = ["NEW", "PICKUP_SET"].includes(r.status), unfiled = machines.filter((m) => m.state !== "ours");
+  const small = `${btnGhost} !min-h-9 !px-3 !text-sm`;
+  return (
+    <div className="space-y-4">
+      <PageHeader back={{ href: "/customer-requests", label: u("deskTitle") }} title={<>{r.kind === "REPAIR" ? u("reqRepair") : u("reqFiles")} <span className="font-mono text-base text-navy/60">#{r.id.slice(-6).toUpperCase()}</span></>} badge={<Tag hot={r.status === "NEW"}>{u(`reqStatus_${r.status}`)}</Tag>} />
+      <Flash ok={sp.ok} error={sp.error} />
+      <Card title={t("customer")}>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><Link href={`/customers/${r.customer.code}`} className="text-blue hover:underline">{r.customer.code} {r.customer.name}</Link><span>{r.contact.name}{r.contact.phone ? ` · ${r.contact.phone}` : ""}</span><span className="font-mono text-navy/70">{r.contact.portalLogin}</span><span className="text-navy/60">{localIso(r.at)!.slice(0, 16).replace("T", " ")}</span></div>
+        {r.note && <p className="mt-2 whitespace-pre-line text-sm font-semibold">{r.note}</p>}
+        {files.length > 0 && <div className="mt-2 flex flex-wrap gap-2 text-sm">{files.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="rounded-lg border border-navy/25 px-2 py-1 text-blue hover:underline">{f.name}</a>)}</div>}
+      </Card>
+      {r.kind === "REPAIR" && (
+        <>
+          <Card title={u("deskMachines")}>
+            <Table head={["#", u("reqBrand"), u("reqModel"), u("reqSerial"), u("deskFile"), ""]}>
+              {machines.map((m) => (
+                <tr key={m.line}>
+                  <td>{m.line}</td><td>{m.brand ?? ""}</td><td className="font-mono">{m.model ?? ""}</td><td className="font-mono">{m.serial ?? ""}</td>
+                  <td>{m.assetCode ? <Link href={`/assets/${m.assetCode}`} className="font-mono text-blue hover:underline">{m.assetCode}</Link> : <Tag hot>{u(`reqState_${m.state}`)}</Tag>}</td>
+                  <td>{m.state !== "ours" && open ? <form action={linkAction.bind(null, r.id, m.line)} className="flex items-center gap-2"><input name="assetCode" required placeholder="ATH…" className={`${inputCls} !w-36 font-mono`} /><button className={small}>{u("deskLink")}</button></form> : null}</td>
+                </tr>
+              ))}
+            </Table>
+            {unfiled.length > 0 && open && <p className="mt-2 text-xs text-navy/70">{u("deskUnfiledHint")}</p>}
+          </Card>
+          <Card title={u("repPickup")} accent={r.status === "NEW"}>
+            <p className="whitespace-pre-line text-sm">{pickup.place}</p>
+            <p className="text-sm text-navy/75">{[pickup.wish, pickup.who, pickup.phone].filter(Boolean).join(" · ")}</p>
+            {pickup.when && <p className="mt-1 text-sm font-semibold">{u("deskOurTime")}：{pickup.when}{pickup.by ? ` · ${pickup.by}` : ""}</p>}
+            {open && <form action={pickupAction.bind(null, r.id)} className="mt-3 flex flex-wrap items-end gap-2"><Field label={`${u("deskOurTime")} *`}><input name="when" required defaultValue={pickup.when ?? ""} placeholder="12-03 09:30" className={`${inputCls} !w-48`} /></Field><Field label={u("deskWhoGoes")}><input name="by" defaultValue={pickup.by ?? ""} className={`${inputCls} !w-48`} /></Field><button className={btnPrimary}>{u("deskTell")}</button></form>}
+          </Card>
+          {open && (
+            <Card title={u("deskReceive")}>
+              <form action={receiveAction.bind(null, r.id)} className="space-y-3">
+                <Grid><Field label={u("deskSender")}><input name="sender" defaultValue={pickup.who ?? ""} className={inputCls} /></Field><Field label={u("deskAccessories")}><input name="accessories" className={inputCls} /></Field></Grid>
+                <button disabled={unfiled.length > 0} className={`${btnPrimary} disabled:opacity-50`}>{u("deskReceiveGo", { n: machines.length - unfiled.length })}</button>
+              </form>
+            </Card>
+          )}
+          {r.erNo && <Card title={u("reqStepReceived")}><Link href={`/doc/${r.erNo}`} className="font-mono text-blue hover:underline">{r.erNo}</Link><p className="mt-1 text-sm text-navy/70">{u("deskAfterReceive")}</p></Card>}
+        </>
+      )}
+      {!["CLOSED", "CANCELLED"].includes(r.status) && (
+        <Card title={u("deskClose")}>
+          <form action={closeAction.bind(null, r.id)} className="flex flex-wrap items-end gap-2"><Field label={u("deskCloseNote")}><input name="note" className={`${inputCls} !w-96 max-w-full`} /></Field><button className={small}>{u("deskCloseGo")}</button></form>
+        </Card>
+      )}
+      {r.closedNote && r.closedNote !== "customer" && <p className="text-sm text-navy/75">{r.closedNote}</p>}
+    </div>
+  );
+}

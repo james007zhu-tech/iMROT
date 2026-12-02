@@ -5,6 +5,7 @@ import { currentContact, signOutContact } from "@/server/auth";
 import { prisma } from "@/lib/db";
 import { OrderStatusBadge } from "@/components/StatusBadge";
 import { ScanButton } from "@/components/ScanButton";
+import { myRequests } from "@/server/portal-desk";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +16,12 @@ export const dynamic = "force-dynamic";
 export default async function PortalHome() {
   const me = await currentContact();
   const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
-  const [orders, assetCount] = await Promise.all([
+  const [orders, assetCount, requests] = await Promise.all([
     prisma.serviceOrder.findMany({ where: { customerId: { in: me.customerIds } }, orderBy: { reportedAt: "desc" }, take: 20, include: { assets: { include: { asset: { select: { code: true, location: true } } } } } }),
     prisma.asset.count({ where: { customerId: { in: me.customerIds }, status: { not: "RETIRED" } } }),
+    myRequests(me),
   ]);
+  const open = requests.filter((r) => ["NEW", "PICKUP_SET", "RECEIVED"].includes(r.status));
   const fmt = (d: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(d);
   const many = me.companies.length > 1, short = (id: string | null) => { const c = me.companies.find((x) => x.id === id); return c ? c.shortName || c.name.split(/\s+/).slice(0, 2).join(" ") : ""; };
   async function out() { "use server"; await signOutContact(); redirect("/portal/login"); }
@@ -28,9 +31,16 @@ export default async function PortalHome() {
         <div className="min-w-0">{me.companies.map((c) => <div key={c.id} className="font-bold">{c.name}</div>)}<div className="text-sm text-navy/70">{me.name}{me.portalLogin ? <span className="ml-2 font-mono">{me.portalLogin}</span> : null}</div></div>
         <form action={out}><button className="whitespace-nowrap text-sm text-blue">{t("signOut")}</button></form>
       </div>
-      <Link href="/portal/report" className="block rounded-lg bg-blue py-4 text-center text-lg font-bold text-white">{t("reportIssue")}</Link>
+      <Link href="/portal/repair" className="block rounded-lg bg-blue py-4 text-center text-lg font-bold text-white">{t("reportIssue")}<span className="block text-sm font-normal opacity-90">{u("homeRepairSub")}</span></Link>
+      <Link href="/portal/send" className="block rounded-lg border border-navy/45 bg-white py-3 text-center font-semibold text-navy">{u("sendTitle")}</Link>
       <ScanButton label={t("scanQr")} />
       <Link href="/portal/assets" className="flex items-center justify-between rounded-xl border bg-white p-4"><span className="font-bold text-navy">{u("portalMyAssets")}</span><span className="text-sm text-navy/70">{u("portalAssetCount", { n: assetCount })} →</span></Link>
+      {open.length > 0 && (
+        <section>
+          <h2 className="mb-2 font-bold text-navy">{u("homeOpen")}</h2>
+          <ul className="space-y-2">{open.map((r) => <li key={r.id}><Link href={`/portal/requests/${r.id}`} className="block rounded-xl border bg-white p-4"><div className="flex items-center justify-between gap-2"><span className="font-semibold">{u(r.kind === "REPAIR" ? "reqRepair" : "reqFiles")} <span className="font-mono text-sm text-navy/65">#{r.id.slice(-6).toUpperCase()}</span></span><span className="whitespace-nowrap rounded-full bg-[#E6EFFB] px-2 py-0.5 text-xs font-semibold text-[#0F4C9C]">{u(`reqStatus_${r.status}`)}</span></div><div className="text-sm text-navy/70">{many ? `${short(r.customerId)} · ` : ""}{fmt(r.at)}{Array.isArray(r.machines) ? ` · ${u("portalAssetCount", { n: (r.machines as object[]).length })}` : ""}</div>{r.note && <div className="truncate text-sm text-navy/80">{r.note}</div>}</Link></li>)}</ul>
+        </section>
+      )}
       <section>
         <h2 className="mb-2 font-bold text-navy">{t("serviceOrders")}</h2>
         <ul className="space-y-2">{orders.map((o) => <li key={o.id}><Link href={`/portal/orders/${o.no}`} className="block rounded-xl border bg-white p-4"><div className="flex items-center justify-between gap-2"><span className="font-mono">{o.no}</span>{many && <span className="truncate text-xs text-navy/65">{short(o.customerId)}</span>}<OrderStatusBadge status={o.status} /></div><div className="text-sm text-navy/70">{o.assets.map((a) => a.asset.code).join(", ")} · {fmt(o.reportedAt)}</div>{o.reportedSymptom && <div className="truncate text-sm font-semibold text-fault">{o.reportedSymptom}</div>}</Link></li>)}{orders.length === 0 && <li className="text-sm text-navy/70">{t("none")}</li>}</ul>

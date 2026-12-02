@@ -25,7 +25,7 @@ export default async function PortalAssets({ searchParams }: { searchParams: Pro
             <div className="flex items-center justify-between gap-2"><span className="font-mono">{a.code}</span><AssetStatusBadge status={a.status} /></div>
             <div className="text-sm text-navy/80">{a.model ? `${a.model.series.brand.name} ${a.model.code}` : t(a.type)}</div>
             <div className="text-sm text-navy/70"><span className="font-mono">{a.serialNumber}</span>{a.customerAssetNo ? ` · ${a.customerAssetNo}` : ""}{a.location ? ` · ${a.location}` : ""}</div>
-            <Link href={`/portal/report?asset=${a.code}`} className="text-sm text-blue">{t("reportIssue")} →</Link>
+            <Link href={`/portal/repair?asset=${a.code}`} className="text-sm text-blue">{t("reportIssue")} →</Link>
           </li>
         ))}
         {assets.length === 0 && <li className="text-sm text-navy/70">{t("none")}</li>}

@@ -82,6 +82,8 @@ export const can = {
   stock: is("MD", "PURCHASING", "ENGINEER"),
   /** everyone's staff file and pay */
   staff: is("MD", "HR"),
+  /** 门户申请 (2026-12-02): what customers ask through the portal — sales answer, engineers collect the machines */
+  portalDesk: (me: Who) => hasRole(me, "MD", "SALES", "ENGINEER"),
   /** staff pay figures (finance reviews the payroll) */
   pay: is("MD", "HR", "FINANCE"),
   /** money cards on the dashboard, the finance pages */
@@ -108,12 +110,12 @@ const ALM = ["series", "assets", "knowledge"], REPORTS = ["inspectionReports", "
 // 六角色的默认权限写在这里 (需求清单 v4 V4-P0-04): a new employee has them the moment a role is chosen — nobody ticks boxes.
 export const ROLE_MENU: Record<Exclude<Role, "MD">, string[]> = {
   HR: [...HOME, ...SELF, "candidates"], // 人才池 (2026-12-01): HR and the MD
-  FINANCE: [...HOME, ...DOCS, ...SELF, "customers", "opportunities", "deliveryNotes", "acceptance", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut",
+  FINANCE: [...HOME, ...DOCS, ...SELF, "customers", "portalDesk", "opportunities", "deliveryNotes", "acceptance", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut",
     "ledger", "paymentVouchers", "statements", "cashPlan", "finReports", "fxRates", "proforma", "billing", "taxInvoices", "receipts", "wht", "entities"],
   PURCHASING: [...HOME, ...DOCS, ...SELF, "knowledge", "opportunities", "deliveryNotes", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut", "dictionary"],
-  SALES: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "deliveryNotes", "acceptance", "projects", "customers", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock",
+  SALES: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "deliveryNotes", "acceptance", "projects", "customers", "portalDesk", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock",
     "statements", "proforma", "billing", "taxInvoices", "receipts"],
-  ENGINEER: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "acceptance", "projects", "customers", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut"], // 出入库 since 2026-11-27
+  ENGINEER: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "acceptance", "projects", "customers", "portalDesk", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut"], // 出入库 since 2026-11-27
 };
 export const menuAllows = (who: Who, key: string) => rolesOf(who).some((r) => r === "MD" || (ROLE_MENU[r as Exclude<Role, "MD">] ?? HOME).includes(key));
 /** The roles a menu entry belongs to — for 「无权限，此功能属于 XX 角色」. */
@@ -141,6 +143,7 @@ const PATH_RULES: [RegExp, (who: Who) => boolean][] = [
   [/^\/admin/, can.bank],
   [/^\/people\/new/, can.staff],
   [/^\/people\/talent/, can.staff],
+  [/^\/customer-requests/, can.portalDesk],
   [/^\/statements\/new/, can.invoice], // 新建 BLTH: finance and the MD (朱总 2026-11-28)
   [/^\/statements\/?$/, can.finance], // the list: finance and the MD (派修单 v3 第 7 条)
   [/^\/statements/, can.invoiceStatus],
