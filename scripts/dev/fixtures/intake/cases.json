@@ -249,6 +249,21 @@
   ]
  },
  {
+  "id": "plate-blower",
+  "files": [
+   "plate-blower.png"
+  ],
+  "note": "a serial number printed as 出厂编号 is the serial number; a blower is not a motor even when its plate states the motor power",
+  "expect": [
+   {
+    "kind": "NAMEPLATE",
+    "nameplate.equipmentType": "OTHER",
+    "nameplate.model": "HLR-125",
+    "nameplate.serialNumber": "2409-0318"
+   }
+  ]
+ },
+ {
   "id": "supplier-delivery",
   "files": [
    "do-siam.pdf"

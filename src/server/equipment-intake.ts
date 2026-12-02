@@ -109,6 +109,9 @@ export async function batchProposal(plates: Plate[], me: Employee, text = ""): P
   const value = exact ?? guessed;
   if (guessed) checks.push({ level: "warn", code: "CUSTOMER_GUESSED", p: { who: options.find((c) => c.id === guessed)?.name ?? "" } });
   const asks: Ask[] = [{ key: "customerId", kind: "customer", options, value, required: true }];
+  // 朱总 2026-12-02 16:06 "序列号是应该可以手动确认和输入的": a plate the reading got no number from is asked for, machine
+  // by machine — typed here it is the machine's serial number; left empty the machine gets a DCiT internal one
+  fresh.forEach((p, n) => { if (p.noSerial) asks.push({ key: `serial_${n}`, kind: "text", label: [p.brand, p.model, rated(p)].filter(Boolean).join(" ") || typeOf(p.type) }); });
   const input = { plates: fresh, known: known.map((a) => a.code), customerId: value, batchKey: randomUUID() }, what = `${fresh.length} machine(s): ${fresh.map((p) => p.serial ?? "internal S/N").join(", ")}`;
   const id = await park("onboard_batch", input, me.code, `File ${what}`.slice(0, 380));
   // the person said what they want ("推进维修"): one press carries the machines from the file to the order
@@ -162,7 +165,16 @@ async function fileBatch(i: In, me: Employee) {
   if (!customerId) throw new Error("BATCH_CUSTOMER_REQUIRED");
   const customer = await prisma.customer.findFirst({ where: { AND: [{ id: customerId }, await customerScope(me)] }, select: { id: true, name: true } });
   if (!customer) throw new Error("NO_PERMISSION");
-  const plates = (Array.isArray(i.plates) ? i.plates : []) as Plate[];
+  // the serial numbers the person typed on the card for the plates the reading got none from
+  const typed = (i.answers ?? {}) as In, seen = new Set<string>();
+  const plates = ((Array.isArray(i.plates) ? i.plates : []) as Plate[]).map((p, n) => {
+    const sn = p.noSerial ? str(typed[`serial_${n}`])?.replace(/\s+/g, " ") : undefined;
+    if (!sn) return p;
+    if (/^DCiT-/i.test(sn)) throw new Error("SERIAL_NOT_INTERNAL");
+    if (seen.has(normSerial(sn))) throw new Error(`BATCH_SERIAL_TWICE:${sn}`);
+    seen.add(normSerial(sn));
+    return { ...p, serial: sn, noSerial: false };
+  });
   const already: string[] = Array.isArray(i.known) ? (i.known as string[]) : [];
   const filed = await filePlates(plates, customer.id, me, "NAMEPLATE_BATCH");
   const made = filed.made; already.push(...filed.already);

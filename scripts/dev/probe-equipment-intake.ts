@@ -9,6 +9,7 @@ import { prisma } from "../../src/lib/db";
 import { allocateNumber } from "../../src/lib/numbering-db";
 import { decideAction } from "../../src/server/ai-actions";
 import { onboardAsset } from "../../src/server/alm";
+import { correctSerial } from "../../src/server/asset-first";
 import { batchProposal, receiveProposals, type Plate } from "../../src/server/equipment-intake";
 import { flowBoard, forgetFlow, learnPlaybooks, playbooks, syncSteps, takeBackPlaybook } from "../../src/server/flow";
 import type { Proposal } from "../../src/server/intake";
@@ -98,6 +99,10 @@ async function main() {
   const ho5 = await handOverToPartner({ no: o5.no, actorCode: md.code, supplierId: pr5.supplierId!, deliveredBy: "Art", receivedBy: "Khun Somsak", at: new Date(), place: "DCiT workshop", items: [{ assetCode: m5.code, photos: [{ name: "weiye.jpg", url: "/api/uploads/probe-weiye.jpg" }] }] });
   assert(ho5.no === pr5.no && (await prisma.purchaseInquiry.count({ where: { serviceOrderId: o5.id, kind: "SUBCONTRACT" } })) === 1 && !!(await prisma.purchaseInquiry.findUniqueOrThrow({ where: { id: pr5.id } })).handover, "设备交给合作伙伴时，交接登记在同一张询价单上，不另开一张");
   assert(again5 === "AI_ACTION_CANCELLED" && (await prisma.asset.count({ where: { customerId: a.id, serialSource: "INTERNAL" } })) === 2, "同一张卡上的「只建档」之后再按也不会重复建档");
+  // 朱总 2026-12-02 16:06: the nameplate's number found afterwards replaces the internal one — also on the open partner inquiry
+  await correctSerial({ assetCode: m5.code, actorCode: md.code, serialNumber: `WY${stamp}-5` });
+  const pr5b = await prisma.purchaseInquiry.findUniqueOrThrow({ where: { id: pr5.id } });
+  assert(JSON.stringify(pr5b.lines).includes(`S/N WY${stamp}-5`) && !JSON.stringify(pr5b.lines).includes(`DCiT-${m5.code}`) && (pr5b.handover as { items: { serial: string }[] }).items[0].serial === `WY${stamp}-5`, "后来补上铭牌序列号：还开着的合作询价单和交接登记上也跟着换");
 
   console.log("一批全是已有档案、分属两家 → 一家一张 ERTH");
   const xA = await onboardAsset({ createdByEmployeeCode: md.code, type: "MOTOR", serialNumber: `EQ${stamp}-XA`, customerId: a.id });

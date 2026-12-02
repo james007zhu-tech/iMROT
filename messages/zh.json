@@ -109,7 +109,8 @@
     "STATUS_CHANGED": "状态变更",
     "RETIRED": "退役",
     "DELIVERED": "送货签收",
-    "QUOTE_DECLINED": "客户拒绝报价"
+    "QUOTE_DECLINED": "客户拒绝报价",
+    "SERIAL_CORRECTED": "改序列号"
   },
   "common": {
     "appName": "DCiT OS",
@@ -3488,7 +3489,17 @@
     "autoCustomerCode": "客户物料编码",
     "autoDoubt": "没读准",
     "autoNewPart": "新建料号",
-    "autoRepairNote": "系统读了客户的待修清单：{n} 台，其中 {m} 台对上了设备档案。没对上的取件时拍铭牌建档。接下来由我们的人安排取件；设备到手、确认后才出接收单。"
+    "autoRepairNote": "系统读了客户的待修清单：{n} 台，其中 {m} 台对上了设备档案。没对上的取件时拍铭牌建档。接下来由我们的人安排取件；设备到手、确认后才出接收单。",
+    "serialFixInternal": "铭牌上有序列号？填在这里，换掉内部编号",
+    "serialFix": "序列号不对？改正",
+    "serialOnPlate": "铭牌上的序列号（出厂编号）",
+    "serialFixReason": "为什么改",
+    "serialFixGo": "改为这个序列号",
+    "serialFixNote": "设备编号（ATH）不变；改动记在时间线上。这个序列号已经有别的档案时改不了，会告诉你是哪一台。",
+    "err_SERIAL_NOT_INTERNAL": "这里填铭牌上的序列号，不是 DCiT 内部编号。",
+    "err_SERIAL_SAME": "和现在的序列号一样。",
+    "err_SERIAL_REASON_REQUIRED": "这个序列号已经核对过，改它要写原因。",
+    "err_BATCH_SERIAL_TWICE": "同一个序列号填了两次：{detail}。"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -4338,7 +4349,7 @@
       "ROUTE_REPAIR_LOAD": "自己修，派给 {engineer}：他手上的单最少（{open} 张）",
       "ROUTE_REPAIR_NOBODY": "自己修；还没有可派的工程师",
       "ROUTE_HAS_ORDER": "{code} 已经在 {no} 上",
-      "BATCH_INTERNAL_SERIAL": "{n} 台铭牌上读不出序列号：用 DCiT 内部编号建档，建档后打印标签贴在设备上（内部编号由经理或 MD 确认）",
+      "BATCH_INTERNAL_SERIAL": "{n} 台铭牌上没读出序列号：铭牌上有的，请在下面填上；留空的用 DCiT 内部编号建档，建档后打印标签贴在设备上（以后也可以在设备页改成铭牌上的序列号）",
       "PLAN_ADVANCE": "按一次办到底：建档 → 接收单（设备已在我们车间）→ 开单",
       "PLAN_PARTNER": "{n} 台电机走合作维修：开合作维修单，并给 {partner} 出询价单（PRTH，不带任何客户信息）；设备交给对方时在这张询价单上登记交接",
       "PLAN_REPAIR": "{n} 台自己修，开维修单并派给最合适的工程师",
@@ -4415,7 +4426,8 @@
       "newCustomer": "没有这个客户，新建",
       "sender": "谁送来的",
       "fault": "客户说的故障",
-      "accessories": "随机附件（如：端子盒盖 × 1）"
+      "accessories": "随机附件（如：端子盒盖 × 1）",
+      "serial": "{what} 的序列号（铭牌上有就填，没有留空）"
     },
     "unused": "另有 {n} 个文件我没有用上：{list}。它不是铭牌也不是单据；如果是这台设备的照片，建档后可以在设备页补传。"
   },

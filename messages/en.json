@@ -109,7 +109,8 @@
     "STATUS_CHANGED": "Status changed",
     "RETIRED": "Retired",
     "DELIVERED": "Delivered (signed)",
-    "QUOTE_DECLINED": "Quote declined"
+    "QUOTE_DECLINED": "Quote declined",
+    "SERIAL_CORRECTED": "Serial corrected"
   },
   "common": {
     "appName": "DCiT OS",
@@ -3488,7 +3489,17 @@
     "autoCustomerCode": "Customer's item code",
     "autoDoubt": "unsure",
     "autoNewPart": "new part",
-    "autoRepairNote": "The system read the customer's repair list: {n} machine(s), {m} matched to a file. The others are filed from the nameplate at collection. A colleague arranges the collection; the receiving note is written only when the machines are in our hands and a colleague confirms."
+    "autoRepairNote": "The system read the customer's repair list: {n} machine(s), {m} matched to a file. The others are filed from the nameplate at collection. A colleague arranges the collection; the receiving note is written only when the machines are in our hands and a colleague confirms.",
+    "serialFixInternal": "The nameplate has a serial number? Enter it here to replace the internal number",
+    "serialFix": "Serial number wrong? Correct it",
+    "serialOnPlate": "Serial number on the nameplate",
+    "serialFixReason": "Why it is changed",
+    "serialFixGo": "Use this serial number",
+    "serialFixNote": "The ATH stays; the change is kept on the timeline. If another machine already has this number the change is refused and the machine is named.",
+    "err_SERIAL_NOT_INTERNAL": "Enter the nameplate's serial number, not a DCiT internal number.",
+    "err_SERIAL_SAME": "That is the number already on file.",
+    "err_SERIAL_REASON_REQUIRED": "This number was already confirmed; say why it is changed.",
+    "err_BATCH_SERIAL_TWICE": "The same serial number was typed twice: {detail}."
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4338,7 +4349,7 @@
       "ROUTE_REPAIR_LOAD": "Our own repair, for {engineer}: the fewest orders open ({open})",
       "ROUTE_REPAIR_NOBODY": "Our own repair; no engineer to assign yet",
       "ROUTE_HAS_ORDER": "{code} is already on {no}",
-      "BATCH_INTERNAL_SERIAL": "{n} machine(s) without a readable serial number: filed with a DCiT internal number — print the label and put it on the machine (a manager or the MD confirms the number)",
+      "BATCH_INTERNAL_SERIAL": "{n} plate(s) gave no serial number: if the plate has one, type it below; left empty, the machine is filed with a DCiT internal number and gets a label (the nameplate number can still be entered on the machine's page later)",
       "PLAN_ADVANCE": "One press does it all: file → equipment receipt (the machines are at our workshop) → order",
       "PLAN_PARTNER": "{n} motor(s) go to partner repair: a partner repair order and an inquiry (PRTH, nothing of the customer on it) for {partner}; the hand-over is entered on that inquiry when the machines go",
       "PLAN_REPAIR": "{n} machine(s) repaired by us: a repair order assigned to the best-placed engineer",
@@ -4415,7 +4426,8 @@
       "newCustomer": "Not on file — new customer",
       "sender": "Who brought them",
       "fault": "What the customer says is wrong",
-      "accessories": "Accessories that came along (e.g. terminal box cover × 1)"
+      "accessories": "Accessories that came along (e.g. terminal box cover × 1)",
+      "serial": "Serial number of {what} (enter it if the plate has one, else leave empty)"
     },
     "unused": "{n} more file(s) I did not use: {list}. Not a nameplate or a paper; if it is a photo of the machine, add it on the machine's page after filing."
   },

@@ -6,7 +6,7 @@ import { matchCustomers } from "@/components/CustomerPicker";
 export type IntakeCheck = { level: "ok" | "warn" | "fail"; code: string; p?: Record<string, string | number> };
 export type IntakeButton = { label: string; id?: string; href?: string; primary?: boolean; state?: "done" | "cancelled" | "failed" | "busy"; note?: string; doneHref?: string };
 export type IntakeMachine = { type: string; brand?: string; model?: string; serial?: string; rated?: string; state: "new" | "known" | "elsewhere" | "noSerial"; code?: string; owner?: string; doubt?: boolean };
-export type IntakeAsk = { key: string; kind: "customer" | "text"; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean };
+export type IntakeAsk = { key: string; kind: "customer" | "text"; label?: string; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean };
 export type IntakeProposal = { kind: string; files: string[]; summary: string; facts: { k: string; v: string; doubt?: boolean; href?: string }[]; checks: IntakeCheck[]; lines?: { no: number; part?: string; desc?: string; qty?: number; price?: number; to?: string; state: "ok" | "near" | "none"; doubt?: boolean }[]; machines?: IntakeMachine[]; asks?: IntakeAsk[]; buttons: IntakeButton[] };
 
 const MARK = { ok: ["✓", "text-[#1F8A4C]"], warn: ["!", "text-[#B7791F]"], fail: ["✕", "text-alert-ink"] } as const;
@@ -102,7 +102,7 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
               )}
             </div>
           ) : (
-            <label key={a.key} className="block"><span className="text-navy/70">{t(`ask.${a.key}`)}</span><input value={vals[a.key] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [a.key]: e.target.value }))} className="mt-0.5 w-full rounded-lg border border-navy/30 bg-white px-2 py-1.5 text-[13px]" /></label>
+            <label key={a.key} className="block"><span className="text-navy/70">{a.key.startsWith("serial_") ? t("ask.serial", { what: a.label ?? "" }) : t(`ask.${a.key}`)}</span><input value={vals[a.key] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [a.key]: e.target.value }))} className="mt-0.5 w-full rounded-lg border border-navy/30 bg-white px-2 py-1.5 text-[13px]" /></label>
           ))}
         </div>
       )}

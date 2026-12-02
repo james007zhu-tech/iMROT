@@ -755,6 +755,7 @@ enum AssetEventType {
   CONDITION_RECORDED
   PARAMETER_BACKUP
   TRANSFERRED /// customer / plant / location changed
+  SERIAL_CORRECTED /// the serial number on file was replaced by the one on the nameplate (correctSerial)
   RELATION_CHANGED
   SERVICE_REQUESTED /// QTTH created
   INSPECTED /// INTH

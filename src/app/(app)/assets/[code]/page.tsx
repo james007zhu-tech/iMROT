@@ -1,12 +1,12 @@
 import { partHref } from "@/lib/part-href";
-import { can, stripMoney, isFinDocNo } from "@/lib/caps";
+import { can, hasRole, isApprover, stripMoney, isFinDocNo } from "@/lib/caps";
 import { docTypeAllowed } from "@/server/scope";
 import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { LegacyDocs } from "@/components/LegacyDocs";
-import { confirmSerial, looseDocsOf, relinkDoc } from "@/server/asset-first";
+import { confirmSerial, correctSerial, looseDocsOf, relinkDoc } from "@/server/asset-first";
 import { maskName } from "@/lib/mask";
-import { Card, PageHeader, btnGhost } from "@/components/ui";
+import { Card, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { reportsFor } from "@/lib/order-steps";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -58,6 +58,10 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
   async function verify() {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await confirmSerial({ assetCode: code, actorCode: me.code }); }, back);
+  }
+  async function fixSerial(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await correctSerial({ assetCode: code, actorCode: me.code, serialNumber: String(f.get("serial") ?? ""), reason: String(f.get("reason") ?? "") }); }, back);
   }
   async function relink(docNo: string, f: FormData) {
     "use server";
@@ -112,6 +116,16 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
       <div className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2 text-sm ${asset.serialVerifiedAt ? "border-navy/20 bg-white" : "border-[#E6A23C] bg-[#FFF4E5]"}`}>
         <span className="min-w-0 flex-1">{asset.serialVerifiedAt ? u("serialVerified", { date: localIso(asset.serialVerifiedAt)!.slice(0, 10) }) : u(asset.serialSource === "INTERNAL" ? "serialInternalWaiting" : "serialNotVerified")} <b className="font-mono">{asset.serialNumber}</b>{asset.serialSource === "INTERNAL" ? ` · ${u("serialInternal")}` : ""}</span>
         {!asset.serialVerifiedAt && <form action={verify}><button className={btnGhost}>{u("serialVerifyNow")}</button></form>}
+        {(() => { const settled = asset.serialSource !== "INTERNAL" && !!asset.serialVerifiedAt, may = settled ? isApprover(me) : hasRole(me, "MD", "SALES", "ENGINEER"); return may ? (
+          <details className="w-full" open={asset.serialSource === "INTERNAL"}>
+            <summary className="cursor-pointer text-sm font-semibold text-blue">{u(asset.serialSource === "INTERNAL" ? "serialFixInternal" : "serialFix")}</summary>
+            <form action={fixSerial} autoComplete="off" className="mt-2 flex flex-wrap items-end gap-2">
+              <label className="block text-xs text-navy/70">{u("serialOnPlate")}<input name="serial" required className={`${inputCls} mt-0.5 w-64 font-mono`} /></label>
+              {settled && <label className="block text-xs text-navy/70">{u("serialFixReason")} *<input name="reason" required className={`${inputCls} mt-0.5 w-64`} /></label>}
+              <button className={btnPrimary}>{u("serialFixGo")}</button>
+            </form>
+            <p className="mt-1 text-xs text-navy/65">{u("serialFixNote")}</p>
+          </details>) : null; })()}
       </div>
       {loose.length > 0 && <Section title={u("looseDocs")}>
         <p className="mb-2 text-xs text-navy/70">{u("looseDocsHint")}</p>

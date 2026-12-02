@@ -29,7 +29,7 @@ export interface LineView { no: number; part?: string; desc?: string; qty?: numb
 export interface Button { label: string; id?: string; href?: string; primary?: boolean }
 /** 设备进门 (src/server/equipment-intake.ts): the machines a card is about, and what only the person can say */
 export interface Machine { type: string; brand?: string; model?: string; serial?: string; rated?: string; state: "new" | "known" | "elsewhere" | "noSerial"; code?: string; owner?: string; doubt?: boolean }
-export interface Ask { key: string; kind: "customer" | "text"; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean }
+export interface Ask { key: string; kind: "customer" | "text"; /** which machine a per-machine question is about (serial_<n>) */ label?: string; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean }
 export type EquipmentKind = "EQUIPMENT_BATCH" | "EQUIPMENT_RECEIVE" | "EQUIPMENT_ROUTE";
 export interface Proposal { kind: IntakeKind | EquipmentKind; files: string[]; summary: string; facts: Fact[]; checks: Check[]; lines?: LineView[]; machines?: Machine[]; asks?: Ask[]; buttons: Button[] }
 export interface IntakeResult { proposals: Proposal[]; /** nothing to propose: the conversation takes the files as before */ fallback: boolean; unknown: string[]; usedModel: boolean }

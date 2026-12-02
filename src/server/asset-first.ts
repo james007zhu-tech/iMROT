@@ -13,7 +13,7 @@
 import type { Prisma, ServiceOrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
-import { isApprover } from "@/lib/caps";
+import { hasRole, isApprover } from "@/lib/caps";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 const DONE: ServiceOrderStatus[] = ["CLOSED", "CANCELLED"];
@@ -87,6 +87,44 @@ export async function confirmSerial(input: { assetCode: string; actorCode: strin
   if (a.serialSource === "INTERNAL" && !isApprover(actor)) throw new Error("SERIAL_CONFIRM_NEEDS_MANAGER");
   await prisma.asset.update({ where: { id: a.id }, data: { serialVerifiedAt: new Date(), serialVerifiedById: actor.id } });
   await audit(actor.id, "SERIAL_VERIFIED", a.code, { serial: a.serialNumber, source: a.serialSource });
+}
+
+/**
+ * 序列号可以手动改正 (朱总 2026-12-02 16:06: a plate the reading missed got an internal number "之后就改不了了，这样不对的。
+ * 序列号是应该可以手动确认和输入的"): the number on file is replaced by the one a person reads off the nameplate.
+ * A stand-in (DCiT internal) number, or a number nobody has confirmed yet, may be put right by whoever files machines
+ * (MD, Sales, engineers); a number that was already confirmed against the machine only by a manager or the MD, with the
+ * reason. The new number must be free (`ASSET_SERIAL_EXISTS`) and is not a DCiT internal one. The machine keeps its ATH; the
+ * change stands on its timeline with both numbers; an open partner inquiry that names the old number is brought along.
+ */
+export async function correctSerial(input: { assetCode: string; actorCode: string; serialNumber: string; reason?: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  const a = await prisma.asset.findUniqueOrThrow({ where: { code: input.assetCode } });
+  const next = input.serialNumber.trim().replace(/\s+/g, " ");
+  if (!next) throw new Error("SERIAL_REQUIRED");
+  if (/^DCiT-/i.test(next)) throw new Error("SERIAL_NOT_INTERNAL");
+  if (normSerial(next) === normSerial(a.serialNumber ?? "")) throw new Error("SERIAL_SAME");
+  const settled = a.serialSource !== "INTERNAL" && !!a.serialVerifiedAt;
+  if (settled ? !isApprover(actor) : !hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error(settled ? "SERIAL_CONFIRM_NEEDS_MANAGER" : "NO_PERMISSION");
+  const reason = input.reason?.trim();
+  if (settled && !reason) throw new Error("SERIAL_REASON_REQUIRED");
+  const twin = await assetBySerial(prisma, next, a.id);
+  if (twin) throw new Error(`ASSET_SERIAL_EXISTS:${twin.code}`);
+  const was = a.serialNumber, wasSource = a.serialSource;
+  await prisma.$transaction(async (tx) => {
+    // the person read it off the plate: that is the check — a real number needs no manager
+    await tx.asset.update({ where: { id: a.id }, data: { serialNumber: next, serialSource: "NAMEPLATE", serialVerifiedAt: new Date(), serialVerifiedById: actor.id } });
+    await tx.assetEvent.create({ data: { assetId: a.id, type: "SERIAL_CORRECTED", actorId: actor.id, summary: `S/N ${was ?? "—"} → ${next}${reason ? ` · ${reason}` : ""}`, payload: { from: was, to: next, fromSource: wasSource, reason: reason ?? null } } });
+    if (was) for (const q of await tx.purchaseInquiry.findMany({ where: { kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] }, serviceOrder: { assets: { some: { assetId: a.id } } } }, select: { id: true, lines: true, handover: true } })) {
+      // only this machine's own line and hand-over row: the number is replaced where the paper names the machine
+      const lines = (Array.isArray(q.lines) ? q.lines : []).map((l) => { const r = l as { assetCode?: string; description?: string }; return r?.assetCode === a.code && typeof r.description === "string" ? { ...r, description: r.description.split(`S/N ${was}`).join(`S/N ${next}`) } : l; });
+      const h = q.handover as { items?: { assetCode?: string; serial?: string }[] } | null;
+      const handover = h && Array.isArray(h.items) ? { ...h, items: h.items.map((it) => (it?.assetCode === a.code ? { ...it, serial: next } : it)) } : null;
+      await tx.purchaseInquiry.update({ where: { id: q.id }, data: { lines: lines as Prisma.InputJsonValue, ...(handover ? { handover: handover as Prisma.InputJsonValue } : {}) } });
+    }
+    await audit(actor.id, "SERIAL_CORRECTED", a.code, { from: was, to: next, fromSource: wasSource, reason: reason ?? null }, tx);
+  });
+  return { code: a.code, serialNumber: next };
 }
 
 /** 自动化项目 (朱总 2026-11-11 "项目交付时建 ATH"): a machine we deliver is filed as an ATH and put on the project's QTTH. */
