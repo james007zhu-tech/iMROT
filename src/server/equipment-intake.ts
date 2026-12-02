@@ -67,8 +67,8 @@ async function customerSaid(text: string, all: { id: string; code: string; name:
     const { complete } = await import("@/server/ai");
     const out = await complete(
       "You match the customer named in a colleague's short message to a customer list. The message may name the company in Chinese, Thai or English, by a short, spoken or translated name (for example 长安汽车 for a company registered as CHANGAN AUTO …). Answer with exactly one customer code from the list when the message clearly names that company; answer NONE when it names no customer, or when more than one company on the list could be meant. Answer with the code or NONE only.",
-      [{ role: "user", content: `Message:\n${text.slice(0, 400)}\n\nCustomers (code, name, local name):\n${all.map((c) => [c.code, c.name, c.nameLocal ?? ""].join("\t")).join("\n")}` }], 30);
-    const code = out.trim().split(/\s/)[0]?.toUpperCase();
+      [{ role: "user", content: `Message:\n${text.slice(0, 400)}\n\nCustomers (code, name, local name):\n${all.map((c) => [c.code, c.name, c.nameLocal ?? ""].join("\t")).join("\n")}` }], 600); // room for the model to think before the one word
+    const code = out.trim().split(/\s/).pop()?.replace(/[^A-Za-z0-9-]/g, "").toUpperCase();
     return all.find((c) => c.code.toUpperCase() === code)?.id;
   } catch (e) { console.warn(`[intake] customer not matched by the model: ${(e as Error).message.slice(0, 120)}`); return undefined; }
 }
