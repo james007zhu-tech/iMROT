@@ -402,6 +402,7 @@ model Contact {
   phone              String?
   email              String?
   lineId             String?
+  lineUserId         String?  @unique /// LINE userId (provider-scoped, "U…"); NOT the free-text lineId
   birthday           String? /// "MM-DD" — the message centre reminds the account owner a week ahead (朱总 2026-11-10)
   portalLogin        String?  @unique
   portalPasswordHash String?
@@ -2367,7 +2368,49 @@ model PortalRequest {
   handledById String?
   closedAt    DateTime?
   closedNote  String?
+  source      String? /// "LINE" | "WEB"
+  urgency     String? /// STOPPED | DEGRADED | NONE (maps to ServiceOrder.productionImpact later)
 
   @@index([customerId, status])
   @@index([status])
+}
+
+/// 客户在 LINE 上提交的注册申请，员工批准后才变成 Contact/Customer 绑定
+model LineRegistration {
+  id          String    @id @default(cuid())
+  at          DateTime  @default(now())
+  lineUserId  String
+  lineName    String?
+  company     String
+  taxId       String
+  branch      String?
+  contactName String
+  title       String?
+  phone       String
+  email       String?
+  siteName    String
+  siteAddress String
+  locale      String    @default("th")
+  status      String    @default("PENDING") /// PENDING | APPROVED | REJECTED
+  customerId  String? /// set on approval (existing customer matched by taxId, or newly created)
+  contactId   String?
+  handledById String?
+  handledAt   DateTime?
+  note        String?
+
+  @@index([status])
+  @@index([lineUserId])
+}
+
+/// 外发队列：保证不重复推送、可重试、可统计当月额度
+model LineOutbox {
+  id        String    @id @default(cuid())
+  at        DateTime  @default(now())
+  contactId String
+  kind      String /// REGISTER_RECEIVED | REGISTER_APPROVED | REPAIR_RECEIVED | PICKUP_SET | MACHINE_RECEIVED | QUOTE_READY | REPAIR_DONE
+  ref       String /// request id / order no — also the dedupe key with kind
+  sentAt    DateTime?
+  error     String?
+
+  @@unique([kind, ref, contactId])
 }

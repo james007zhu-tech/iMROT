@@ -39,3 +39,17 @@ export function triesLeft(account: string, address: string, now = Date.now()): n
   return Math.max(0, PER_ACCOUNT_HERE - recent(`ai:${account.toLowerCase()}|${address}`, now).length);
 }
 export function noteSuccess(account: string) { const a = account.toLowerCase(); for (const k of [...fails.keys()]) if (k === `a:${a}` || k.startsWith(`ai:${a}|`)) fails.delete(k); }
+
+/**
+ * LINE bridge rate limit, on the same window as sign-in. Sixty calls per user in fifteen minutes — a LIFF session
+ * (me, a photo, a repair, the list) stays under it; a loop does not. Counts every accepted call, not only failures.
+ * Bad signatures still go through noteFailure / blocked, so guessing the HMAC is as slow as guessing a password.
+ */
+const LINE_MAX = 60;
+export function lineLimited(userId: string, now = Date.now()): boolean {
+  const key = `line:${userId}`;
+  const v = recent(key, now);
+  if (v.length >= LINE_MAX) return true;
+  fails.set(key, [...v, now]);
+  return false;
+}
