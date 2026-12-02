@@ -112,6 +112,25 @@ export async function currentContact() {
   return { ...c, companies, customerIds: companies.map((x) => x.id) };
 }
 
+// ── 供应商门户: a person at a supplier (SupplierLogin). A cookie of its own: never a staff or a customer session. ──
+const PARTNER_COOKIE = "dcit_partner";
+export async function signInPartner(login: string, password: string): Promise<boolean> {
+  const l = await prisma.supplierLogin.findUnique({ where: { login: login.trim().toUpperCase() }, include: { supplier: { select: { active: true } } } });
+  if (!l || !l.supplier.active || !verifyPassword(password, l.passwordHash)) return false;
+  await prisma.supplierLogin.update({ where: { id: l.id }, data: { seenAt: new Date() } });
+  (await cookies()).set(PARTNER_COOKIE, sign(`${l.id}|${Date.now()}`), { httpOnly: true, sameSite: "lax", secure: await overHttps(), path: "/", maxAge: 7 * 86400 });
+  return true;
+}
+export async function signOutPartner() { (await cookies()).delete(PARTNER_COOKIE); }
+/** Partner portal: the person and the supplier whose papers they may see — nothing else. */
+export async function currentPartner() {
+  const id = verify((await cookies()).get(PARTNER_COOKIE)?.value)?.split("|")[0];
+  if (!id) redirect("/partner/login");
+  const l = await prisma.supplierLogin.findUnique({ where: { id }, include: { supplier: { select: { id: true, code: true, name: true, nameLocal: true, active: true, currency: true } } } });
+  if (!l || !l.passwordHash || !l.supplier.active) redirect("/partner/login");
+  return l;
+}
+
 const REVEAL_COOKIE = "dcit_reveal";
 const REVEAL_MS = 5 * 60 * 1000;
 

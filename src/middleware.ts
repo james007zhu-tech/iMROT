@@ -43,4 +43,4 @@ export async function middleware(req: NextRequest) {
   }
   return NextResponse.next({ request: { headers } });
 }
-export const config = { matcher: ["/((?!_next/|api/|brand/|uploads/|favicon|portal|faults|login|forgot|reset).*)"] };
+export const config = { matcher: ["/((?!_next/|api/|brand/|uploads/|favicon|portal|partner|faults|login|forgot|reset).*)"] };

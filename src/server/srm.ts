@@ -86,6 +86,13 @@ export async function recommendPartners(no: string) {
     .sort((a, b) => b.match - a.match || (b.score ?? 0) - (a.score ?? 0) || b.jobs - a.jobs || a.name.localeCompare(b.name));
 }
 
+/** What the machine is, for the partner: the model on file, or what its nameplate said when no model is on file (a motor filed from its plate). */
+function makeOf(a: { type: string; configuration?: unknown; model?: { code: string; series: { brand: { name: string } } } | null }): string {
+  if (a.model) return `${a.model.series.brand.name} ${a.model.code}`;
+  const np = (a.configuration as { nameplate?: { brand?: string; model?: string; ratedPowerKw?: number } } | null)?.nameplate;
+  return [a.type, np?.brand, np?.model, np?.ratedPowerKw != null ? `${np.ratedPowerKw} kW` : ""].filter(Boolean).join(" ");
+}
+
 /**
  * PRTH for partner work: one line per machine, carrying only what the partner needs to quote — make, model, S/N,
  * symptom and our INTH findings. No customer name, plant, PO or contact (principle: the partner never meets the customer).
@@ -99,7 +106,7 @@ export async function createSubcontractInquiry(input: { no: string; actorCode: s
   if (open) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`);
   const lines = order.assets.map((l) => {
     const a = l.asset, insp = order.inspections.find((i) => i.assetId === a.id);
-    const make = a.model ? `${a.model.series.brand.name} ${a.model.code}` : a.type;
+    const make = makeOf(a);
     const detail = [insp?.symptoms ?? order.reportedSymptom, insp?.findings, insp?.probableCause].filter(Boolean).join(" / ");
     return { description: `Repair ${make} · S/N ${a.serialNumber}${detail ? ` — ${detail}` : ""}`, qty: 1, unit: "set", assetCode: a.code };
   });
@@ -167,7 +174,7 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
   }
   const lines = items.map((it) => {
     const a = order.assets.find((x) => x.assetId === it.assetId)!.asset, insp = order.inspections.find((i) => i.assetId === a.id);
-    const make = a.model ? `${a.model.series.brand.name} ${a.model.code}` : a.type;
+    const make = makeOf(a);
     const detail = [insp?.symptoms ?? order.reportedSymptom, insp?.findings, insp?.probableCause].filter(Boolean).join(" / ");
     return { description: `Repair ${make} · S/N ${a.serialNumber}${detail ? ` — ${detail}` : ""}`, qty: 1, unit: "set", assetCode: a.code };
   });

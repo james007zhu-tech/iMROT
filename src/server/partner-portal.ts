@@ -1,0 +1,156 @@
+/**
+ * 供应商门户, 第二步 (朱总 2026-11-30 设计稿第四节; built 2026-12-02 — "TENGHUI 的门户做好了吗？").
+ *
+ * A partner (腾辉) signs in and sees the inquiries (PRTH) written for it: the machines — make, model, serial number,
+ * what is wrong — and, once they were handed over, who gave and who took them. It confirms that it has the machines and
+ * enters its own quote: a price a machine or "cannot repair", the days, the warranty, what it found. Until now a
+ * colleague typed the partner's quote from a paper.
+ *
+ * What a partner never sees (11-08: the partner never meets the customer): the customer, its plant, its PO, our price
+ * and margin, other suppliers, other orders. The inquiry's lines were written without them (createSubcontractInquiry);
+ * this module shows nothing but those lines, the hand-over and the partner's own quote.
+ *
+ * Accounts are opened by the MD or purchasing (decision 6 of 11-30); the person sets their own password through a
+ * one-time link — nobody at DCiT sets or sees it. Not built yet: progress on the POTH, delivery notes, invoices.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { can } from "@/lib/caps";
+import { hashPassword } from "@/lib/password";
+import { INVITE_DAYS, passwordProblem } from "@/lib/portal";
+import { nextPartnerLogin, partnerQuoteLines, type PartnerQuoteLine } from "@/lib/partner";
+import { actorWith } from "@/server/guard";
+import { audit } from "@/server/audit";
+import { writeSupplierQuote } from "@/server/purchasing";
+import type { Handover } from "@/server/srm";
+
+const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+const clean = (v?: string | null) => (v ?? "").trim() || undefined;
+type Me = { id: string; login: string; name: string; supplierId: string };
+export type HandoverAck = { by: string; name: string; at: string };
+/** What the portal writes is attributed to the partner's sign-in name; the audit needs one of ours to hang it on. */
+async function desk() {
+  const e = await prisma.employee.findFirst({ where: { active: true, role: "MD" }, orderBy: { code: "asc" } });
+  if (!e) throw new Error("NO_SERVICE_DESK");
+  return e;
+}
+
+// ── accounts (our side) ──
+async function invite(id: string) {
+  const token = randomBytes(24).toString("base64url");
+  await prisma.supplierLogin.update({ where: { id }, data: { inviteHash: sha(token), inviteUntil: new Date(Date.now() + INVITE_DAYS * 86400_000) } });
+  return token;
+}
+/** Open an account for a person at a supplier, or issue a fresh link for one that exists (the old password stops working). */
+export async function openPartnerLogin(input: { actorCode: string; supplierCode?: string; name?: string; phone?: string; loginId?: string }) {
+  const actor = await actorWith(input.actorCode, can.purchase);
+  if (input.loginId) {
+    const l = await prisma.supplierLogin.findUniqueOrThrow({ where: { id: input.loginId }, include: { supplier: true } });
+    await prisma.supplierLogin.update({ where: { id: l.id }, data: { passwordHash: null } });
+    const token = await invite(l.id);
+    await audit(actor.id, "PARTNER_ACCOUNT_REISSUED", l.supplier.code ?? l.supplier.name, { login: l.login });
+    return { login: l.login, token, days: INVITE_DAYS };
+  }
+  const s = await prisma.supplier.findUniqueOrThrow({ where: { code: input.supplierCode ?? "" }, include: { logins: { select: { login: true } } } });
+  if (!s.active) throw new Error("SUPPLIER_INACTIVE");
+  if (!s.isPartner) throw new Error(`NOT_A_PARTNER:${s.code ?? s.name}`); // the portal shows partner-repair inquiries only, so far
+  const name = clean(input.name);
+  if (!name) throw new Error("PARTNER_LOGIN_NAME");
+  const l = await prisma.supplierLogin.create({ data: { supplierId: s.id, name, phone: clean(input.phone), login: nextPartnerLogin(s.code!, s.logins.map((x) => x.login)) } });
+  const token = await invite(l.id);
+  await audit(actor.id, "PARTNER_ACCOUNT_OPENED", s.code!, { login: l.login, name });
+  return { login: l.login, token, days: INVITE_DAYS };
+}
+/** Close: the name stays (what it entered stays attributed), the door no longer opens for it. */
+export async function closePartnerLogin(input: { actorCode: string; loginId: string }) {
+  const actor = await actorWith(input.actorCode, can.purchase);
+  const l = await prisma.supplierLogin.findUniqueOrThrow({ where: { id: input.loginId }, include: { supplier: true } });
+  await prisma.supplierLogin.update({ where: { id: l.id }, data: { passwordHash: null, inviteHash: null, inviteUntil: null } });
+  await audit(actor.id, "PARTNER_ACCOUNT_CLOSED", l.supplier.code ?? l.supplier.name, { login: l.login });
+}
+export async function partnerInviteOf(token: string) {
+  if (!token) return null;
+  const l = await prisma.supplierLogin.findUnique({ where: { inviteHash: sha(token) }, include: { supplier: { select: { name: true, nameLocal: true, active: true } } } });
+  return l && l.supplier.active && l.inviteUntil && l.inviteUntil > new Date() ? l : null;
+}
+export async function acceptPartnerInvite(token: string, password: string) {
+  const l = await partnerInviteOf(token);
+  if (!l) throw new Error("PORTAL_LINK_DEAD");
+  const bad = passwordProblem(password, l.login);
+  if (bad) throw new Error(bad);
+  await prisma.supplierLogin.update({ where: { id: l.id }, data: { passwordHash: hashPassword(password), inviteHash: null, inviteUntil: null } });
+  return { login: l.login };
+}
+
+// ── the partner's side ──
+const MINE = (me: Me): Prisma.PurchaseInquiryWhereInput => ({ supplierId: me.supplierId, kind: "SUBCONTRACT", status: { not: "CANCELLED" } });
+const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true } } };
+/** The inquiries written for this partner, newest first — and nothing of who the machines belong to. */
+export async function partnerInquiries(me: Me) {
+  const rows = await prisma.purchaseInquiry.findMany({ where: MINE(me), orderBy: { createdAt: "desc" }, take: 100, select: PICK });
+  return rows.map((q) => view(q, me));
+}
+export async function partnerInquiry(me: Me, no: string) {
+  const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, select: PICK });
+  return q ? view(q, me) : null;
+}
+type Row = Prisma.PurchaseInquiryGetPayload<{ select: typeof PICK }>;
+function view(q: Row, me: Me) {
+  const h = q.handover as unknown as (Handover & { ack?: HandoverAck }) | null;
+  const lines = (q.lines as unknown as { lineNo: number; description: string; qty: number; unit?: string; assetCode?: string }[]) ?? [];
+  const mine = q.quotes.filter((x) => x.supplierId === me.supplierId);
+  const quote = mine.find((x) => x.selected) ?? mine[0] ?? null;
+  // what stands between this inquiry and the next step, from the partner's chair
+  const state = q.status === "ORDERED" ? "ORDERED" : quote?.selected ? "ACCEPTED" : quote ? "QUOTED" : h && !h.ack ? "TO_CONFIRM" : "TO_QUOTE";
+  return {
+    no: q.no, status: q.status, state, createdAt: q.createdAt, neededBy: q.neededBy, note: q.note, lines,
+    handover: h ? { at: h.at, place: h.place, deliveredBy: h.deliveredBy, receivedBy: h.receivedBy, ack: h.ack ?? null, items: h.items.map((i) => ({ assetCode: i.assetCode, serial: i.serial, accessories: i.accessories, condition: i.condition })) } : null,
+    quote: quote ? { id: quote.id, selected: quote.selected, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number }[], at: quote.createdAt } : null,
+    orders: q.orders,
+  };
+}
+export type PartnerInquiry = ReturnType<typeof view>;
+
+/** "We have the machines": the partner's own confirmation of the hand-over, once. */
+export async function ackHandover(me: Me, no: string) {
+  const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, select: { id: true, no: true, handover: true } });
+  const h = q?.handover as unknown as (Handover & { ack?: HandoverAck }) | null;
+  if (!q || !h) throw new Error("PARTNER_NO_HANDOVER");
+  if (h.ack) return h.ack;
+  const ack: HandoverAck = { by: me.login, name: me.name, at: new Date().toISOString() };
+  await prisma.purchaseInquiry.update({ where: { id: q.id }, data: { handover: { ...h, ack } as unknown as Prisma.InputJsonValue } });
+  await audit((await desk()).id, "PARTNER_HANDOVER_ACK", q.no, { by: me.login, machines: h.items.map((i) => i.assetCode) });
+  return ack;
+}
+
+/**
+ * The partner's own quote on an inquiry: a price for every machine it can repair, the days, the warranty, what it
+ * found. It may be changed until we have accepted it (selected) or ordered; a quote a colleague typed for this partner
+ * is left as it is — the comparison page shows both.
+ */
+export async function submitPartnerQuote(me: Me, no: string, input: { lines: PartnerQuoteLine[]; leadTimeDays?: number; warrantyDays?: number; findings?: string; quoteNo?: string }) {
+  const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, include: { quotes: { where: { supplierId: me.supplierId } } } });
+  const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id: me.supplierId }, select: { currency: true } });
+  if (!q) throw new Error("PARTNER_INQUIRY_UNKNOWN");
+  if (q.status === "ORDERED" || q.quotes.some((x) => x.selected)) throw new Error("PARTNER_QUOTE_FIXED");
+  const asked = (q.lines as unknown as { lineNo: number; description: string; unit?: string }[]) ?? [];
+  const priced = partnerQuoteLines(asked, input.lines);
+  const days = input.leadTimeDays, warranty = input.warrantyDays;
+  if (days == null || !Number.isInteger(days) || days <= 0 || days > 365) throw new Error("PARTNER_QUOTE_DAYS");
+  if (warranty != null && (!Number.isInteger(warranty) || warranty < 0 || warranty > 1825)) throw new Error("PARTNER_QUOTE_WARRANTY");
+  const cannot = asked.filter((l) => !priced.some((p) => p.lineNo === l.lineNo)).map((l) => l.lineNo);
+  const solution = [clean(input.findings), cannot.length ? `Cannot repair: line ${cannot.join(", ")}` : undefined].filter(Boolean).join("\n") || undefined;
+  const d = await desk();
+  const old = q.quotes.filter((x) => x.portalLogin).map((x) => x.id);
+  const made = await writeSupplierQuote({ inquiryNo: q.no, actorCode: d.code, supplierId: me.supplierId, quoteNo: clean(input.quoteNo), quoteDate: new Date(), currency: supplier.currency ?? "THB", leadTimeDays: days, warrantyDays: warranty,
+    solution, lines: priced.map((p) => { const l = asked.find((x) => x.lineNo === p.lineNo)!; return { lineNo: p.lineNo, description: l.description, qty: 1, unit: l.unit ?? "set", unitPrice: p.unitPrice }; }) }, me.login);
+  if (old.length) await prisma.supplierQuote.deleteMany({ where: { id: { in: old }, selected: false } }); // the partner's earlier entry is replaced by this one
+  await audit(d.id, "PARTNER_QUOTE_ENTERED", q.no, { by: me.login, subtotal: Number(made.subtotal), machines: priced.length, cannot, replaced: old.length });
+  return made;
+}
+
+/** For the bell: quotes partners entered themselves that nobody has looked at (no quote chosen on the inquiry yet). */
+export async function partnerQuotesWaiting() {
+  return prisma.supplierQuote.findMany({ where: { portalLogin: { not: null }, selected: false, inquiry: { status: "OPEN", quotes: { none: { selected: true } } } }, orderBy: { createdAt: "asc" }, take: 30, select: { createdAt: true, inquiry: { select: { no: true } }, supplier: { select: { name: true } } } });
+}

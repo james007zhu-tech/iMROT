@@ -288,6 +288,10 @@ export const QuoteInput = z.object({
 });
 export async function addSupplierQuote(input: z.input<typeof QuoteInput>) {
   await actorWith(input.actorCode, can.purchase); // 统一角色权限表
+  return writeSupplierQuote(input);
+}
+/** The quote itself — entered by a colleague (addSupplierQuote) or by the partner in its portal (`portalLogin`; src/server/partner-portal.ts). */
+export async function writeSupplierQuote(input: z.input<typeof QuoteInput>, portalLogin?: string) {
   const d = QuoteInput.parse(input);
   const inq = await prisma.purchaseInquiry.findUniqueOrThrow({ where: { no: d.inquiryNo } });
   if (inq.status === "CANCELLED" || inq.status === "ORDERED") throw new Error(`INQUIRY_CLOSED:${inq.no}`);
@@ -296,7 +300,7 @@ export async function addSupplierQuote(input: z.input<typeof QuoteInput>) {
   const lines = d.lines.map((l) => ({ ...l, amount: round2(l.qty * l.unitPrice) }));
   const sub = round2(lines.reduce((s, l) => s + l.amount, 0));
   const total = d.vatRate != null ? round2(sub * (1 + d.vatRate)) : undefined;
-  return prisma.supplierQuote.create({ data: { inquiryId: inq.id, supplierId: d.supplierId, quoteNo: d.quoteNo, quoteDate: d.quoteDate, validUntil: d.validUntil, currency: d.currency, vatRate: d.vatRate, subtotal: sub, total, leadTimeDays: d.leadTimeDays, paymentTerms: d.paymentTerms, warrantyDays: d.warrantyDays, solution: d.solution, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined } });
+  return prisma.supplierQuote.create({ data: { inquiryId: inq.id, supplierId: d.supplierId, quoteNo: d.quoteNo, quoteDate: d.quoteDate, validUntil: d.validUntil, currency: d.currency, vatRate: d.vatRate, subtotal: sub, total, leadTimeDays: d.leadTimeDays, paymentTerms: d.paymentTerms, warrantyDays: d.warrantyDays, solution: d.solution, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, portalLogin } });
 }
 
 /** Pick the winning quote; its prices become the costs on the service order's quote lines (margin recomputed). */

@@ -1276,6 +1276,7 @@ model Supplier {
   quotes   SupplierQuote[]
   orders   PurchaseOrder[]
   ratings  SupplierRating[]
+  logins   SupplierLogin[]
   invoices SupplierInvoice[]
 }
 
@@ -1324,6 +1325,24 @@ model PurchaseInquiry {
   @@index([serviceOrderId])
 }
 
+/// 供应商门户 (朱总 2026-11-30 设计, 2026-12-02 第二步): a person at a supplier who signs in to the partner portal. Opened by
+/// the MD or purchasing; the person sets their own password through a one-time link — nobody at DCiT sets or sees it.
+model SupplierLogin {
+  id           String    @id @default(cuid())
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id])
+  name         String /// the person
+  phone        String?
+  login        String    @unique /// STH2611001-1 …
+  passwordHash String? /// null = the door does not open (not started yet, or closed)
+  inviteHash   String?   @unique
+  inviteUntil  DateTime?
+  seenAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([supplierId])
+}
+
 /// One supplier's answer to a PRTH (usually read from their quotation PDF). `selected` wins the comparison.
 model SupplierQuote {
   id           String          @id @default(cuid())
@@ -1345,6 +1364,7 @@ model SupplierQuote {
   solution     String? /// SUBCONTRACT: the partner's repair plan, verbatim
   attachments  Json?
   selected     Boolean         @default(false)
+  portalLogin  String? /// entered by the supplier in the partner portal: the sign-in name that entered it (null = entered by a colleague)
   createdAt    DateTime        @default(now())
 
   @@index([inquiryId])

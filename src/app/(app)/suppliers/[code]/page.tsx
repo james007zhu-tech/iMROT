@@ -13,6 +13,7 @@ import { can } from "@/lib/caps";
 import { sameSupplier, webLink, type Contact } from "@/lib/supplier";
 import { defaultPaymentMode } from "@/lib/srm";
 
+import { PartnerAccounts } from "@/components/PartnerAccounts";
 export const dynamic = "force-dynamic";
 const ASSET_TYPES = ["MOTOR", "VFD", "PLC", "PANEL", "DRIVE_TRAIN", "SENSOR", "OTHER"] as const;
 
@@ -28,6 +29,7 @@ export default async function SupplierPage({ params, searchParams }: { params: P
   // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
   const asCustomer = (s.taxId ? await prisma.customer.findFirst({ where: { taxId: s.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.customer.findMany({ select: { code: true, name: true, nameLocal: true } })).find((c) => sameSupplier(s.name, c.name) || sameSupplier(s.nameLocal, c.nameLocal) || sameSupplier(s.name, c.nameLocal)) ?? null;
   const mayEdit = can.purchase(me);
+  const logins = s ? await prisma.supplierLogin.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "asc" } }) : [];
   const people = (s.contacts as Contact[] | null) ?? [];
   const link = webLink(s.website);
   const place = [s.address, s.city, s.province, s.postalCode].filter(Boolean).join(", ");
@@ -72,6 +74,10 @@ export default async function SupplierPage({ params, searchParams }: { params: P
       </Card>
       {Array.isArray(s.files) && s.files.length > 0 && <Card title={u("supplierPapers")}>
         <ul className="space-y-1 text-sm">{(s.files as { name: string; url: string }[]).map((f) => <li key={f.url}><a href={f.url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{f.name}</a></li>)}</ul>
+      </Card>}
+      {s.isPartner && s.code && mayEdit && <Card title={u("ptAccounts")}>
+        <PartnerAccounts supplierCode={s.code} door="/partner/login" logins={logins.map((l) => ({ id: l.id, login: l.login, name: l.name, state: l.passwordHash ? "live" as const : l.inviteUntil && l.inviteUntil > new Date() ? "waiting" as const : "closed" as const }))}
+          labels={{ name: u("ptAccName"), phone: t("phone"), open: u("ptAccOpen"), again: u("portalAgain"), close: u("portalClose"), sure: u("portalCloseSure"), linkFor: u.raw("portalLinkFor") as string, copy: u("portalCopy"), copied: u("portalCopied"), note: u("ptAccNote"), live: u("ptAccLive"), waiting: u("portalWaiting"), closed: u("portalClosed"), none: u("ptAccNone"), door: u("ptAccDoor") }} />
       </Card>}
       <Card title={u("partnerProfile")}>
         <form action={savePartnerAction.bind(null, code)} className="space-y-3">
