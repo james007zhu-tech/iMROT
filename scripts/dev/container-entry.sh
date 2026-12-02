@@ -152,6 +152,9 @@ while true; do
   if [ -f "$OPS/fx" ]; then
     rm -f "$OPS/fx"; log "fx fetch"; npx tsx src/jobs/fetch-boc-rates.ts >"$OPS/fx.out" 2>&1; log "fx done"
   fi
+  if [ -f "$OPS/line" ]; then
+    rm -f "$OPS/line"; log "line push"; npx tsx src/jobs/push-line.ts >"$OPS/line.out" 2>&1; log "line push done"
+  fi
   if [ -f "$OPS/smoke" ]; then
     rm -f "$OPS/smoke"; log "smoke"; npx tsx scripts/smoke.ts >"$OPS/smoke.out" 2>&1 && log "smoke PASSED" || log "smoke FAILED"
   fi

@@ -21,7 +21,7 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
   const small = `${btnGhost} !min-h-9 !px-3 !text-sm`;
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/customer-requests", label: u("deskTitle") }} title={<>{r.kind === "REPAIR" ? u("reqRepair") : u("reqFiles")} <span className="font-mono text-base text-navy/60">#{r.id.slice(-6).toUpperCase()}</span></>} badge={<Tag hot={r.status === "NEW"}>{u(`reqStatus_${r.status}`)}</Tag>} />
+      <PageHeader back={{ href: "/customer-requests", label: u("deskTitle") }} title={<>{r.kind === "REPAIR" ? u("reqRepair") : u("reqFiles")} <span className="font-mono text-base text-navy/60">#{r.id.slice(-6).toUpperCase()}</span></>} badge={<><Tag hot={r.status === "NEW"}>{u(`reqStatus_${r.status}`)}</Tag>{r.source === "LINE" ? <Tag>{u("lineVia")}</Tag> : null}{r.urgency ? <Tag hot={r.urgency === "STOPPED"}>{u(`urgency_${r.urgency}`)}</Tag> : null}</>} />
       <Flash ok={sp.ok} error={sp.error} />
       <Card title={t("customer")}>
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><Link href={`/customers/${r.customer.code}`} className="text-blue hover:underline">{r.customer.code} {r.customer.name}</Link><span>{r.contact.name}{r.contact.phone ? ` · ${r.contact.phone}` : ""}</span><span className="font-mono text-navy/70">{r.contact.portalLogin}</span><span className="text-navy/60">{localIso(r.at)!.slice(0, 16).replace("T", " ")}</span></div>

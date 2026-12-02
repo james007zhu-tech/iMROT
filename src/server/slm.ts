@@ -19,6 +19,7 @@ import { autoInquiryForOrder, raisePurchaseOrdersForOrder } from "@/server/purch
 import { MODES, OPEN_MODES, TRADE_QUOTE_TEMPLATE, isTradeMode, isConsultingMode, isItemMode, quoteJustCancels, kindFor, modeFromKind, modeNeedsAsset, requestLinesFrom, simpleFlowAllowed, billsBeforeTax } from "@/lib/modes";
 import { declineCloseBlockers } from "@/lib/decline";
 import { declineShapeOf } from "@/server/decline";
+import { notifyOrderStatus } from "@/server/line-outbox";
 
 /** Shortest path through the status chain, e.g. RECEIVED → ASSIGNED → DIAGNOSING. */
 const CHAIN: ServiceOrderStatus[] = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED", "INVOICED", "CLOSED"];
@@ -40,6 +41,9 @@ export async function progressOrder(tx: Prisma.TransactionClient, order: { id: s
     for (const a of assets) await tx.assetEvent.create({ data: { assetId: a.assetId, type: "STATUS_CHANGED", actorId, serviceOrderId: order.id, sourceDocNo: sourceDocNo ?? order.no, summary: `${order.no} ${cur} → ${next}`, payload: { orderStatusFrom: cur, orderStatusTo: next } } });
     cur = next;
   }
+  const quoteAt = CHAIN.indexOf("QUOTE_PENDING"), closedAt = CHAIN.indexOf("CLOSED");
+  if (from < quoteAt && target >= quoteAt) await notifyOrderStatus(tx, order.id, "QUOTE_READY");
+  if (from < closedAt && target >= closedAt) await notifyOrderStatus(tx, order.id, "REPAIR_DONE");
   return cur;
 }
 
@@ -220,6 +224,8 @@ export async function advanceServiceOrder(no: string, to: ServiceOrderStatus, ac
         data: { assetId: link.assetId, type: "STATUS_CHANGED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: no, summary: note ?? `${no} ${order.status} → ${to}`, payload: { orderStatusFrom: order.status, orderStatusTo: to } },
       });
     }
+    if (to === "QUOTE_PENDING") await notifyOrderStatus(tx, order.id, "QUOTE_READY");
+    if (to === "CLOSED") await notifyOrderStatus(tx, order.id, "REPAIR_DONE");
     return updated;
   });
 }

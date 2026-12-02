@@ -19,6 +19,8 @@ import { hasRole } from "@/lib/caps";
 import { readPapers, platesOf, type IntakeFile } from "@/server/intake";
 import { filePlates, type Plate } from "@/server/equipment-intake";
 import { receiveEquipment } from "@/server/slm-docs";
+import { enqueueForContact } from "@/server/line-outbox";
+import { pendingLineRegistrations } from "@/server/line";
 
 const audit = (actorId: string, action: string, target: string, detail?: object) => prisma.auditLog.create({ data: { actorId, action, target, detail: detail as object | undefined } });
 /** The desk the portal writes in the name of: the MD of the first legal entity. */
@@ -189,6 +191,7 @@ export async function submitRepairRequest(me: Me, id: string, fixes: { line: num
   }
   await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "NEW", at: new Date(), machines: machines as unknown as Prisma.InputJsonValue, ...(more?.note !== undefined ? { note: clean(more.note) ?? null } : {}), ...(more?.pickup ? { pickup: { ...(r.pickup as object), ...more.pickup } } : {}) } });
   await audit(d.id, "PORTAL_REPAIR_REQUESTED", r.id, { by: "portal", machines: machines.length, filed: fresh.map((m) => m.assetCode) });
+  await enqueueForContact(me.id, "REPAIR_RECEIVED", r.id);
   return machines;
 }
 
@@ -220,6 +223,7 @@ export async function setPickup(input: { id: string; actorCode: string; when: st
   if (!input.when.trim()) throw new Error("PICKUP_WHEN_REQUIRED");
   await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "PICKUP_SET", handledById: actor.id, pickup: { ...(r.pickup as object), when: input.when.trim(), by: clean(input.by) ?? actor.name } } });
   await audit(actor.id, "PORTAL_PICKUP_SET", r.id, { when: input.when.trim() });
+  await enqueueForContact(r.contactId, "PICKUP_SET", r.id);
 }
 /** The machines are in our hands: one receiving note (ERTH) for the filed machines of the request — the same note as at the workshop door. */
 export async function receiveRequest(input: { id: string; actorCode: string; sender?: string; accessories?: string }) {
@@ -231,6 +235,7 @@ export async function receiveRequest(input: { id: string; actorCode: string; sen
   if (machines.some((m) => m.state !== "ours")) throw new Error("REQUEST_UNFILED_MACHINES"); // file them first (nameplate at the door), so no machine travels without a file
   const ev = await receiveEquipment({ actorCode: actor.code, sender: clean(input.sender), items: codes.map((c) => ({ assetCode: c, fault: r.note ?? undefined, accessories: clean(input.accessories) })) });
   await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "RECEIVED", erNo: ev.sourceDocNo, handledById: actor.id } });
+  await enqueueForContact(r.contactId, "MACHINE_RECEIVED", r.id);
   return ev.sourceDocNo!;
 }
 /** A machine of the request filed by a colleague (nameplate read at the door, or the serial checked): its line now carries the file. */
@@ -255,12 +260,13 @@ export async function closeRequest(input: { id: string; actorCode: string; note?
 
 /** What waits on the portal's desk, for the list and the bell. */
 export async function deskOpen(me: { id: string; role: string; extraRoles?: string[] | null }) {
-  if (!mayDesk(me)) return { requests: [], signups: [], newCustomers: [] };
+  if (!mayDesk(me)) return { requests: [], signups: [], newCustomers: [], lineRegs: [] };
   const sales = maySales(me);
-  const [requests, signups, newCustomers] = await Promise.all([
+  const [requests, signups, newCustomers, lineRegs] = await Promise.all([
     prisma.portalRequest.findMany({ where: { status: { in: ["NEW", "PICKUP_SET"] }, ...(sales ? {} : { kind: "REPAIR" }) }, orderBy: { at: "asc" }, include: { customer: { select: { code: true, name: true, shortName: true } }, contact: { select: { name: true, phone: true } } } }),
     sales ? prisma.portalSignup.findMany({ where: { status: "PENDING" }, orderBy: { at: "asc" } }) : [],
     sales ? prisma.customer.findMany({ where: { selfRegisteredAt: { not: null }, reviewedAt: null }, orderBy: { selfRegisteredAt: "asc" }, select: { code: true, name: true, selfRegisteredAt: true } }) : [],
+    sales ? pendingLineRegistrations() : [],
   ]);
-  return { requests, signups, newCustomers };
+  return { requests, signups, newCustomers, lineRegs };
 }

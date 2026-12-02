@@ -199,6 +199,12 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     for (const r of d.requests.filter((x) => x.status === "NEW")) push("portalRequest", days(r.at) - 1, r.customer.shortName || r.customer.name, `/customer-requests/${r.id}`, r.contact.name);
     for (const s of d.signups) push("portalSignup", days(s.at) - 1, (s.company as { name?: string }).name ?? s.email, "/customer-requests");
     for (const c of d.newCustomers) push("portalSignup", days(c.selfRegisteredAt!), `${c.code} ${c.name}`, "/customer-requests");
+    for (const r of d.lineRegs) push("lineRegister", days(r.at) - 1, r.company, "/customer-requests", r.contactName);
+    if (hasRole(me, "MD")) {
+      const { lineQuotaKey } = await import("@/lib/line-sign");
+      const key = lineQuotaKey(today);
+      if (await prisma.lineOutbox.findFirst({ where: { error: key }, select: { id: true } })) push("lineQuota", -1, key.slice(6), "/customer-requests");
+    }
   } catch (e) { console.warn(`[portal] notices: ${(e as Error).message.slice(0, 200)}`); }
   // someone locked out, and money waiting for the MD's word, are never pushed off the list by a long tail of late items
   const first = (n: Notice) => n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
