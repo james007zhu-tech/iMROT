@@ -4407,7 +4407,7 @@
       "serial": "Serial no.",
       "file": "File",
       "new": "new file",
-      "noSerial": "Unreadable — internal number",
+      "noSerial": "No serial number read",
       "elsewhere": "filed under another customer",
       "type": {
         "VFD": "Drive",

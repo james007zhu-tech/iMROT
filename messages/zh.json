@@ -4407,7 +4407,7 @@
       "serial": "序列号",
       "file": "档案",
       "new": "新建档",
-      "noSerial": "读不出，用内部编号",
+      "noSerial": "没读出序列号",
       "elsewhere": "在别家名下",
       "type": {
         "VFD": "变频器",
