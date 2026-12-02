@@ -22,7 +22,7 @@ export default async function Customers({ searchParams }: { searchParams: Promis
     prisma.customer.findMany({ where, orderBy: so.orderBy, include: { entity: true, _count: { select: { assets: true, serviceOrders: true, plants: true } } }, skip: (p - 1) * PAGE_SIZE, take: PAGE_SIZE }),
     prisma.customer.count({ where }),
   ]);
-  const full = can.customerMoney(me); // 税号、开票信息 are not for the shop floor
+  const full = true; // 朱总 2026-12-02: 名称、税号、地址 are public details — every colleague sees them
   const qs = (n: number) => `?${new URLSearchParams({ ...(q ? { q } : {}), ...(so.key ? { sort: so.key } : {}), page: String(n) })}`;
   return (
     <div className="space-y-4">

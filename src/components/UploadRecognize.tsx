@@ -6,6 +6,7 @@
  */
 import { Icon } from "@/components/Icon";
 import { useEffect, useRef, useState } from "react";
+import { mayFillField } from "@/lib/fill";
 import { useLocale, useTranslations } from "next-intl";
 import type { RecognizeKind } from "@/lib/recognize";
 import { describeForm } from "@/lib/form-read";
@@ -84,6 +85,16 @@ export function UploadRecognize({ kind, formId, title, hint, initial = [], lineF
     } finally { setBusy(false); }
   }
 
+  // until the page has finished loading the buttons do nothing — they say so instead of swallowing a file (朱总 2026-12-02)
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setReady(true);
+    // what a person types is theirs: recognition never replaces it (its own writes are not trusted events)
+    const form = document.getElementById(formId);
+    const mark = (e: Event) => { if (e.isTrusted && e.target instanceof HTMLElement) e.target.dataset.touched = "1"; };
+    form?.addEventListener("input", mark, true); form?.addEventListener("change", mark, true);
+    return () => { form?.removeEventListener("input", mark, true); form?.removeEventListener("change", mark, true); };
+  }, [formId]);
   // Ctrl+V anywhere on the page while no field has focus, or inside the box.
   useEffect(() => {
     function onPaste(e: ClipboardEvent) {
@@ -112,10 +123,10 @@ export function UploadRecognize({ kind, formId, title, hint, initial = [], lineF
           <p className="text-[13px] text-navy/75">{hint}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {dictate && <button type="button" disabled={busy} onClick={toggleDictation} className={`min-h-10 rounded-lg px-3 text-sm font-bold ${listening ? "bg-alert text-white" : "bg-blue text-white"}`}>{listening ? `■ ${t("dictateStop")}` : <><Icon name="mic" /> {t("dictate")}</>}</button>}
-          <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{t("chooseFile")}</button>
-          <button type="button" disabled={busy} onClick={() => camRef.current?.click()} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{t("takePhoto")}</button>
-          <button type="button" disabled={busy} onClick={async () => { try { const items = await navigator.clipboard.read(); const files: File[] = []; let text = ""; for (const it of items) { for (const type of it.types) { const b = await it.getType(type); if (type.startsWith("text/")) text += await b.text(); else files.push(new File([b], `paste.${type.split("/")[1]}`, { type })); } } void send(files, text); } catch { setMsg({ tone: "warn", text: t("pasteHint") }); } }} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{t("paste")}</button>
+          {dictate && <button type="button" disabled={busy || !ready} onClick={toggleDictation} className={`min-h-10 rounded-lg px-3 text-sm font-bold ${listening ? "bg-alert text-white" : "bg-blue text-white"}`}>{listening ? `■ ${t("dictateStop")}` : <><Icon name="mic" /> {t("dictate")}</>}</button>}
+          <button type="button" disabled={busy || !ready} onClick={() => fileRef.current?.click()} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{t("chooseFile")}</button>
+          <button type="button" disabled={busy || !ready} onClick={() => camRef.current?.click()} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{t("takePhoto")}</button>
+          <button type="button" disabled={busy || !ready} onClick={async () => { try { const items = await navigator.clipboard.read(); const files: File[] = []; let text = ""; for (const it of items) { for (const type of it.types) { const b = await it.getType(type); if (type.startsWith("text/")) text += await b.text(); else files.push(new File([b], `paste.${type.split("/")[1]}`, { type })); } } void send(files, text); } catch { setMsg({ tone: "warn", text: t("pasteHint") }); } }} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{t("paste")}</button>
         </div>
       </div>
       {dictate && (noteOpen || listening || heard) && (
@@ -123,7 +134,7 @@ export function UploadRecognize({ kind, formId, title, hint, initial = [], lineF
           <textarea ref={noteRef} value={heard} onChange={(e) => setHeard(e.target.value)} rows={3} placeholder={t(voice.mode === "keyboard" ? "dictateKeyboardPh" : "dictatePh")} className="w-full rounded-lg border border-navy/30 bg-white px-3 py-2 text-[16px]" />
           {voice.state === "transcribing" && <p className="text-xs text-blue">{t("dictateTranscribing")}</p>}
           {voice.mode === "keyboard" && !heard.trim() && <p className="text-xs text-navy/70">{t("dictateKeyboardHint")}</p>}
-          {!listening && voice.state !== "transcribing" && heard.trim() && <div className="flex gap-2"><button type="button" disabled={busy} onClick={() => { const x = heard; setHeard(""); setNoteOpen(false); void send([], x); }} className="min-h-10 rounded-lg bg-navy px-4 text-sm font-bold text-white">{t("dictateUse")}</button><button type="button" onClick={() => setHeard("")} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm">{t("dictateClear")}</button></div>}
+          {!listening && voice.state !== "transcribing" && heard.trim() && <div className="flex gap-2"><button type="button" disabled={busy || !ready} onClick={() => { const x = heard; setHeard(""); setNoteOpen(false); void send([], x); }} className="min-h-10 rounded-lg bg-navy px-4 text-sm font-bold text-white">{t("dictateUse")}</button><button type="button" onClick={() => setHeard("")} className="min-h-10 rounded-lg border border-navy/45 bg-white px-3 text-sm">{t("dictateClear")}</button></div>}
         </div>
       )}
       <input ref={fileRef} type="file" multiple hidden accept="image/*,application/pdf,.txt,.csv,.eml" onChange={(e) => { void send(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
@@ -166,6 +177,14 @@ function numberPhotos(formId: string, atts: Att[]) {
   if (el && n && (!el.value.trim() || /^P1(–P\d+)?$/.test(el.value.trim()))) setValue(el, n === 1 ? "P1" : `P1–P${n}`, false);
 }
 
+/**
+ * 只填空栏 (朱总 2026-12-02): recognition takes seconds, and the person keeps typing meanwhile. What a person typed, and
+ * what the record already held, is never replaced — recognition fills an empty field, replaces what recognition itself
+ * put there earlier, and sets a pick-list or tick box the person has not touched. Nothing is ever emptied by it.
+ */
+const mayFill = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) =>
+  mayFillField({ value: el.value, touched: el.dataset.touched === "1", ai: el.classList.contains("ai-filled") || el.classList.contains("ai-uncertain"), pick: el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type === "checkbox") }, value);
+
 function fill(formId: string, fields: Record<string, string>, uncertain = new Set<string>()): number {
   const form = document.getElementById(formId) as HTMLFormElement | null;
   if (!form) return 0;
@@ -173,7 +192,7 @@ function fill(formId: string, fields: Record<string, string>, uncertain = new Se
   for (const [name, value] of Object.entries(fields)) {
     const el = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
     if (!el || !("value" in el)) continue;
-    if (setValue(el, value, uncertain.has(name))) n++;
+    if (mayFill(el, value) && setValue(el, value, uncertain.has(name))) n++;
   }
   return n;
 }
@@ -191,7 +210,7 @@ function fillLines(formId: string, lines: Record<string, string>[], map: Record<
       if (!el || !("value" in el)) continue;
       const row = el.closest("[data-row]") as HTMLElement | null;
       if (row) row.hidden = false;
-      if (setValue(el, value, col === "hsCode")) n++; // an HS code may be the model's own classification: always for a person to check
+      if (mayFill(el, value) && setValue(el, value, col === "hsCode")) n++; // an HS code may be the model's own classification: always for a person to check
     }
   });
   return n;

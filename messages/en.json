@@ -3377,7 +3377,12 @@
     "err_REQUEST_NOTHING_FILED": "No machine of this request is filed yet",
     "err_REQUEST_UNFILED_MACHINES": "Some machines are not filed: file and link them first",
     "err_ASSET_UNKNOWN": "No machine {detail}",
-    "err_NO_SERVICE_DESK": "No service desk (MD) is set up"
+    "err_NO_SERVICE_DESK": "No service desk (MD) is set up",
+    "customerPublicOnly": "These are the customer's public details (name, tax ID, address). Contacts, terms, papers and machines are shown to the colleagues who work with this customer.",
+    "alsoSupplier": "This company is also our supplier",
+    "alsoCustomer": "This company is also our customer",
+    "fileAsSupplier": "File it as a supplier too",
+    "fileAsCustomer": "File it as a customer too"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4405,7 +4410,7 @@
     "tab": {
       "screening": "Screening",
       "interview": "Interviews",
-      "pool": "Pool",
+      "pool": "Reserve",
       "closed": "Closed"
     },
     "stage": {
@@ -4414,7 +4419,7 @@
       "INTERVIEW": "Interviewing",
       "OFFER": "Offer made",
       "HIRED": "Hired",
-      "POOL": "In the pool",
+      "POOL": "In reserve",
       "REJECTED": "Not a fit",
       "WITHDREW": "Withdrew"
     },
@@ -4492,10 +4497,14 @@
       "INTERVIEW": "To interviews",
       "OFFER": "Make the offer",
       "HIRED": "Hired",
-      "POOL": "Put in the pool",
+      "POOL": "Keep in reserve",
       "REJECTED": "Not a fit",
       "WITHDREW": "Withdrew"
     },
-    "until": "To"
+    "until": "To",
+    "searchPh": "Search name, phone, e-mail, JobThai number",
+    "searchFound": "{n} found",
+    "searchClear": "Clear",
+    "search": "Search"
   }
 }

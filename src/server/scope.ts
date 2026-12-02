@@ -1,6 +1,7 @@
 /**
  * 数据范围 (需求清单 v3 第 1 节): the engineer sees the orders assigned to them, the supervisor those of their team,
- * and through them only the customers and documents those orders involve. MD, finance, sales and 内勤 see all; HR none.
+ * and through them only the customers' own data and the documents those orders involve. MD, finance, sales and 内勤 see
+ * all; HR none. (A customer's public details — name, tax number, address — are for everyone: customerScope, 2026-12-02.)
  */
 import { FIN_DOC_TYPES } from "@/lib/caps";
 import type { Prisma } from "@prisma/client";
@@ -35,8 +36,16 @@ async function ownOrders(me: Me): Promise<Prisma.ServiceOrderWhereInput> {
   return or.length ? { OR: or } : { id: NONE };
 }
 
-/** Customers this person may see: Sales their own; the shop floor those of their orders; HR and PUR none. */
-export async function customerScope(me: Me): Promise<Prisma.CustomerWhereInput> {
+/**
+ * 客户基本信息 (朱总 2026-12-02): "名称、税号、地址等公开信息，在所有 CTH 相关的字段中对公司内部所有人可见" — whoever fills
+ * a field that names a customer (a new machine, an order, an invoice) finds every customer there, with its name, tax
+ * number and address. What is the customer's own business with us — its people, terms, receivables, papers, machines
+ * and orders — stays with `ownCustomers`.
+ */
+export async function customerScope(_me?: Me): Promise<Prisma.CustomerWhereInput> { return {}; }
+
+/** The customers whose own data this person works with: MD and finance all; Sales their own; the shop floor those of their orders; HR and PUR none. */
+export async function ownCustomers(me: Me): Promise<Prisma.CustomerWhereInput> {
   if (can.customersAll(me)) return {};
   const or: Prisma.CustomerWhereInput[] = [];
   if (hasRole(me, "SALES")) or.push({ salesId: me.id });
@@ -47,7 +56,7 @@ export async function customerScope(me: Me): Promise<Prisma.CustomerWhereInput> 
 /** Assets (machines) this person may see: those of the customers they may see. */
 export async function assetScope(me: Me): Promise<Prisma.AssetWhereInput> {
   if (can.customersAll(me)) return {};
-  const c = await customerScope(me);
+  const c = await ownCustomers(me);
   return "id" in c && c.id === NONE ? { id: NONE } : { OR: [{ customer: c }, { orderLinks: { some: { serviceOrder: await ownOrders(me) } } }] };
 }
 

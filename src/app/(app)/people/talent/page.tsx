@@ -8,7 +8,7 @@ import { TABS, tabOf, type Tab } from "@/lib/talent";
 import { listCandidates } from "@/server/talent";
 import { Flash } from "@/components/Flash";
 import { NavTitle } from "@/components/NavTitle";
-import { Card, PageHeader, Table, Tag } from "@/components/ui";
+import { Card, PageHeader, Table, Tag, btnGhost, filterCls } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -16,14 +16,17 @@ export const dynamic = "force-dynamic";
  * 人才池 (朱总 2026-12-01): the people who are not ours yet. Four tabs — 筛选, 面试, 人才池 (fits, not now: in touch on a
  * date), 已结束. In the pool the people to get in touch with come first. HR and the MD only.
  */
-export default async function TalentPool({ searchParams }: { searchParams: Promise<{ tab?: string; ok?: string; error?: string }> }) {
+export default async function TalentPool({ searchParams }: { searchParams: Promise<{ tab?: string; q?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
   const me = await currentEmployee();
   if (!can.staff(me)) redirect("/no-access?roles=MD%20/%20HR");
   const t = await getTranslations("talent");
   const all = await listCandidates(me);
   const tab: Tab = (Object.keys(TABS) as Tab[]).includes(sp.tab as Tab) ? (sp.tab as Tab) : all.some((c) => tabOf(c.stage) === "pool" && c.due != null && c.due <= 0) ? "pool" : "screening";
-  const rows = all.filter((c) => tabOf(c.stage) === tab).sort((a, b) => (tab === "pool" ? (a.due ?? 9999) - (b.due ?? 9999) : 0));
+  // 朱总 2026-12-02: found by name, phone, e-mail or the number of the job site (kept in 来源 or the note) — across every tab
+  const q = (sp.q ?? "").trim(), words = q.toLowerCase().split(/\s+/).filter(Boolean), digits = q.replace(/\D/g, "");
+  const hit = (c: (typeof all)[number]) => { const hay = [c.name, c.nameLocal, c.email, c.lineId, c.position, c.source, c.note, c.phone].join(" ").toLowerCase(); return words.every((w) => hay.includes(w)) || (digits.length >= 4 && (c.phone ?? "").replace(/\D/g, "").includes(digits)); };
+  const rows = q ? all.filter(hit) : all.filter((c) => tabOf(c.stage) === tab).sort((a, b) => (tab === "pool" ? (a.due ?? 9999) - (b.due ?? 9999) : 0));
   const dueNow = all.filter((c) => c.due != null && c.due <= 0).length;
   const day = (d: Date | null | undefined) => (d ? localIso(d)!.slice(0, 10) : "");
   return (
@@ -31,9 +34,15 @@ export default async function TalentPool({ searchParams }: { searchParams: Promi
       <PageHeader title={<NavTitle k="candidates" />} badge={<><Tag>{all.filter((c) => tabOf(c.stage) !== "closed").length}</Tag>{dueNow > 0 && <Tag hot>{t("dueCount", { n: dueNow })}</Tag>}</>} newHref="/people/talent/new" newLabel={t("newTitle")} />
       <Flash ok={sp.ok} error={sp.error} />
       <p className="text-sm text-navy/75">{t("hint")}</p>
+      <form className="flex flex-wrap items-center gap-2">
+        <input name="q" defaultValue={q} placeholder={t("searchPh")} className={`${filterCls} w-full max-w-md`} />
+        <button className={btnGhost}>{t("search")}</button>
+        {q && <Link href={`/people/talent?tab=${tab}`} className="text-sm text-blue hover:underline">{t("searchClear")}</Link>}
+        {q && <span className="text-sm text-navy/70">{t("searchFound", { n: rows.length })}</span>}
+      </form>
       <div className="flex flex-wrap gap-1.5 text-sm">
         {(Object.keys(TABS) as Tab[]).map((k) => (
-          <Link key={k} href={`/people/talent?tab=${k}`} className={`whitespace-nowrap rounded-full border px-3 py-1 ${k === tab ? "border-navy bg-navy text-white" : "border-navy/25 text-navy/75 hover:border-navy"}`}>{t(`tab.${k}`)} {all.filter((c) => tabOf(c.stage) === k).length}</Link>
+          <Link key={k} href={`/people/talent?tab=${k}`} className={`whitespace-nowrap rounded-full border px-3 py-1 ${k === tab && !q ? "border-navy bg-navy text-white" : "border-navy/25 text-navy/75 hover:border-navy"}`}>{t(`tab.${k}`)} {all.filter((c) => tabOf(c.stage) === k).length}</Link>
         ))}
       </div>
       <Card>

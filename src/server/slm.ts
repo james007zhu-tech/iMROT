@@ -1,7 +1,7 @@
 /**
  * SLM service layer. One service = one QTTH created at report time; everything else hangs below it.
  */
-import { customerScope } from "@/server/scope";
+import { ownCustomers } from "@/server/scope";
 import { actorWith } from "@/server/guard";
 import { mayOpenOrder } from "@/server/scope";
 import { can, hasRole } from "@/lib/caps";
@@ -112,7 +112,7 @@ export async function createServiceOrder(input: z.input<typeof CreateServiceOrde
   // 需求清单 v4 V4-P0-02: who may open an order, of what kind, for which customer — decided here, whatever the page offered.
   if (!hasRole(creator, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
   if (!hasRole(creator, "MD", "SALES") && !["REPAIR", "MAINTENANCE"].includes(mode)) throw new Error("NO_PERMISSION"); // ENG: 维修、维保 only
-  if (!hasRole(creator, "MD") && !(await prisma.customer.count({ where: { AND: [{ id: data.customerId }, await customerScope(creator)] } }))) throw new Error("NO_PERMISSION");
+  if (!hasRole(creator, "MD") && !(await prisma.customer.count({ where: { AND: [{ id: data.customerId }, await ownCustomers(creator)] } }))) throw new Error("NO_PERMISSION");
   const owner = (await prisma.customer.findUnique({ where: { id: data.customerId }, select: { salesId: true } }))?.salesId ?? null;
   const assets = await prisma.asset.findMany({ where: { code: { in: data.assetCodes } } });
   if (assets.length !== data.assetCodes.length) throw new Error("unknown asset code in request");

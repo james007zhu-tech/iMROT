@@ -2,7 +2,7 @@ import { Icon } from "@/components/Icon";
 import { can, hasRole } from "@/lib/caps";
 import { fileSeg, shortName } from "@/lib/report-name";
 import { redirect } from "next/navigation";
-import { customerScope, orderScope } from "@/server/scope";
+import { orderScope, ownCustomers } from "@/server/scope";
 import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { LegacyDocs } from "@/components/LegacyDocs";
@@ -14,6 +14,7 @@ import { prisma } from "@/lib/db";
 import { currentEmployee, grantReveal, revealActive } from "@/server/auth";
 import { addContact, addPlant, authorizeReveal } from "@/server/crm";
 import { setPortalEntry } from "@/server/portal";
+import { sameSupplier } from "@/lib/supplier";
 import { PortalAccountButton } from "@/components/PortalAccountButton";
 import { issueMonthlyStatement } from "@/server/to";
 import { guarded } from "@/lib/action-result";
@@ -29,7 +30,7 @@ export const dynamic = "force-dynamic";
 /** Server actions of this page: the person must be allowed to change this customer (MD, or the Sales person who has it). */
 async function mayChange(code: string) {
   const me = await currentEmployee();
-  if (!can.customers(me) || !(await prisma.customer.count({ where: { AND: [{ code }, await customerScope(me)] } }))) throw new Error("NO_PERMISSION");
+  if (!can.customers(me) || !(await prisma.customer.count({ where: { AND: [{ code }, await ownCustomers(me)] } }))) throw new Error("NO_PERMISSION"); // master data is changed by who looks after the customer
   return me;
 }
 
@@ -37,12 +38,17 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const { code } = await params;
   const { ok, error } = await searchParams;
   const me0 = await currentEmployee();
-  const full = can.customerMoney(me0), mayEdit = can.customers(me0); // 工程师、主管: name, plants, site contacts, machines, their own orders — no tax id, terms, receivables
+  const mayMoney = can.customerMoney(me0), mayEdit0 = can.customers(me0); // 工程师、主管: name, plants, site contacts, machines, their own orders — no tax id, terms, receivables
   const oScope = await orderScope(me0);
   const c = await prisma.customer.findUnique({ where: { code }, include: { plants: true, contacts: { include: { plant: true } }, assets: { include: { model: true, plant: true }, orderBy: { code: "asc" }, take: 100 }, _count: { select: { assets: true } }, serviceOrders: { where: oScope, orderBy: { reportedAt: "desc" }, take: 20 }, entity: true } });
   const byPlant = c ? (await prisma.asset.groupBy({ by: ["plantId"], where: { customerId: c.id }, _count: { _all: true } })).map((g) => ({ name: c.plants.find((p) => p.id === g.plantId)?.name ?? "—", n: g._count._all })).sort((a, b) => b.n - a.n) : [];
   if (!c) notFound();
-  if (!(await prisma.customer.count({ where: { AND: [{ id: c.id }, await customerScope(me0)] } }))) redirect("/no-access?scope=1"); // 只看自己负责的 / 自己单上的客户
+  // 朱总 2026-12-02: the public details (name, tax number, address) are for every colleague; the customer's own business
+  // with us — people, terms, papers, machines — only for who works with this customer (MD, finance, its Sales, the engineers of its orders)
+  const mine = (await prisma.customer.count({ where: { AND: [{ id: c.id }, await ownCustomers(me0)] } })) > 0;
+  const full = mayMoney && mine, mayEdit = mayEdit0 && mine;
+  // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
+  const asSupplier = (c.taxId ? await prisma.supplier.findUnique({ where: { taxId: c.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.supplier.findMany({ select: { code: true, name: true, nameLocal: true } })).find((x) => sameSupplier(c.name, x.name) || sameSupplier(c.nameLocal, x.nameLocal) || sameSupplier(c.nameLocal, x.name)) ?? null;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
   const salesPeople = hasRole(me0, "MD") ? await prisma.employee.findMany({ where: { active: true, OR: [{ role: "SALES" }, { extraRoles: { has: "SALES" } }] }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } }) : [];
   const open = await revealActive(code);
@@ -134,10 +140,10 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <Grid>
           <Field label={u("nameTh")}><Value>{c.nameLocal ?? "—"}</Value></Field>
           <Field label={u("nameEnLabel")}><Value>{c.name}</Value></Field>
-          {full && <Field label={`${t("taxId")} · ${t("branch")}`}><Value><span className="font-mono">{c.taxId ?? "—"}</span> · {c.branchCode ?? "—"}</Value></Field>}
+          {<Field label={`${t("taxId")} · ${t("branch")}`}><Value><span className="font-mono">{c.taxId ?? "—"}</span> · {c.branchCode ?? "—"}</Value></Field>}
           <Field label={u("addressTh")}><Value>{c.addressLocal ?? "—"}</Value></Field>
           <Field label={u("addressEnLabel")}><Value>{c.addressEn ?? "—"}</Value></Field>
-          {full && <Field label={u("billingAddress")}><Value>{c.billingAddress ?? "—"}</Value></Field>}
+          {<Field label={u("billingAddress")}><Value>{c.billingAddress ?? "—"}</Value></Field>}
           {full && <Field label={t("termDays")}><Value>{c.paymentTermDays} · {c.defaultCurrency}{c.monthlyStatement ? ` · ${u("monthlyCustomer")}` : ""}</Value></Field>}
           <Field label={u("legalEntity")}><Value>{c.entity.code}</Value></Field>
           <Field label={t("phone")}><Value>{c.phone ?? "—"}</Value></Field>
@@ -151,7 +157,10 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         </Table>
         <form action={plant} className="grid grid-cols-2 gap-2 md:grid-cols-[100px_1fr_2fr_2fr_auto]"><input name="code" required placeholder={u("plantCode")} className={inputCls} /><input name="name" required placeholder={u("plantName")} className={inputCls} /><input name="address" placeholder={t("address")} className={inputCls} /><input name="access" placeholder={u("accessNotes")} className={inputCls} /><button className={btnGhost}>＋ {u("addPlant")}</button></form>
       </Card>
-      <Card title={u("contacts")}>
+      {asSupplier && can.purchasing(me0) ? <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm">{u("alsoSupplier")} <Link href={`/suppliers/${asSupplier.code}`} className="ml-1 font-mono text-blue hover:underline">{asSupplier.code}</Link> <span className="text-navy/75">{asSupplier.name}</span></p>
+        : !asSupplier && can.purchase(me0) ? <p className="text-sm"><Link href={`/suppliers/new?from=${c.code}`} className="text-blue hover:underline">{u("fileAsSupplier")} →</Link></p> : null}
+      {!mine && <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm text-navy/75">{u("customerPublicOnly")}</p>}
+      {mine && <Card title={u("contacts")}>
         <div className="flex flex-wrap items-center gap-2">
           <Tag>{open ? u("revealed") : <><Icon name="lock" /> {u("masked")}</>}</Tag>
           {!open && <form action={reveal} className="flex items-center gap-2"><input name="password" type="password" required placeholder={u("reenterPassword")} className={`${inputCls} w-48`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("showFull")}</button></form>}
@@ -173,7 +182,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           </div>
           <div className="mt-3"><button className={btnGhost}>{u("addContact")}</button></div>
         </form>
-      </Card>
+      </Card>}
       {mayPortal && (
         <Card title={<span id="portal">{u("portalCard")}</span>}>
           {portalHead ? <p className="text-sm">{u("portalHandledBy")} <Link href={`/customers/${portalHead.code}#portal`} className="text-blue hover:underline">{portalHead.code} {portalHead.name}</Link>{portalHead.portalSlug ? <span className="ml-2 font-mono text-navy/70">/{portalHead.portalSlug}</span> : null}</p> : null}
@@ -193,13 +202,13 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           )}
         </Card>
       )}
-      <Card title={`${t("assets")} (${c._count.assets})`}>
+      {mine && <Card title={`${t("assets")} (${c._count.assets})`}>
         {/* 2026-11-19 real data: one customer has 8,762 machines — the page lists the first 100 and the counts by plant; the rest are on the equipment list */}
         {c._count.assets > c.assets.length && <p className="mb-2 text-sm text-navy">{u("custAssetsMore", { shown: c.assets.length, total: c._count.assets })} <Link href={`/assets?customerId=${c.id}`} className="font-semibold text-blue underline">{u("custAssetsAll")}</Link>{byPlant.length > 1 ? ` · ${byPlant.map((p) => `${p.name} ${p.n}`).join(" · ")}` : ""}</p>}
         <Table head={[t("assetCode"), t("model"), t("serial"), t("plant"), t("location"), t("status")]}>
           {c.assets.map((a) => <tr key={a.id}><td><Link href={`/assets/${a.code}`} className="font-mono text-blue hover:underline">{a.code}</Link></td><td>{a.model?.code ?? t(a.type)}</td><td className="font-mono">{a.serialNumber}</td><td>{a.plant?.code ?? ""}</td><td>{a.location ?? ""}</td><td><AssetStatusBadge status={a.status} /></td></tr>)}
         </Table>
-      </Card>
+      </Card>}
       <Card title={t("serviceOrders")}>
         <Table head={["QTTH", t("status"), t("symptom"), ...(can.price(me0) ? [t("amount")] : [])]}>
           {c.serviceOrders.map((o) => <tr key={o.id}><td><Link href={`/service-orders/${o.no}`} className="font-mono text-blue hover:underline">{o.no}</Link></td><td><OrderStatusBadge status={o.status} /></td><td className="text-fault">{o.reportedSymptom ?? ""}</td>{can.price(me0) && <td>{o.total != null ? `${o.currency} ${Number(o.total).toFixed(2)}` : ""}</td>}</tr>)}
@@ -210,12 +219,12 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           {inquiryFiles.map((f) => <tr key={f.url}><td>{localIso(f.at)!.slice(0, 10)}</td><td><Link href={`/service-orders/${f.orderNo}`} className="font-mono text-blue hover:underline">{f.orderNo}</Link></td><td><a href={f.url} target="_blank" className="text-blue hover:underline"><Icon name="doc" /> {f.name}</a></td></tr>)}
         </Table> : <p className="text-sm text-navy/60">{u("noInquiryFiles")}</p>}
       </Card>}
-      {statements.length > 0 && <Card title={u("statementsBl")}>
+      {mine && statements.length > 0 && <Card title={u("statementsBl")}>
         <Table head={["BLTH", u("period"), t("date"), u("invoicesOnStatement"), t("amount"), "PDF"]}>
           {statements.map((b) => <tr key={b.id}><td className="font-mono"><Link href={`/statements/${b.no}`} className="text-blue hover:underline">{b.no}</Link></td><td>20{b.period.slice(0, 2)}-{b.period.slice(2, 4)}</td><td>{localIso(b.issuedAt)!.slice(0, 10)}</td><td>{b._count.invoices}</td><td>{b.currency} {Number(b.total).toFixed(2)}</td><td className="text-xs"><a className="text-blue hover:underline" href={`/api/documents/${b.no}/render?format=pdf`}>BLTH</a></td></tr>)}
         </Table>
       </Card>}
-      <LegacyDocs me={me0} where={{ customerId: c.id }} more={`/documents/legacy?customer=${c.code}`} />
+      {mine && <LegacyDocs me={me0} where={{ customerId: c.id }} more={`/documents/legacy?customer=${c.code}`} />}
       {c.editedFields && <p className="text-xs text-navy/70">{u("dbdEdited", { fields: (c.editedFields as string[]).join(", ") })}</p>}
     </div>
   );

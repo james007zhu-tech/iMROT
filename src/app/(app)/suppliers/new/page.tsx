@@ -21,10 +21,13 @@ const PLATFORMS = ["Taobao", "Tmall", "1688", "JD", "Alibaba", "Lazada", "Shopee
  * its link, more than one contact, the address in parts; the currency follows the country; the same company is not
  * filed twice; and the save opens the supplier's own page, not the list.
  */
-export default async function NewSupplier({ searchParams }: { searchParams: Promise<{ error?: string; id?: string; back?: string }> }) {
-  const { error, id, back } = await searchParams;
+export default async function NewSupplier({ searchParams }: { searchParams: Promise<{ error?: string; id?: string; back?: string; from?: string }> }) {
+  const { error, id, back, from } = await searchParams;
   const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
   const [s, known] = await Promise.all([id ? prisma.supplier.findUnique({ where: { id } }) : null, prisma.supplier.findMany({ where: id ? { id: { not: id } } : {}, select: { id: true, code: true, name: true, nameLocal: true } })]);
+  // 朱总 2026-12-02: 一家公司可以既是客户也是供应商 — filed as a supplier from its customer file, the public details come along
+  const twin = !id && from ? await prisma.customer.findUnique({ where: { code: from }, select: { name: true, nameLocal: true, taxId: true, branchCode: true, addressEn: true, addressLocal: true, phone: true } }) : null;
+  const v0: Partial<NonNullable<typeof s>> = s ?? (twin ? { name: twin.name, nameLocal: twin.nameLocal, taxId: twin.taxId, branchCode: twin.branchCode, address: twin.addressEn ?? twin.addressLocal, phone: twin.phone } : {});
   const backTo = back && back.startsWith("/") ? back : s?.code ? `/suppliers/${s.code}` : "/suppliers";
   const people = [...((s?.contacts as Contact[] | null) ?? []), {}, {}] as Contact[];
   const region = new Intl.DisplayNames([locale], { type: "region" });
@@ -56,24 +59,24 @@ export default async function NewSupplier({ searchParams }: { searchParams: Prom
       <form id="f" action={save} className="space-y-4">
         <Card title={u("supBasics")}>
           <Grid>
-            <Field label={t("name")} required><input name="nameEn" required defaultValue={s?.name ?? ""} className={inputCls} /></Field>
-            <Field label={u("nameLocal")}><input name="nameLocal" defaultValue={s?.nameLocal ?? ""} className={inputCls} /></Field>
+            <Field label={t("name")} required><input name="nameEn" required defaultValue={v0.name ?? ""} className={inputCls} /></Field>
+            <Field label={u("nameLocal")}><input name="nameLocal" defaultValue={v0.nameLocal ?? ""} className={inputCls} /></Field>
             <SupplierCountry country={s?.countryCode ?? "TH"} currency={s?.currency} countries={countries} labels={{ country: t("country"), currency: t("currency") }} />
-            <Field label={t("taxId")}><input name="taxId" defaultValue={s?.taxId ?? ""} className={`${inputCls} font-mono`} /></Field>
-            <Field label={u("branchCode")}><input name="branchCode" defaultValue={s?.branchCode ?? ""} placeholder="00000" className={`${inputCls} font-mono`} /></Field>
-            <Field label={u("paymentTerms")}><input name="paymentTerms" defaultValue={s?.paymentTerms ?? ""} placeholder="30 days" className={inputCls} /></Field>
-            <Field label={u("leadTime")}><input name="leadTimeDays" type="number" min="0" defaultValue={s?.leadTimeDays ?? ""} placeholder={u("supLeadHint")} className={inputCls} /></Field>
+            <Field label={t("taxId")}><input name="taxId" defaultValue={v0.taxId ?? ""} className={`${inputCls} font-mono`} /></Field>
+            <Field label={u("branchCode")}><input name="branchCode" defaultValue={v0.branchCode ?? ""} placeholder="00000" className={`${inputCls} font-mono`} /></Field>
+            <Field label={u("paymentTerms")}><input name="paymentTerms" defaultValue={v0.paymentTerms ?? ""} placeholder="30 days" className={inputCls} /></Field>
+            <Field label={u("leadTime")}><input name="leadTimeDays" type="number" min="0" defaultValue={v0.leadTimeDays ?? ""} placeholder={u("supLeadHint")} className={inputCls} /></Field>
           </Grid>
         </Card>
         <Card title={u("supNote")}>
-          <textarea name="note" rows={3} defaultValue={s?.note ?? ""} placeholder={u("supNoteHint")} className={inputCls} />
+          <textarea name="note" rows={3} defaultValue={v0.note ?? ""} placeholder={u("supNoteHint")} className={inputCls} />
         </Card>
         <Card title={u("supContactCard")}>
           <Grid cols={4}>
-            <Field label={u("contactName")}><input name="contactName" defaultValue={s?.contactName ?? ""} className={inputCls} /></Field>
-            <Field label={t("phone")}><input name="phone" defaultValue={s?.phone ?? ""} className={inputCls} /></Field>
-            <Field label={t("email")}><input name="email" defaultValue={s?.email ?? ""} className={inputCls} /></Field>
-            <Field label="LINE"><input name="lineId" defaultValue={s?.lineId ?? ""} className={inputCls} /></Field>
+            <Field label={u("contactName")}><input name="contactName" defaultValue={v0.contactName ?? ""} className={inputCls} /></Field>
+            <Field label={t("phone")}><input name="phone" defaultValue={v0.phone ?? ""} className={inputCls} /></Field>
+            <Field label={t("email")}><input name="email" defaultValue={v0.email ?? ""} className={inputCls} /></Field>
+            <Field label="LINE"><input name="lineId" defaultValue={v0.lineId ?? ""} className={inputCls} /></Field>
           </Grid>
           <div className="mt-4 text-[13px] font-semibold text-navy">{u("supMoreContacts")}</div>
           <p className="mb-2 text-xs text-navy/65">{u("supEmailHint")}</p>
@@ -92,18 +95,18 @@ export default async function NewSupplier({ searchParams }: { searchParams: Prom
         </Card>
         <Card title={u("supBusinessCard")}>
           <Grid cols={2}>
-            <Field label={u("supBrands")}><input name="brands" defaultValue={s?.brands ?? ""} placeholder="SKF, NSK" className={inputCls} /></Field>
-            <Field label={u("supProducts")}><input name="products" defaultValue={s?.products ?? ""} className={inputCls} /></Field>
-            <Field label={u("supPlatform")}><input name="platform" list="platforms" defaultValue={s?.platform ?? ""} placeholder={u("supPlatformHint")} className={inputCls} /><datalist id="platforms">{PLATFORMS.map((x) => <option key={x} value={x} />)}</datalist></Field>
-            <Field label={u("supWebsite")}><input name="website" defaultValue={s?.website ?? ""} placeholder="https://" className={inputCls} /></Field>
+            <Field label={u("supBrands")}><input name="brands" defaultValue={v0.brands ?? ""} placeholder="SKF, NSK" className={inputCls} /></Field>
+            <Field label={u("supProducts")}><input name="products" defaultValue={v0.products ?? ""} className={inputCls} /></Field>
+            <Field label={u("supPlatform")}><input name="platform" list="platforms" defaultValue={v0.platform ?? ""} placeholder={u("supPlatformHint")} className={inputCls} /><datalist id="platforms">{PLATFORMS.map((x) => <option key={x} value={x} />)}</datalist></Field>
+            <Field label={u("supWebsite")}><input name="website" defaultValue={v0.website ?? ""} placeholder="https://" className={inputCls} /></Field>
           </Grid>
         </Card>
         <Card title={t("address")}>
           <Grid cols={4}>
-            <Field label={u("supStreet")} className="md:col-span-4"><input name="addressEn" defaultValue={s?.address ?? ""} className={inputCls} /></Field>
-            <Field label={u("supCity")}><input name="city" defaultValue={s?.city ?? ""} className={inputCls} /></Field>
-            <Field label={u("supProvince")}><input name="province" defaultValue={s?.province ?? ""} className={inputCls} /></Field>
-            <Field label={u("supPostal")}><input name="postalCode" defaultValue={s?.postalCode ?? ""} className={`${inputCls} font-mono`} /></Field>
+            <Field label={u("supStreet")} className="md:col-span-4"><input name="addressEn" defaultValue={v0.address ?? ""} className={inputCls} /></Field>
+            <Field label={u("supCity")}><input name="city" defaultValue={v0.city ?? ""} className={inputCls} /></Field>
+            <Field label={u("supProvince")}><input name="province" defaultValue={v0.province ?? ""} className={inputCls} /></Field>
+            <Field label={u("supPostal")}><input name="postalCode" defaultValue={v0.postalCode ?? ""} className={`${inputCls} font-mono`} /></Field>
           </Grid>
         </Card>
       </form>

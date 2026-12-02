@@ -15,7 +15,7 @@ import { recordStockDoc } from "../../src/server/scm";
 import { createEmployee, updateEmployee } from "../../src/server/opd";
 import { issueResetLink } from "../../src/server/password-reset";
 import { hiddenFor } from "../../src/server/perm";
-import { mayOpenOrder, mayAccept, customerScope, assetScope, orderScope, docTypeAllowed } from "../../src/server/scope";
+import { mayOpenOrder, mayAccept, customerScope, ownCustomers, assetScope, orderScope, docTypeAllowed } from "../../src/server/scope";
 import { stripMoney } from "../../src/lib/caps";
 import { noticesFor } from "../../src/server/notify";
 import { allocateNumber } from "../../src/lib/numbering-db";
@@ -48,8 +48,9 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
 
     console.log("1. 数据范围");
     { const idv = (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).id;
-      check("V4-P0-02 the customer's Sales person sees the order; a person who is Sales + PUR sees all orders but not this customer", (await mayOpenOrder(sales, idv)) && (await mayOpenOrder(adm, idv)) && (await prisma.customer.count({ where: { AND: [{ id: customer.id }, await customerScope(adm)] } })) === 0 && (await prisma.customer.count({ where: { AND: [{ id: customer.id }, await customerScope(sales)] } })) === 1);
-      check("V4-P0-02 HR and PUR see no customer and no machine; the engineer sees this one", (await prisma.customer.count({ where: await customerScope(hr) })) === 0 && (await prisma.customer.count({ where: await customerScope(wh) })) === 0 && (await prisma.asset.count({ where: await assetScope(hr) })) === 0 && (await prisma.asset.count({ where: { AND: [{ code: vfd.code }, await assetScope(e1)] } })) === 1 && (await prisma.asset.count({ where: { AND: [{ code: vfd.code }, await assetScope(e2)] } })) === 0);
+      check("V4-P0-02 the customer's Sales person sees the order; a person who is Sales + PUR sees all orders but not this customer's own data", (await mayOpenOrder(sales, idv)) && (await mayOpenOrder(adm, idv)) && (await prisma.customer.count({ where: { AND: [{ id: customer.id }, await ownCustomers(adm)] } })) === 0 && (await prisma.customer.count({ where: { AND: [{ id: customer.id }, await ownCustomers(sales)] } })) === 1);
+      check("V4-P0-02 HR and PUR work with no customer and see no machine; the engineer works with this one", (await prisma.customer.count({ where: await ownCustomers(hr) })) === 0 && (await prisma.customer.count({ where: await ownCustomers(wh) })) === 0 && (await prisma.asset.count({ where: await assetScope(hr) })) === 0 && (await prisma.asset.count({ where: { AND: [{ code: vfd.code }, await assetScope(e1)] } })) === 1 && (await prisma.asset.count({ where: { AND: [{ code: vfd.code }, await assetScope(e2)] } })) === 0);
+      check("2026-12-02 客户基本信息: every colleague finds every customer in a CTH field (HR and PUR included) — the directory is not the scope", (await prisma.customer.count({ where: await customerScope(hr) })) === (await prisma.customer.count()) && (await prisma.customer.count({ where: await customerScope(wh) })) === (await prisma.customer.count()));
       check("V4-P0-02 an engineer opens repair and maintenance only, and only for their customers", /NO_PERMISSION/.test(await msg(createServiceOrder({ createdByEmployeeCode: e1.code, customerId: customer.id, mode: "DOMESTIC_TRADE", requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] } as never))) && /NO_PERMISSION/.test(await msg(createServiceOrder({ createdByEmployeeCode: e2.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "x" }))) && /NO_PERMISSION/.test(await msg(createServiceOrder({ createdByEmployeeCode: hr.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "x" }))));
       check("V4-P0-03 PUR, FIN and HR cannot sign an acceptance; the engineer and Sales of the order can", !(await mayAccept(wh, idv)) && !(await mayAccept(fin, idv)) && !(await mayAccept(hr, idv)) && !(await mayAccept(e2, idv)) && (await mayAccept(e1, idv)) && (await mayAccept(sales, idv)) && (await mayAccept(mgr, idv)));
       check("V4-P0-03 recordAcceptance refuses PUR on the server", /NO_PERMISSION/.test(await msg(recordAcceptance({ serviceOrderNo: o.no, actorCode: wh.code, status: "ACCEPTED", signedByName: "x" } as never))));
@@ -100,8 +101,8 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
     const hid = async (r: string) => hiddenFor(r as never);
     const eng = await hid("ENGINEER"), mgrH = await hiddenFor(mgr), both = await hiddenFor(adm), hrH = await hid("HR"), finH = await hid("FINANCE");
     check("engineer and supervisor: no finance, tax, system menus", ["ledger", "cashPlan", "finReports", "billing", "taxInvoices", "receipts", "entities", "permissions", "paymentVouchers", "statements"].every((k) => eng.has(k) && mgrH.has(k)) && !eng.has("stock") && !eng.has("opportunities"));
-    check("HR: staff and pay only; finance: no permissions page, has reports", hrH.has("customers") && hrH.has("opportunities") && !hrH.has("payroll") && !hrH.has("talent") && finH.has("permissions") && !finH.has("finReports") && !finH.has("entities"));
-    check("two roles: the menu is the union", !both.has("customers") && !both.has("suppliers") && both.has("ledger") && (await hid("SALES")).has("suppliers") && (await hid("PURCHASING")).has("customers"));
+    check("HR: staff, pay and the customer directory (public details, 2026-12-02) only; finance: no permissions page, has reports", !hrH.has("customers") && hrH.has("opportunities") && !hrH.has("payroll") && !hrH.has("talent") && finH.has("permissions") && !finH.has("finReports") && !finH.has("entities"));
+    check("two roles: the menu is the union", !both.has("customers") && !both.has("suppliers") && both.has("ledger") && (await hid("SALES")).has("suppliers") && !(await hid("PURCHASING")).has("customers") && (await hid("PURCHASING")).has("ledger"));
     check("documents by role", !docTypeAllowed("ENGINEER", "TI") && !docTypeAllowed("ENGINEER", "QT") && docTypeAllowed("ENGINEER", "RP") && !docTypeAllowed("PURCHASING", "IV") && !docTypeAllowed("PURCHASING", "QT") && docTypeAllowed("SALES", "TI") && !docTypeAllowed("SALES", "PV") && !docTypeAllowed("HR", "RP"));
 
     console.log("6. HR");

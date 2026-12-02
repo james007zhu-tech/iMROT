@@ -97,8 +97,8 @@ export const RECOGNIZE: Record<RecognizeKind, RecognizeSpec> = {
     attachKind: "CV", strict: true,
     accept: ["CV", "DEGREE", "CERTIFICATE"],
     fields: {
-      name: "full name in Latin letters as on the CV", nameLocal: "name in Thai or Chinese characters if written", nationality: "nationality", phone: "mobile phone with country code", email: "e-mail address", lineId: "LINE ID",
-      position: "the job applied for; if not stated, the current or latest job title", education: "highest degree, field and school, one line", experienceYears: "years of relevant work experience, a whole number",
+      name: "the person's full name in Latin letters as on the CV; when the CV gives the name only in Thai or Chinese, write that name here too — never leave the name empty when the CV shows one", nameLocal: "name in Thai or Chinese characters if written", nationality: "nationality", phone: "mobile phone exactly as written on the CV (do not reformat it or add a country code)", email: "e-mail address", lineId: "LINE ID",
+      position: "the job applied for — the job title only, a few words (e.g. Service Engineer), never a sentence or a list of several jobs; if not stated, the latest job title", education: "highest degree, field and school, one line", experienceYears: "years of relevant work experience, a whole number",
       skills: "main skills, equipment and brands worked on, languages — one line", expectedSalary: "expected monthly salary if the CV states it, number only", availableFrom: "when the person can start, in their words",
     },
     lines: { fromYm: "start of the job, YYYY-MM", toYm: "end of the job, YYYY-MM (empty if current)", company: "employer name", title: "job title", summary: "main duties and skills in one line" },

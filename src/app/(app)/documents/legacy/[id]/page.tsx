@@ -22,8 +22,8 @@ export default async function LegacyOne({ params }: { params: Promise<{ id: stri
   const show = (label: string) => !legacyFieldHidden(me, label);
   const pics = (Array.isArray(x.files) ? x.files : []) as { url: string; name?: string }[];
   const names = can.customerNames(me);
-  const details = can.customerDetails(me); // the name is for everyone (2026-11-30); the old form's address, tax id and company fields are not
-  const fields = data.fields.filter(([k]) => show(k) && (details || !/客户|customer|company|公司|地址|address|税号|tax id|总部/i.test(k)));
+  const details = can.customerDetails(me); // name, tax number and address are for everyone (2026-11-30, 2026-12-02); the old form's contact people and their numbers are not
+  const fields = data.fields.filter(([k]) => show(k) && (details || !/联系人|电话|手机|邮箱|contact|phone|mobile|e-?mail|line/i.test(k)));
   const refs = x.refs.length ? await prisma.legacyDoc.findMany({ where: { no: { in: x.refs }, kind: { in: legacyKinds(me) } }, select: { id: true, no: true, kind: true } }) : [];
   return (
     <div className="space-y-4">

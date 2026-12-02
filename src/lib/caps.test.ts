@@ -27,8 +27,10 @@ describe("六角色权限表 (朱总 2026-11-16 16:31)", () => {
     expect(scoped(lead)).toBe(true); expect(noOrders("HR")).toBe(true); expect(scoped("PURCHASING")).toBe(false);
   });
   it("menus and pages by role, and whose a page is", () => {
-    expect(menuAllows("HR", "payroll")).toBe(true); expect(menuAllows("HR", "customers") || menuAllows("HR", "ledger") || menuAllows("HR", "opportunities")).toBe(false);
-    expect(menuAllows("ENGINEER", "finReports") || menuAllows("SALES", "ledger") || menuAllows("PURCHASING", "customers")).toBe(false);
+    expect(menuAllows("HR", "payroll")).toBe(true); expect(menuAllows("HR", "ledger") || menuAllows("HR", "opportunities")).toBe(false);
+    // 朱总 2026-12-02: 客户基本信息对公司内部所有人可见 — the customer directory is in every role's menu
+    expect(["MD", "HR", "FINANCE", "PURCHASING", "SALES", "ENGINEER"].every((r) => menuAllows(r, "customers"))).toBe(true);
+    expect(menuAllows("ENGINEER", "finReports") || menuAllows("SALES", "ledger")).toBe(false);
     expect(menuAllows("MD", "permissions")).toBe(true);
     expect(pathAllows("SALES", "/customers/new")).toBe(true); expect(pathAllows("FINANCE", "/customers/new") || pathAllows("ENGINEER", "/customers/new")).toBe(false);
     expect(pathAllows("PURCHASING", "/purchasing/orders/new")).toBe(true); expect(pathAllows("SALES", "/purchasing/orders/new")).toBe(false);
@@ -40,13 +42,13 @@ describe("六角色权限表 (朱总 2026-11-16 16:31)", () => {
     const eng = stripMoney(order, "ENGINEER") as Record<string, unknown>;
     expect(JSON.stringify(eng)).not.toMatch(/100|60|55|40|accountNo/); expect((eng.quoteLines as unknown[]).length).toBe(1); expect(JSON.stringify(eng)).toMatch(/TEST Customer/);
     // PUR: what we paid for a part, never the customer's price, the quote's cost and margin. Of the customer: the code and
-    // the name (朱总 2026-11-30: 客户的名称字段的可见权限：所有人) — not the address, the tax id or the people
+    // the name (朱总 2026-11-30), the tax number and the address (朱总 2026-12-02: 公开信息对公司内部所有人可见) — never the people
     const pur = JSON.stringify(stripMoney(order, "PURCHASING"));
-    expect(pur).toMatch(/lastCost/); expect(pur).not.toMatch(/unitPrice|unitCost|marginPct|total|accountNo|Rama|0109900000002|Khun/); expect(pur).toMatch(/CTH1/); expect(pur).toMatch(/TEST Customer/);
+    expect(pur).toMatch(/lastCost/); expect(pur).not.toMatch(/unitPrice|unitCost|marginPct|total|accountNo|Khun/); expect(pur).toMatch(/CTH1/); expect(pur).toMatch(/TEST Customer/); expect(pur).toMatch(/Rama/); expect(pur).toMatch(/0109900000002/);
     // Sales: price only — no cost, no margin, never what we paid (派修单 v4 第 2 条)
     const sal = JSON.stringify(stripMoney(order, "SALES"));
     expect(sal).toMatch(/unitPrice/); expect(sal).not.toMatch(/unitCost|marginPct|lastCost|accountNo/);
-    expect(can.cost("SALES")).toBe(false); expect(JSON.stringify(stripMoney(order, "HR"))).toMatch(/TEST Customer/); expect(JSON.stringify(stripMoney(order, "HR"))).not.toMatch(/Rama|0109900000002|Khun/);
+    expect(can.cost("SALES")).toBe(false); expect(JSON.stringify(stripMoney(order, "HR"))).toMatch(/TEST Customer/); expect(JSON.stringify(stripMoney(order, "HR"))).not.toMatch(/Khun/); expect(JSON.stringify(stripMoney(order, "HR"))).toMatch(/Rama/);
     expect(ROLES6.every((r) => can.customerNames(r))).toBe(true); expect(can.customerDetails("PURCHASING") || can.customerDetails("HR")).toBe(false);
     expect(stripMoney(order, "MD")).toBe(order);
   });

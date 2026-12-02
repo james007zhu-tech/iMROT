@@ -9,7 +9,7 @@ import { can, hasRole } from "@/lib/caps";
 import { SourceList } from "@/components/SourceList";
 import { inspectedWaitingQuote, receivedWaiting, type SourceRow } from "@/server/sources";
 import { currentEmployee } from "@/server/auth";
-import { assetScope, customerScope } from "@/server/scope";
+import { assetScope, ownCustomers } from "@/server/scope";
 import { saveUpload } from "@/lib/uploads";
 import { guarded } from "@/lib/action-result";
 import { maskName, staffContact } from "@/lib/mask";
@@ -34,7 +34,8 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const me = await currentEmployee();
   // 需求清单 v4 V4-P0-02: an engineer opens 维修 and 维保 only, for the customers and machines of their own orders
   const modes: readonly Mode[] = hasRole(me, "MD", "SALES") ? MODES : (["REPAIR", "MAINTENANCE"] as Mode[]);
-  const [cScope, aScope] = await Promise.all([customerScope(me), assetScope(me)]);
+  // an order is opened for a customer one works with (需求清单 v4 V4-P0-02) — the directory of public details (customerScope) is wider than that
+  const [cScope, aScope] = await Promise.all([ownCustomers(me), assetScope(me)]);
   const initialMode: Mode = OPEN_MODES.includes(askedMode as Mode) && modes.includes(askedMode as Mode) ? (askedMode as Mode) : "REPAIR";
   const floors = await modeRules();
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);

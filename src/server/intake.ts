@@ -210,11 +210,12 @@ const companyPaper: Proposer = async (d, doubt, ctx) => {
     buttons.push({ label: "OPEN_SUPPLIER", href: `/suppliers/${s.code}` });
   }
   if (c) { checks.push(...partyChecks("CUSTOMER", cus, p)); buttons.push({ label: "OPEN_CUSTOMER", href: `/customers/${c.code}` }); }
-  if (!s && !c) {
-    if (sup && "several" in sup) checks.push(...partyChecks("SUPPLIER", sup, p));
-    if (cus && "several" in cus) checks.push(...partyChecks("CUSTOMER", cus, p));
+  // 朱总 2026-12-02: 允许一家公司既是客户也是供应商 — being on file on one side never hides the offer to file the other
+  {
+    if (!s && sup && "several" in sup) checks.push(...partyChecks("SUPPLIER", sup, p));
+    if (!c && cus && "several" in cus) checks.push(...partyChecks("CUSTOMER", cus, p));
     if (!sup && !cus) checks.push({ level: "ok", code: "COMPANY_NEW" });
-    if (!sup && can.purchase(ctx.me)) buttons.push({ label: "CREATE_SUPPLIER", primary: true, id: await parkAction("create_supplier", { name: p.name ?? p.nameLocal, nameLocal: p.nameLocal, taxId: p.taxId, branchCode: p.branchCode, address: p.address, contactName: p.contactName, phone: p.phone, email: p.email, files }, { employeeCode: ctx.me.code }, `New supplier: ${partyName(p)}${p.taxId ? ` · ${p.taxId}` : ""}`) });
+    if (!sup && can.purchase(ctx.me)) buttons.push({ label: "CREATE_SUPPLIER", primary: !c, id: await parkAction("create_supplier", { name: p.name ?? p.nameLocal, nameLocal: p.nameLocal, taxId: p.taxId, branchCode: p.branchCode, address: p.address, contactName: p.contactName, phone: p.phone, email: p.email, files }, { employeeCode: ctx.me.code }, `New supplier: ${partyName(p)}${p.taxId ? ` · ${p.taxId}` : ""}`) });
     if (!cus && can.customers(ctx.me)) {
       // a Thai customer file needs the Thai name and a 13-digit tax ID; without them the form is the place
       if (p.taxId && /^\d{13}$/.test(p.taxId) && p.nameLocal && p.name) buttons.push({ label: "CREATE_CUSTOMER", id: await parkAction("create_customer", { name: p.name, nameLocal: p.nameLocal, taxId: p.taxId, branchCode: p.branchCode ?? "00000", addressEn: /[฀-๿]/.test(p.address ?? "") ? undefined : p.address, addressLocal: /[฀-๿]/.test(p.address ?? "") ? p.address : undefined, phone: p.phone, contacts: p.contactName ? [{ name: p.contactName, phone: p.phone, email: p.email }] : [] }, { employeeCode: ctx.me.code }, `New customer: ${partyName(p)} · ${p.taxId}`) });

@@ -3147,7 +3147,7 @@
     "err_TALENT_POSITION_REQUIRED": "请填应聘岗位",
     "err_TALENT_EXISTS": "这个人已经有档案了（电话或邮箱相同）",
     "err_TALENT_REASON_REQUIRED": "结束一份档案要写明原因",
-    "err_TALENT_NEXT_CONTACT_REQUIRED": "人才池里的人要定下次联系的日期",
+    "err_TALENT_NEXT_CONTACT_REQUIRED": "储备的人要定下次联系的日期",
     "err_TALENT_NO_SUCH_MOVE": "这份档案现在不能改到这个阶段",
     "err_TALENT_WHEN_REQUIRED": "请填面试时间",
     "err_TALENT_CLOSED": "这份档案已经结束，先重新打开",
@@ -3377,7 +3377,12 @@
     "err_REQUEST_NOTHING_FILED": "这张申请里没有已建档的设备",
     "err_REQUEST_UNFILED_MACHINES": "还有设备没建档：先建档并挂上，再出接收单",
     "err_ASSET_UNKNOWN": "找不到设备 {detail}",
-    "err_NO_SERVICE_DESK": "系统还没有设服务台（MD）"
+    "err_NO_SERVICE_DESK": "系统还没有设服务台（MD）",
+    "customerPublicOnly": "这里显示的是这家客户的公开资料（名称、税号、地址）。联系人、账期、文件和设备只对负责这家客户的同事显示。",
+    "alsoSupplier": "这家公司也是我们的供应商",
+    "alsoCustomer": "这家公司也是我们的客户",
+    "fileAsSupplier": "同时建为供应商",
+    "fileAsCustomer": "同时建为客户"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -4391,7 +4396,7 @@
     "moreRows": "还有 {n} 张没有列出（按停得最久的排在前面）"
   },
   "talent": {
-    "hint": "还不是我们的人：收到的简历、筛选和面试的进度，以及合适但现在不招的人。人才池里的人按约定的日期保持联系，到合适的时候招进来。只有 HR 和 MD 能看。",
+    "hint": "还不是我们的人：收到的简历、筛选和面试的进度，以及合适但现在不招的人。储备的人按约定的日期保持联系，到合适的时候招进来。只有 HR 和 MD 能看。",
     "back": "返回人才池",
     "newTitle": "新简历",
     "upTitle": "把简历拖进来，自动填表",
@@ -4405,7 +4410,7 @@
     "tab": {
       "screening": "筛选",
       "interview": "面试",
-      "pool": "人才池",
+      "pool": "储备",
       "closed": "已结束"
     },
     "stage": {
@@ -4414,7 +4419,7 @@
       "INTERVIEW": "面试中",
       "OFFER": "已发录用",
       "HIRED": "已入职",
-      "POOL": "人才池",
+      "POOL": "储备中",
       "REJECTED": "不合适",
       "WITHDREW": "对方放弃"
     },
@@ -4492,10 +4497,14 @@
       "INTERVIEW": "进入面试",
       "OFFER": "发录用",
       "HIRED": "已入职",
-      "POOL": "放进人才池",
+      "POOL": "转为储备",
       "REJECTED": "不合适",
       "WITHDREW": "对方放弃"
     },
-    "until": "结束"
+    "until": "结束",
+    "searchPh": "搜姓名、电话、邮箱、JobThai 编号",
+    "searchFound": "找到 {n} 人",
+    "searchClear": "清除",
+    "search": "搜索"
   }
 }

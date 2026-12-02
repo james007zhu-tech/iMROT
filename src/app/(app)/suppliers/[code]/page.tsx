@@ -10,7 +10,7 @@ import { saveNoteAction, savePartnerAction } from "./actions";
 import { getLocale } from "next-intl/server";
 import { currentEmployee } from "@/server/auth";
 import { can } from "@/lib/caps";
-import { webLink, type Contact } from "@/lib/supplier";
+import { sameSupplier, webLink, type Contact } from "@/lib/supplier";
 import { defaultPaymentMode } from "@/lib/srm";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +25,8 @@ export default async function SupplierPage({ params, searchParams }: { params: P
   const s = await prisma.supplier.findUnique({ where: { code }, include: { ratings: { orderBy: { createdAt: "desc" }, include: { purchaseOrder: { select: { no: true } }, by: { select: { name: true } } } }, orders: { orderBy: { createdAt: "desc" }, take: 30, include: { serviceOrder: { select: { no: true } } } }, invoices: { orderBy: { dueDate: "asc" }, include: { purchaseOrder: { select: { no: true } } } } } });
   if (!s) notFound();
   const [me, locale] = await Promise.all([currentEmployee(), getLocale()]);
+  // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
+  const asCustomer = (s.taxId ? await prisma.customer.findFirst({ where: { taxId: s.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.customer.findMany({ select: { code: true, name: true, nameLocal: true } })).find((c) => sameSupplier(s.name, c.name) || sameSupplier(s.nameLocal, c.nameLocal) || sameSupplier(s.name, c.nameLocal)) ?? null;
   const mayEdit = can.purchase(me);
   const people = (s.contacts as Contact[] | null) ?? [];
   const link = webLink(s.website);
@@ -44,6 +46,8 @@ export default async function SupplierPage({ params, searchParams }: { params: P
       <PageHeader back={{ href: "/suppliers", label: u("suppliers") }} title={<span><span className="font-mono">{s.code}</span> {s.name}</span>} badge={<>{s.isPartner && <Tag>{u("partnerRepair")}</Tag>}{avg != null && <Tag>{u("partnerScore")} {avg}</Tag>}</>}
         actions={mayEdit ? <Link href={`/suppliers/new?id=${s.id}`} className={btnGhost}>{t("edit")}</Link> : undefined} />
       <Flash ok={ok} error={error} />
+      {asCustomer ? <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm">{u("alsoCustomer")} <Link href={`/customers/${asCustomer.code}`} className="ml-1 font-mono text-blue hover:underline">{asCustomer.code}</Link> <span className="text-navy/75">{asCustomer.name}</span></p>
+        : can.customers(me) ? <p className="text-sm"><Link href={`/customers/new?name=${encodeURIComponent(s.name)}`} className="text-blue hover:underline">{u("fileAsCustomer")} →</Link></p> : null}
       <Card title={u("supNote")} accent={!!s.note}>
         {mayEdit ? (
           <form action={saveNoteAction.bind(null, code)} className="space-y-2">

@@ -68,9 +68,9 @@ export const can = {
    * the papers that go to a supplier (PRTH, POTH) still carry nothing of the customer.
    */
   customerNames: is("MD", "HR", "FINANCE", "PURCHASING", "SALES", "ENGINEER"),
-  /** the rest of who the customer is on an order — address, contact people, who handed the machine in: not for PUR and HR (派修单 v2 第 4 条) */
+  /** the customer's people on an order — contacts, who handed the machine in: not for PUR and HR (派修单 v2 第 4 条). The public details (name, tax number, address) are for everyone since 2026-12-02. */
   customerDetails: is("MD", "FINANCE", "SALES", "ENGINEER"),
-  /** tax id, terms and receivables of the customers one may see at all */
+  /** terms, receivables and papers of the customers one works with (the tax number is a public detail since 2026-12-02) */
   customerMoney: is("MD", "FINANCE", "SALES"),
   /** see suppliers and purchase orders (Sales: arrival status) */
   purchasing: is("MD", "FINANCE", "PURCHASING", "SALES"),
@@ -109,10 +109,10 @@ const HOME = ["dash", "shortcuts", "flow"], DOCS = ["documents", "legacyDocs"], 
 const ALM = ["series", "assets", "knowledge"], REPORTS = ["inspectionReports", "repairReports", "maintenanceReports"];
 // 六角色的默认权限写在这里 (需求清单 v4 V4-P0-04): a new employee has them the moment a role is chosen — nobody ticks boxes.
 export const ROLE_MENU: Record<Exclude<Role, "MD">, string[]> = {
-  HR: [...HOME, ...SELF, "candidates"], // 人才池 (2026-12-01): HR and the MD
+  HR: [...HOME, ...SELF, "candidates", "customers"], // 人才池 (2026-12-01): HR and the MD
   FINANCE: [...HOME, ...DOCS, ...SELF, "customers", "portalDesk", "opportunities", "deliveryNotes", "acceptance", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut",
     "ledger", "paymentVouchers", "statements", "cashPlan", "finReports", "fxRates", "proforma", "billing", "taxInvoices", "receipts", "wht", "entities"],
-  PURCHASING: [...HOME, ...DOCS, ...SELF, "knowledge", "opportunities", "deliveryNotes", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut", "dictionary"],
+  PURCHASING: [...HOME, ...DOCS, ...SELF, "knowledge", "opportunities", "deliveryNotes", "suppliers", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut", "dictionary", "customers"],
   SALES: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "deliveryNotes", "acceptance", "projects", "customers", "portalDesk", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock",
     "statements", "proforma", "billing", "taxInvoices", "receipts"],
   ENGINEER: [...HOME, ...DOCS, ...SELF, ...ALM, ...REPORTS, "receiving", "acceptance", "projects", "customers", "portalDesk", "opportunities", "inquiries", "purchaseOrders", "atPartners", "stock", "stockIn", "stockOut"], // 出入库 since 2026-11-27
@@ -207,7 +207,7 @@ export function stripMoney<T>(value: T, who: Who): T {
       if (moneyEvent && (k === "summary" || k === "payload")) continue;
       if (!finDocs && (FIN_DOC_KEYS.has(k) || (typeof x === "string" && isFinDocNo(x)))) continue;
       // PUR and HR work by order number (派修单 v2 第 4 条): of the customer the code and — since 2026-11-30 — the name travel, nothing else
-      if (!details && k === "customer" && x && typeof x === "object") { const c = x as Record<string, unknown>; out[k] = Object.fromEntries(["code", "name", "nameLocal", "shortName"].filter((f) => c[f] != null).map((f) => [f, c[f]])); continue; }
+      if (!details && k === "customer" && x && typeof x === "object") { const c = x as Record<string, unknown>; out[k] = Object.fromEntries(["code", "name", "nameLocal", "shortName", "taxId", "branchCode", "addressEn", "addressLocal", "billingAddress"].filter((f) => c[f] != null).map((f) => [f, c[f]])); continue; }
       if (!details && k === "customerId") continue;
       out[k] = walk(x);
     }
