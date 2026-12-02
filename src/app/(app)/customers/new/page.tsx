@@ -32,7 +32,7 @@ export default async function NewCustomer({ searchParams }: { searchParams: Prom
       const me = await currentEmployee();
       const s = (k: string) => String(f.get(k) ?? "").trim() || undefined;
       const plants = Array.from({ length: PLANTS }, (_, i) => ({ code: s(`p${i}_code`) ?? "", name: s(`p${i}_name`) ?? "", address: s(`p${i}_address`), accessNotes: s(`p${i}_access`) })).filter((p) => p.code && p.name);
-      const contacts = Array.from({ length: CONTACTS }, (_, i) => ({ name: s(`c${i}_name`) ?? "", title: s(`c${i}_title`), plantCode: s(`c${i}_plant`), phone: s(`c${i}_phone`), lineId: s(`c${i}_line`), email: s(`c${i}_email`), portalLogin: s(`c${i}_login`), portalPassword: s(`c${i}_pw`) })).filter((k) => k.name);
+      const contacts = Array.from({ length: CONTACTS }, (_, i) => ({ name: s(`c${i}_name`) ?? "", title: s(`c${i}_title`), plantCode: s(`c${i}_plant`), phone: s(`c${i}_phone`), lineId: s(`c${i}_line`), email: s(`c${i}_email`) })).filter((k) => k.name);
       const fetched = s("dbdFetchedAt");
       const c = await createCustomer({
         actorCode: me.code, entityCode: String(f.get("entityCode")), overseas, taxId: overseas ? s("taxId") ?? "" : (s("taxId") ?? "").replace(/\D/g, ""), branchCode: s("branchCode") ?? "00000",
@@ -109,8 +109,6 @@ export default async function NewCustomer({ searchParams }: { searchParams: Prom
                 <input name={`c${i}_phone`} placeholder={t("phone")} className={inputCls} />
                 <input name={`c${i}_line`} placeholder="LINE" className={inputCls} />
                 <input name={`c${i}_email`} placeholder={t("email")} className={inputCls} />
-                <input name={`c${i}_login`} placeholder={u("portalLogin")} className={inputCls} />
-                <input name={`c${i}_pw`} type="password" placeholder={u("portalPassword")} className={inputCls} />
               </div>
             ))}
           </RevealRows>

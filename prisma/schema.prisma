@@ -2358,7 +2358,11 @@ model PortalRequest {
   contactId   String
   contact     Contact   @relation(fields: [contactId], references: [id])
   kind        String /// REPAIR | FILES
-  status      String    @default("DRAFT") /// DRAFT (the person is still checking) → NEW → PICKUP_SET → RECEIVED → CLOSED; CANCELLED
+  topic       String? /// FILES only — what the papers are: RFQ (物料询价) | REPAIR_LIST (待修设备清单) | PO (订单) | OTHER
+  refNo       String? /// the customer's own number for it (their PO number, their request number) — kept as written
+  orderNo     String? /// our order the papers became (the customer follows it from the request)
+  reply       String? /// our words to the customer while the request is open
+  status      String    @default("DRAFT") /// DRAFT (the person is still checking) → NEW → PICKUP_SET → RECEIVED → CLOSED; CANCELLED. FILES: NEW → IN_HAND (answered or turned into an order) → CLOSED
   note        String? /// the customer's words: what is wrong, what they want
   machines    Json? /// [{line, photo, type, brand, series, model, serial, powerKw, doubt, state, assetCode}]
   pickup      Json? /// {place, wish, who, phone, when, by} — wish is the customer's, when/by are ours

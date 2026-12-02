@@ -38,7 +38,7 @@ export default async function PortalRequestPage({ params, searchParams }: { para
   }
   async function cancel() { "use server"; const me = await currentContact(); await cancelRequest(me, id).catch(() => null); redirect("/portal"); }
   const tag = (s: ReqMachine["state"]) => <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${s === "ours" ? "bg-navy text-white" : s === "new" ? "bg-[#E6EFFB] text-[#0F4C9C]" : "bg-alert/15 text-alert-ink"}`}>{u(`reqState_${s}`)}</span>;
-  const head = <div className="flex items-center gap-2"><Link href="/portal" className="inline-flex min-h-11 items-center rounded-lg border border-navy/45 bg-white px-3">←</Link><h1 className="text-lg font-bold">{u(r.kind === "REPAIR" ? "reqRepair" : "reqFiles")} <span className="font-mono text-base text-navy/70">#{ref}</span></h1></div>;
+  const head = <div className="flex items-center gap-2"><Link href="/portal" className="inline-flex min-h-11 items-center rounded-lg border border-navy/45 bg-white px-3">←</Link><h1 className="text-lg font-bold">{r.kind === "REPAIR" ? u("reqRepair") : u(`topic_${r.topic ?? "OTHER"}`)} <span className="font-mono text-base text-navy/70">{r.refNo || `#${ref}`}</span></h1></div>;
   const box = "w-full rounded border px-2 py-2 text-base";
 
   if (r.status === "DRAFT") return (
@@ -76,7 +76,13 @@ export default async function PortalRequestPage({ params, searchParams }: { para
           {step(!!pickup.when, st === "PICKUP_SET", u("reqStepPickup"), pickup.when ? `${pickup.when}${pickup.by ? ` · ${pickup.by}` : ""}` : null)}
           {step(got, st === "RECEIVED", u("reqStepReceived"), r.erNo ? <span className="font-mono">{r.erNo}</span> : null)}
         </ul>
-      ) : <p className="rounded-lg border bg-white p-3 text-sm">{st === "CLOSED" ? u("reqFilesDone") : u("reqFilesSent")}{r.closedNote && r.closedNote !== "customer" ? <span className="mt-1 block text-navy/80">{r.closedNote}</span> : null}</p>}
+      ) : (
+        <ul className="space-y-2">
+          {step(true, st === "NEW", u("reqStepSent"), st === "NEW" ? u("reqFilesSent") : null)}
+          {step(st === "IN_HAND" || st === "CLOSED", st === "IN_HAND", u("reqStepInHand"), <>{r.reply ? <span className="block whitespace-pre-line font-semibold text-navy">{r.reply}</span> : null}{r.orderNo ? <Link href={`/portal/orders/${r.orderNo}`} className="font-mono text-blue">{r.orderNo} →</Link> : st === "NEW" ? null : u("reqInHandSub")}</>)}
+          {step(st === "CLOSED", false, u("reqStatus_CLOSED"), r.closedNote && r.closedNote !== "customer" ? r.closedNote : null)}
+        </ul>
+      )}
       {machines.length > 0 && (
         <ul className="space-y-2">
           {machines.map((m) => { const o = orderOf(m.assetCode); return (

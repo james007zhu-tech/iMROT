@@ -6,7 +6,7 @@ import { localIso } from "@/lib/dates";
 import { type Pickup, type ReqMachine } from "@/server/portal-desk";
 import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
-import { closeAction, linkAction, pickupAction, receiveAction } from "../actions";
+import { answerAction, closeAction, linkAction, pickupAction, receiveAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +25,7 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
       <Flash ok={sp.ok} error={sp.error} />
       <Card title={t("customer")}>
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><Link href={`/customers/${r.customer.code}`} className="text-blue hover:underline">{r.customer.code} {r.customer.name}</Link><span>{r.contact.name}{r.contact.phone ? ` · ${r.contact.phone}` : ""}</span><span className="font-mono text-navy/70">{r.contact.portalLogin}</span><span className="text-navy/60">{localIso(r.at)!.slice(0, 16).replace("T", " ")}</span></div>
+        {r.kind === "FILES" && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm"><Tag>{u(`topic_${r.topic ?? "OTHER"}`)}</Tag>{r.refNo ? <span>{u("sendRefNo")} <b className="font-mono">{r.refNo}</b></span> : null}</div>}
         {r.note && <p className="mt-2 whitespace-pre-line text-sm font-semibold">{r.note}</p>}
         {files.length > 0 && <div className="mt-2 flex flex-wrap gap-2 text-sm">{files.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="rounded-lg border border-navy/25 px-2 py-1 text-blue hover:underline">{f.name}</a>)}</div>}
       </Card>
@@ -58,6 +59,16 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
           )}
           {r.erNo && <Card title={u("reqStepReceived")}><Link href={`/doc/${r.erNo}`} className="font-mono text-blue hover:underline">{r.erNo}</Link><p className="mt-1 text-sm text-navy/70">{u("deskAfterReceive")}</p></Card>}
         </>
+      )}
+      {r.kind === "FILES" && (r.reply || r.orderNo) && <Card title={u("deskAnswered")}>{r.orderNo ? <Link href={`/service-orders/${r.orderNo}`} className="font-mono text-blue hover:underline">{r.orderNo}</Link> : null}{r.reply ? <p className="mt-1 whitespace-pre-line text-sm">{r.reply}</p> : null}</Card>}
+      {r.kind === "FILES" && ["NEW", "IN_HAND"].includes(r.status) && (
+        <Card title={u("deskAnswer")} accent={r.status === "NEW"}>
+          <p className="mb-2 text-xs text-navy/70">{u(`deskTopicHint_${r.topic ?? "OTHER"}`)}</p>
+          <form action={answerAction.bind(null, r.id)} className="space-y-3">
+            <Grid><Field label={u("deskOrderNo")}><input name="orderNo" defaultValue={r.orderNo ?? ""} autoComplete="off" className={`${inputCls} font-mono`} /></Field><Field label={u("deskReply")}><input name="reply" defaultValue={r.reply ?? ""} autoComplete="off" className={inputCls} /></Field></Grid>
+            <div className="flex flex-wrap items-center gap-3"><button className={btnPrimary}>{u("deskAnswerGo")}</button><Link href={`/service-orders/new?customer=${r.customer.code}`} target="_blank" className="whitespace-nowrap text-sm text-blue hover:underline">{u("deskNewOrder")} ↗</Link></div>
+          </form>
+        </Card>
       )}
       {!["CLOSED", "CANCELLED"].includes(r.status) && (
         <Card title={u("deskClose")}>

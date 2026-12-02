@@ -7,7 +7,7 @@
 import { prisma } from "../../src/lib/db";
 import { thaiTaxIdFrom } from "../../src/lib/supplier";
 import { hashPassword, verifyPassword } from "../../src/lib/password";
-import { cancelRequest, closeRequest, confirmSignup, decideSignup, deskOpen, linkMachine, myRequest, myRequests, receiveRequest, reviewSelfRegistered, sendFiles, setPickup, startRepairRequest, startSignup, submitRepairRequest, type ReqMachine } from "../../src/server/portal-desk";
+import { answerRequest, cancelRequest, closeRequest, confirmSignup, decideSignup, deskOpen, linkMachine, myRequest, myRequests, receiveRequest, reviewSelfRegistered, sendFiles, setPickup, startRepairRequest, startSignup, submitRepairRequest, type ReqMachine } from "../../src/server/portal-desk";
 
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(`PORTAL-DESK FAIL: ${m}`); console.log("  ok  " + m); };
 const refused = async (run: () => Promise<unknown>) => { try { await run(); return ""; } catch (e) { return (e as Error).message.split(":")[0]; } };
@@ -98,6 +98,32 @@ async function main() {
   await closeRequest({ id: fid, actorCode: sales.code, note: "已报价 QTTH…" });
   await cancelRequest(otherMe, id2);
   assert((await myRequest(me, fid))?.status === "CLOSED" && (await myRequest(otherMe, id2))?.status === "CANCELLED", "办结和撤回都留在客户的记录里");
+  console.log("三个场景的入口（朱总 2026-12-02）");
+  assert((await refused(() => sendFiles(me, { files: [file("po.pdf")], topic: "PO" }))) === "PO_NO_REQUIRED", "订单必须有订单号");
+  // a second company handled by the same account, each with its order-number prefix
+  const sister = await prisma.customer.create({ data: { code: `CTP${stamp}`, entityId: c.entityId, name: `Probe Sister ${stamp} Co., Ltd.`, portalWithId: c.id, poPrefixes: ["212"] } });
+  await prisma.customer.update({ where: { id: c.id }, data: { poPrefixes: ["213"] } });
+  const both = { ...me, customerIds: [c.id, sister.id] };
+  const po = await prisma.portalRequest.findUniqueOrThrow({ where: { id: await sendFiles(both, { files: [file("po.pdf")], topic: "PO", refNo: " 2120004417 ", companyId: c.id }) } });
+  assert(po.customerId === sister.id && po.refNo === "2120004417" && po.topic === "PO", "订单号 212 开头：记在泰鼎立那样的代办公司名下，不管下拉框选了谁；订单号原样保存");
+  const rfq = await sendFiles(both, { files: [file("list.png")], topic: "rfq", note: "接触器 20 个" });
+  assert((await prisma.portalRequest.findUniqueOrThrow({ where: { id: rfq } })).topic === "RFQ" && (await prisma.portalRequest.findUniqueOrThrow({ where: { id: await sendFiles(both, { files: [file("x.png")], topic: "whatever" }) } })).topic === "OTHER", "物料询价记为询价；不认识的类别记为其他");
+  assert((await refused(() => answerRequest({ id: rfq, actorCode: sales.code }))) === "ANSWER_EMPTY" && (await refused(() => answerRequest({ id: rfq, actorCode: fin.code, reply: "x" }))) === "NO_PERMISSION" && (await refused(() => answerRequest({ id: rfq, actorCode: sales.code, orderNo: "NOSUCH1" }))) === "ORDER_UNKNOWN", "答复不能是空的；财务不能答复；不存在的业务单挂不上");
+  const foreign = await prisma.serviceOrder.findFirst({ where: { customerId: { notIn: [c.id, sister.id] } }, select: { no: true, customerId: true } });
+  if (foreign) {
+    assert((await refused(() => answerRequest({ id: rfq, actorCode: sales.code, orderNo: foreign.no }))) === "ORDER_OTHER_CUSTOMER", "别家客户的业务单挂不上");
+    const k = (await prisma.contact.findFirst({ where: { customerId: foreign.customerId } })) ?? (await prisma.contact.create({ data: { customerId: foreign.customerId, name: `Probe ${stamp}` } }));
+    const theirs = await prisma.portalRequest.create({ data: { customerId: foreign.customerId, contactId: k.id, kind: "FILES", topic: "RFQ", status: "NEW" } });
+    await answerRequest({ id: theirs.id, actorCode: sales.code, orderNo: foreign.no.toLowerCase() });
+    const t2 = await prisma.portalRequest.findUniqueOrThrow({ where: { id: theirs.id } });
+    assert(t2.orderNo === foreign.no && t2.status === "IN_HAND", "自己客户的业务单挂得上，客户从申请跟到这张单");
+    await prisma.portalRequest.delete({ where: { id: theirs.id } });
+  }
+  await answerRequest({ id: rfq, actorCode: sales.code, reply: "已收到，明天上午回报价" });
+  const r3 = await myRequest(both, rfq);
+  assert(r3?.status === "IN_HAND" && r3.reply === "已收到，明天上午回报价" && (await deskOpen(sales)).requests.some((r) => r.id === rfq), "答复后客户立刻看到「我们在办」和我们的话；申请留在门户申请页直到办结");
+  assert((await refused(() => cancelRequest(both, rfq))) === "REQUEST_GONE", "我们答复之后客户不能撤回");
+  await closeRequest({ id: rfq, actorCode: sales.code, note: "报价已发" });
   console.log(`PORTAL-DESK PASSED — ${c.code} · ${a1.code} · ${erNo}`);
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => prisma.$disconnect());

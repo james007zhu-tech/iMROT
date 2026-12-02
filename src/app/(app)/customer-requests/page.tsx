@@ -19,10 +19,11 @@ export default async function PortalDesk({ searchParams }: { searchParams: Promi
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
   const { requests, signups, newCustomers } = await deskOpen(me);
   const when = (d: Date) => localIso(d)!.slice(0, 16).replace("T", " ");
+  const waiting = requests.filter((r) => r.status !== "IN_HAND").length; /* papers already answered stay on the list until closed, but wait on nobody */
   const small = `${btnGhost} !min-h-9 !px-3 !text-sm`;
   return (
     <div className="space-y-4">
-      <PageHeader title={u("deskTitle")} badge={<Tag hot={requests.length + signups.length + newCustomers.length > 0}>{requests.length + signups.length + newCustomers.length}</Tag>} />
+      <PageHeader title={u("deskTitle")} badge={<Tag hot={waiting + signups.length + newCustomers.length > 0}>{waiting + signups.length + newCustomers.length}</Tag>} />
       <Flash ok={sp.ok} error={sp.error} />
       {signups.length > 0 && (
         <Card title={u("deskSignups")} accent>
@@ -52,7 +53,7 @@ export default async function PortalDesk({ searchParams }: { searchParams: Promi
             <tr key={r.id}>
               <td className="whitespace-nowrap font-mono text-xs">{when(r.at)}</td>
               <td><Link href={`/customers/${r.customer.code}`} className="text-blue hover:underline">{r.customer.shortName || r.customer.name}</Link><span className="block text-xs text-navy/60">{r.contact.name}</span></td>
-              <td><span className="font-semibold">{r.kind === "REPAIR" ? u("deskRepairN", { n: m.length }) : u("reqFiles")}</span>{m.some((x) => x.state !== "ours") ? <Tag hot>{u("deskUnfiled", { n: m.filter((x) => x.state !== "ours").length })}</Tag> : null}<span className="block max-w-md truncate text-xs text-navy/70">{r.note}</span></td>
+              <td><span className="font-semibold">{r.kind === "REPAIR" ? u("deskRepairN", { n: m.length }) : u(`topic_${r.topic ?? "OTHER"}`)}</span>{r.refNo ? <span className="ml-2 font-mono text-xs">{r.refNo}</span> : null}{m.some((x) => x.state !== "ours") ? <Tag hot>{u("deskUnfiled", { n: m.filter((x) => x.state !== "ours").length })}</Tag> : null}<span className="block max-w-md truncate text-xs text-navy/70">{r.note}</span></td>
               <td className="text-xs">{p.when ? <b>{p.when}{p.by ? ` · ${p.by}` : ""}</b> : p.wish ?? ""}</td>
               <td><Tag hot={r.status === "NEW"}>{u(`reqStatus_${r.status}`)}</Tag></td>
               <td><Link href={`/customer-requests/${r.id}`} className="whitespace-nowrap text-blue hover:underline">{t("open")} →</Link></td>

@@ -22,6 +22,17 @@ export function companyOfOrderNo<T extends { poPrefixes: string[] }>(orderNo: st
   return best;
 }
 
+/** What a customer hands in besides a repair: the three things 鼎亨's purchasers send (朱总 2026-12-02) and "something else". */
+export const TOPICS = ["RFQ", "REPAIR_LIST", "PO", "OTHER"] as const;
+export type Topic = (typeof TOPICS)[number];
+export const topicOf = (v: string | null | undefined): Topic => (TOPICS as readonly string[]).includes(String(v ?? "").toUpperCase()) ? (String(v).toUpperCase() as Topic) : "OTHER";
+/** The customer's own number as they wrote it, without the spaces around it; an order must have one. */
+export function refNoOf(topic: Topic, v: string | null | undefined): string | null {
+  const no = (v ?? "").trim().replace(/\s+/g, " ").slice(0, 60) || null;
+  if (topic === "PO" && !no) throw new Error("PO_NO_REQUIRED");
+  return no;
+}
+
 /** A code when the password a person chose will not do; null when it will. */
 export function passwordProblem(pw: string, login?: string): string | null {
   if (pw.length < 8) return "PW_SHORT";

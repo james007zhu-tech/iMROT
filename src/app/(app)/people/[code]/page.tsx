@@ -47,7 +47,7 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
 
   const status = e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   const tabs = [["basic", t("empBasic")], ["contacts", t("empContacts")], ["career", t("empCareerAndCredentials")], ...(md ? [["salary", t("empSalary")]] : []), ["reviews", t("empReviews")], ["account", t("empAccount")], ["files", t("attachments")]] as const;
-  const revealForm = !open && <form action={reveal.bind(null, code)} className="flex items-center gap-2"><input name="password" type="password" required placeholder={t("reenterPassword")} className={`${inputCls} w-48`} /><button className={btnGhost}>{t("showFull")}</button></form>;
+  const revealForm = !open && <form action={reveal.bind(null, code)} className="flex items-center gap-2"><input name="password" type="password" autoComplete="current-password" required placeholder={t("reenterPassword")} className={`${inputCls} w-48`} /><button className={btnGhost}>{t("showFull")}</button></form>;
 
   return (
     <div className="space-y-4">
@@ -67,7 +67,7 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
         <>
           <FormMemory formId="f" />
           <UploadRecognize kind="employee" formId="f" title={t("upEmployeeTitle")} hint={t("upEmployeeHint")} initial={[]} lineFields={{ fromYm: "cf", toYm: "ct", company: "cc", title: "cj", summary: "cs" }} />
-          <form id="f" action={save.bind(null, code)} className="space-y-4">
+          <form id="f" action={save.bind(null, code)} autoComplete="off" className="space-y-4">
             <div id="basic" />
             <EmployeeFormFields e={e} managers={managers} show={show} contactsOpen={open} />
             <div id="account" />
@@ -78,7 +78,7 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
                 {isMd && <div className="md:col-span-2"><Field label={t("extraRolesLabel")}><div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">{STAFF_ROLES.filter((x) => x !== "MD").map((x) => <label key={x} className="flex items-center gap-1.5"><input type="checkbox" name="extraRoles" value={x} defaultChecked={(e.extraRoles as string[]).includes(x)} />{r(x)}</label>)}</div></Field>
                   <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" name="approver" defaultChecked={e.approver} className="mt-1" /><span>{t("approverLabel")}</span></label></div>}
                 <Field label={t("uiLanguage")}><select name="locale" defaultValue={e.locale} className={inputCls}><option value="th">ไทย</option><option value="zh">中文</option><option value="en">English</option></select></Field>
-                {isMd && <Field label={c("newPassword")}><input name="password" type="password" minLength={6} className={inputCls} /></Field>}
+                {isMd && <Field label={c("newPassword")}><input name="password" type="password" autoComplete="new-password" minLength={6} className={inputCls} /></Field>}
                 <Field label={t("empLastLogin")}><Value>{e.lastLoginAt ? localIso(e.lastLoginAt)!.replace("T", " ").slice(0, 16) : "—"}</Value></Field>
                 <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="active" defaultChecked={e.active} /> {c("active")}</label>
               </Grid>

@@ -20,3 +20,16 @@ describe("客户门户: the rules", () => {
     expect([passwordProblem("abc12"), passwordProblem("abcdefgh"), passwordProblem("12345678"), passwordProblem("dhth01-xyz9", "DHTH01"), passwordProblem("blue-kiln-42")]).toEqual(["PW_SHORT", "PW_SIMPLE", "PW_SIMPLE", "PW_HAS_LOGIN", null]);
   });
 });
+
+import { refNoOf, topicOf } from "./portal";
+describe("what a customer hands in (朱总 2026-12-02: 物料截图, 待修清单, 订单)", () => {
+  it("knows the three topics and calls anything else OTHER", () => {
+    expect(topicOf("rfq")).toBe("RFQ"); expect(topicOf("REPAIR_LIST")).toBe("REPAIR_LIST"); expect(topicOf("PO")).toBe("PO");
+    expect(topicOf("")).toBe("OTHER"); expect(topicOf(undefined)).toBe("OTHER"); expect(topicOf("DROP TABLE")).toBe("OTHER");
+  });
+  it("an order needs its number; the others may have one", () => {
+    expect(() => refNoOf("PO", "  ")).toThrow("PO_NO_REQUIRED");
+    expect(refNoOf("PO", " 2130004417 ")).toBe("2130004417");
+    expect(refNoOf("RFQ", "")).toBeNull(); expect(refNoOf("REPAIR_LIST", "WX-2612-0031")).toBe("WX-2612-0031");
+  });
+});

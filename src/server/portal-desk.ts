@@ -14,7 +14,7 @@ import { allocateNumber } from "@/lib/numbering-db";
 import { hashPassword } from "@/lib/password";
 import { emailOk } from "@/lib/supplier";
 import { nameKey, thaiTaxIdOk } from "@/lib/intake";
-import { passwordProblem } from "@/lib/portal";
+import { companyOfOrderNo, passwordProblem, refNoOf, topicOf } from "@/lib/portal";
 import { hasRole } from "@/lib/caps";
 import { readPapers, platesOf, type IntakeFile } from "@/server/intake";
 import { filePlates, type Plate } from "@/server/equipment-intake";
@@ -193,10 +193,13 @@ export async function submitRepairRequest(me: Me, id: string, fixes: { line: num
 }
 
 /** Papers handed in for sales (an inquiry, an order): kept, shown to sales, answered by a person. */
-export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: string; companyId?: string }) {
+export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: string; companyId?: string; topic?: string; refNo?: string }) {
   if (!input.files.length) throw new Error("REQUEST_NO_FILE");
-  const customerId = input.companyId && me.customerIds.includes(input.companyId) ? input.companyId : me.customerId;
-  const r = await prisma.portalRequest.create({ data: { customerId, contactId: me.id, kind: "FILES", status: "NEW", note: clean(input.note), files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
+  const topic = topicOf(input.topic), refNo = refNoOf(topic, input.refNo);
+  // an order says whose it is by what its number begins with (212… 泰鼎立, 213… 鼎亨); otherwise the company the person chose
+  const byNo = topic === "PO" ? companyOfOrderNo(refNo, await prisma.customer.findMany({ where: { id: { in: me.customerIds } }, select: { id: true, poPrefixes: true } })) : null;
+  const customerId = byNo?.id ?? (input.companyId && me.customerIds.includes(input.companyId) ? input.companyId : me.customerId);
+  const r = await prisma.portalRequest.create({ data: { customerId, contactId: me.id, kind: "FILES", topic, refNo, status: "NEW", note: clean(input.note), files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
   return r.id;
 }
 
@@ -244,6 +247,24 @@ export async function linkMachine(input: { id: string; actorCode: string; line: 
   await prisma.portalRequest.update({ where: { id: r.id }, data: { machines: machines as unknown as Prisma.InputJsonValue } });
   await audit(actor.id, "PORTAL_REQUEST_MACHINE_LINKED", r.id, { line: input.line, asset: a.code });
 }
+/**
+ * Papers answered: our words to the customer, and / or the order they became. The order must be that customer's —
+ * the customer then follows it from the request. The request leaves the desk (IN_HAND) and stays open on the customer's side.
+ */
+export async function answerRequest(input: { id: string; actorCode: string; reply?: string; orderNo?: string }) {
+  const actor = await staff(input.actorCode);
+  const r = await prisma.portalRequest.findUniqueOrThrow({ where: { id: input.id } });
+  if (r.kind !== "FILES" || !["NEW", "IN_HAND"].includes(r.status)) throw new Error("REQUEST_GONE");
+  const reply = clean(input.reply), no = clean(input.orderNo)?.toUpperCase();
+  if (!reply && !no) throw new Error("ANSWER_EMPTY");
+  if (no) {
+    const o = await prisma.serviceOrder.findUnique({ where: { no }, select: { customerId: true } });
+    if (!o) throw new Error(`ORDER_UNKNOWN:${no}`);
+    if (o.customerId !== r.customerId) throw new Error("ORDER_OTHER_CUSTOMER");
+  }
+  await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "IN_HAND", handledById: actor.id, ...(reply ? { reply } : {}), ...(no ? { orderNo: no } : {}) } });
+  await audit(actor.id, "PORTAL_REQUEST_ANSWERED", r.id, { orderNo: no ?? null, reply: !!reply });
+}
 export async function closeRequest(input: { id: string; actorCode: string; note?: string }) {
   const actor = await staff(input.actorCode);
   const r = await prisma.portalRequest.findUniqueOrThrow({ where: { id: input.id } });
@@ -258,7 +279,7 @@ export async function deskOpen(me: { id: string; role: string; extraRoles?: stri
   if (!mayDesk(me)) return { requests: [], signups: [], newCustomers: [] };
   const sales = maySales(me);
   const [requests, signups, newCustomers] = await Promise.all([
-    prisma.portalRequest.findMany({ where: { status: { in: ["NEW", "PICKUP_SET"] }, ...(sales ? {} : { kind: "REPAIR" }) }, orderBy: { at: "asc" }, include: { customer: { select: { code: true, name: true, shortName: true } }, contact: { select: { name: true, phone: true } } } }),
+    prisma.portalRequest.findMany({ where: { status: { in: ["NEW", "PICKUP_SET", "IN_HAND"] }, ...(sales ? {} : { kind: "REPAIR" }) }, orderBy: { at: "asc" }, include: { customer: { select: { code: true, name: true, shortName: true } }, contact: { select: { name: true, phone: true } } } }),
     sales ? prisma.portalSignup.findMany({ where: { status: "PENDING" }, orderBy: { at: "asc" } }) : [],
     sales ? prisma.customer.findMany({ where: { selfRegisteredAt: { not: null }, reviewedAt: null }, orderBy: { selfRegisteredAt: "asc" }, select: { code: true, name: true, selfRegisteredAt: true } }) : [],
   ]);

@@ -163,7 +163,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {mine && <Card title={u("contacts")}>
         <div className="flex flex-wrap items-center gap-2">
           <Tag>{open ? u("revealed") : <><Icon name="lock" /> {u("masked")}</>}</Tag>
-          {!open && <form action={reveal} className="flex items-center gap-2"><input name="password" type="password" required placeholder={u("reenterPassword")} className={`${inputCls} w-48`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("showFull")}</button></form>}
+          {!open && <form action={reveal} className="flex items-center gap-2"><input name="password" type="password" autoComplete="current-password" required placeholder={u("reenterPassword")} className={`${inputCls} w-48`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("showFull")}</button></form>}
         </div>
         <Table head={[u("personName"), u("jobTitle"), t("plant"), u("phoneLine"), t("email"), u("portalLogin")]}>
           {c.contacts.map((k) => <tr key={k.id}><td>{show(k.name, maskName)}</td><td>{k.title ?? ""}</td><td>{k.plant?.code ?? ""}</td><td>{show(k.phone, maskPhone)}{k.lineId ? ` · ${show(k.lineId, maskLogin)}` : ""}</td><td>{show(k.email, maskEmail)}</td><td><div className="flex flex-wrap items-start gap-2">{k.portalLogin ? <span className="font-mono">{k.portalLogin}</span> : null}{k.portalLogin && !k.portalPasswordHash ? <Tag>{k.portalInviteUntil && k.portalInviteUntil > new Date() ? u("portalWaiting") : u("portalClosed")}</Tag> : null}{mayPortal ? <PortalAccountButton contactId={k.id} login={k.portalLogin} live={!!k.portalPasswordHash || !!k.portalInviteHash} labels={accountLabels} /> : !k.portalLogin ? "—" : null}</div></td></tr>)}
