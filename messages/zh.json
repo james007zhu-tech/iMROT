@@ -2174,7 +2174,7 @@
     "serialInternalWaiting": "内部序列号待经理或 MD 确认：",
     "serialVerifyNow": "确认已核对",
     "noSerial": "铭牌缺失或序列号读不出来",
-    "noSerialHint": "系统将发一个 DCiT 内部序列号，保存后直接打开标签页，请打印并贴到设备上。需经理或 MD 确认。",
+    "noSerialHint": "系统将发一个 DCiT 内部序列号，保存后直接打开标签页，请打印并贴到设备上。以后看清铭牌上的序列号，可以在设备页改过来。",
     "receiveThis": "本次接收这台",
     "newErth": "新建设备接收单 ERTH",
     "newInth": "新建检测单 INTH",

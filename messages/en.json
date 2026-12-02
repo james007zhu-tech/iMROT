@@ -2174,7 +2174,7 @@
     "serialInternalWaiting": "Internal serial number waiting for a manager or the MD:",
     "serialVerifyNow": "Confirm it was checked",
     "noSerial": "Nameplate missing or serial number unreadable",
-    "noSerialHint": "The system issues a DCiT internal serial number and opens the label to print and stick on the machine. A manager or the MD must confirm.",
+    "noSerialHint": "DCiT issues an internal serial number; after saving, the label page opens — print it and put it on the machine. When the nameplate's number is found later, enter it on the machine's page.",
     "receiveThis": "Receive this machine now",
     "newErth": "New receiving ERTH",
     "newInth": "New inspection INTH",
