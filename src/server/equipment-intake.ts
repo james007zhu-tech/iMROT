@@ -198,6 +198,22 @@ export async function onboardBatch(i: In, ctx: Ctx): Promise<ActionResult> {
 }
 
 /**
+ * 一一对应 (朱总 2026-12-03): the nameplate photo a machine was read from is that machine's own intake photo — it stands
+ * on its ERTH and goes out with it to a repair partner. The photo of this batch's plate (matched by serial number),
+ * else the photo the machine was filed with when that was today's filing; an old file's old photo is not an intake photo.
+ */
+async function plateShots(codes: string[], plates: Plate[]): Promise<Map<string, { name: string; url: string; kind: string }[]>> {
+  const out = new Map<string, { name: string; url: string; kind: string }[]>();
+  const rows = await prisma.asset.findMany({ where: { code: { in: codes } }, select: { code: true, serialNumber: true, nameplatePhoto: true, createdAt: true } });
+  for (const r of rows) {
+    const plate = plates.find((p) => p.photo?.url && p.serial && normSerial(p.serial) === normSerial(r.serialNumber ?? ""));
+    const url = plate?.photo?.url ?? (Date.now() - r.createdAt.getTime() < 86_400_000 ? r.nameplatePhoto : null);
+    if (url) out.set(r.code, [{ name: plate?.photo?.name ?? "nameplate", url, kind: "NAMEPLATE" }]);
+  }
+  return out;
+}
+
+/**
  * 推进维修 (朱总 2026-12-02): the person said what they want and pressed once — the machines are filed, taken in on one
  * ERTH and put on their orders (a motor to the partner, anything else to our own bench with the engineer named), each
  * step through the same function as its own card. It stops where a person is needed: a machine already on an open
@@ -214,7 +230,8 @@ export async function advanceBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   const orders: string[] = [];
   let erNo = "", href = made.length === 1 ? `/assets/${made[0]}` : `/assets?q=${encodeURIComponent(customer.name)}`;
   if (free.length) {
-    const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: free.map((r) => ({ assetCode: r.code, fault, accessories: str(a.accessories) })) });
+    const shots = await plateShots(free.map((r) => r.code), (Array.isArray(i.plates) ? i.plates : []) as Plate[]);
+    const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: free.map((r) => ({ assetCode: r.code, fault, accessories: str(a.accessories), attachments: shots.get(r.code) })) });
     erNo = ev.sourceDocNo!; href = `/doc/${erNo}`;
     const motors = free.filter((r) => r.type === "MOTOR").map((r) => r.code), rest = free.filter((r) => r.type !== "MOTOR").map((r) => r.code), later: string[] = [];
     if (motors.length) {
@@ -255,7 +272,8 @@ export async function receiveBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   if (!may(me)) throw new Error("NO_PERMISSION");
   const codes = (Array.isArray(i.assetCodes) ? i.assetCodes : []) as string[];
   const a = (i.answers ?? {}) as In;
-  const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: codes.map((c) => ({ assetCode: c, fault: str(a.fault), accessories: str(a.accessories) })) });
+  const shots = await plateShots(codes, []);
+  const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: codes.map((c) => ({ assetCode: c, fault: str(a.fault), accessories: str(a.accessories), attachments: shots.get(c) })) });
   const erNo = ev.sourceDocNo!;
   return { ok: true, summary: `${erNo} · ${codes.length}`, href: `/doc/${erNo}`, next: await routeProposals(codes, erNo, me, str(a.fault)) };
 }

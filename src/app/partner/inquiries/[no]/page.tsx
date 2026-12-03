@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReportFiles } from "@/components/ReportFiles";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { currentPartner } from "@/server/auth";
@@ -42,6 +43,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
         <ul className="mt-2 divide-y divide-hair">{q.lines.map((l) => { const it = q.handover?.items.find((i) => i.assetCode === l.assetCode); return (
           <li key={l.lineNo} className="py-2 text-sm"><div className="flex gap-2"><span className="font-semibold">{l.lineNo}.</span><span className="min-w-0 break-words">{l.description}</span></div>
             {l.assetCode && <div className="ml-5 text-xs text-navy/65">{u("ptOurLabel")} <span className="font-mono">{l.assetCode}</span>{it?.accessories?.length ? ` · ${it.accessories.map((a) => `${a.item} × ${a.qty}`).join(", ")}` : ""}{it?.condition ? ` · ${it.condition}` : ""}</div>}
+            {l.assetCode && q.photos[l.assetCode]?.length ? <div className="ml-5 mt-2"><ReportFiles bare files={q.photos[l.assetCode]} title={u("ptMachinePhotos")} via="/api/partner/files" /></div> : null}
           </li>); })}</ul>
       </section>
 

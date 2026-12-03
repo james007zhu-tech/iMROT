@@ -21,6 +21,7 @@ import { localIso } from "@/lib/dates";
 import { arithmetic, disagreements, money, nameKey, notInText, ourNumbers, parseReading, partMatch, readingRequest, taxIdCheck, toolInput, type Check, type IntakeKind, type InFile, type Party, type Reading, type ReadResult, type Us } from "@/lib/intake";
 import type { InquiryLine } from "@/server/purchasing";
 import type { Employee } from "@prisma/client";
+import { zoomSerial } from "@/server/serial-zoom";
 import { batchProposal, type Plate } from "@/server/equipment-intake";
 
 export interface IntakeFile { name: string; url: string; mediaType: string; bytes: Buffer }
@@ -67,6 +68,22 @@ export async function readPapers(files: IntakeFile[], text: string | undefined, 
   // a scan or a photo carries no text to check the reading against: it is read twice and the two must agree
   const twice = texts.some((t) => t.replace(/\s/g, "").length < 40) && process.env.INTAKE_READS !== "1";
   const [first, second] = await Promise.all([readOnce(inFiles, text, us), twice ? readOnce(inFiles, text, us).catch(() => null) : Promise.resolve(null)]);
+  // 朱总 2026-12-03 "序列号识别要更加积极准确": a nameplate that came back without a serial number is looked at again,
+  // enlarged, for the number alone. What the second look finds is filled in; unless it is certain (and the other
+  // reading does not say otherwise) it is marked in doubt, so the card asks the person to compare it with the plate.
+  await Promise.all(first.documents.map(async (d) => {
+    if (d.kind !== "NAMEPLATE" || d.nameplate?.serialNumber?.trim()) return;
+    const other = second?.documents.find((x) => x.kind === d.kind && x.files.join() === d.files.join())?.nameplate?.serialNumber?.trim();
+    for (const i of d.files) {
+      const f = files[i]; if (!f || !f.mediaType.startsWith("image/")) continue;
+      const z = await zoomSerial(f); if (!z) continue;
+      d.nameplate = { ...(d.nameplate ?? {}), serialNumber: z.serial };
+      if (!z.certain || (other && other.toUpperCase() !== z.serial.toUpperCase())) { if (!d.lowConfidence.includes("nameplate.serialNumber")) d.lowConfidence.push("nameplate.serialNumber"); }
+      const twin = second?.documents.find((x) => x.kind === d.kind && x.files.join() === d.files.join());
+      if (twin && !other) twin.nameplate = { ...(twin.nameplate ?? {}), serialNumber: z.serial }; // both first readings missed it: the second look is what there is, not a disagreement
+      break;
+    }
+  }));
   return { first, second, twice, texts };
 }
 /** The nameplates among the papers read, each with whether its serial number is in doubt (the model says so, or two readings differ). */

@@ -131,6 +131,14 @@ export async function currentPartner() {
   return l;
 }
 
+/** The same for an address that answers with a file, not a page: the partner's sign-in, or null — never a redirect. */
+export async function partnerSession(): Promise<{ id: string; supplierId: string } | null> {
+  const id = verify((await cookies()).get(PARTNER_COOKIE)?.value)?.split("|")[0];
+  if (!id) return null;
+  const l = await prisma.supplierLogin.findUnique({ where: { id }, select: { id: true, supplierId: true, passwordHash: true, supplier: { select: { active: true } } } });
+  return l && l.passwordHash && l.supplier.active ? { id: l.id, supplierId: l.supplierId } : null;
+}
+
 const REVEAL_COOKIE = "dcit_reveal";
 const REVEAL_MS = 5 * 60 * 1000;
 

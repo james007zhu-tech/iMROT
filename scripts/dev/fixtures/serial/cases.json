@@ -1,0 +1,20 @@
+[
+ {
+  "id": "hard-stamped",
+  "file": "hard-stamped.jpg",
+  "serial": "24H0871953",
+  "note": "the serial number is stamped into the No. box: low contrast, uneven; the plate is a quarter of the picture and tilted"
+ },
+ {
+  "id": "hard-far",
+  "file": "hard-far.jpg",
+  "serial": "3G-552107-A",
+  "note": "taken from far away: the whole plate is a seventh of the picture's width, the serial number a few pixels high once the photo is scaled down"
+ },
+ {
+  "id": "hard-handwritten",
+  "file": "hard-handwritten.jpg",
+  "serial": "D2309-4417",
+  "note": "a Chinese motor plate: the number is written by hand into the 编号 box and a glare lies across the plate"
+ }
+]

@@ -14,6 +14,7 @@ import { MessageCenter } from "@/components/MessageCenter";
 import { PhoneTables } from "@/components/PhoneTables";
 import { MenuGuard } from "@/components/MenuGuard";
 import { DraftKeeper } from "@/components/DraftKeeper";
+import { draftCount } from "@/server/drafts";
 import { NavTrail } from "@/components/BackLink";
 import { hiddenFor, menuKeyOf, ownersOf } from "@/server/perm";
 import { pathAllows, hasRole } from "@/lib/caps";
@@ -24,6 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const t = await getTranslations("nav");
   const c = await getTranslations("common");
   const notices: Awaited<ReturnType<typeof cachedNotices>> = await cachedNotices(me).catch(() => []); // a reminder query must never take the page down
+  const drafts = await draftCount(me).catch(() => 0);
   // 权限管理: entries this role may not open leave the menu, and the page behind them is refused (server on arrival, client on moves inside the app)
   const hidden = await hiddenFor(me).catch(() => new Set<string>());
   const here = (await headers()).get("x-dcit-path");
@@ -51,7 +53,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <label htmlFor="navtoggle" className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-navy hover:bg-tint md:hidden" aria-label="menu"><svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth={2} strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h10" /></svg></label>
           <Link href="/home" aria-label={c("appName")} className="flex flex-1 justify-center md:hidden"><img src="/brand/dcit-logo.png" alt="DCiT" className="h-8 w-auto" /></Link>
           <form action="/search" className="hidden w-full max-w-md gap-1 md:flex"><input name="q" placeholder={c("search")} className="w-full rounded-md border px-3 py-1.5 text-sm" /><button className="rounded-md border border-navy/45 px-3 text-sm"><Icon name="search" /></button></form>
-          <div className="flex items-center gap-3 text-sm text-navy/70 md:ml-auto"><MessageCenter notices={notices} total={notices.total} /><Link href="/me" title={c("me")} className="hidden rounded-full border border-hair px-3 py-1 text-navy hover:bg-tint md:inline"><Icon name="user" /> {c("me")} · {me.name}</Link><form action={out} className="hidden md:block"><button className="text-blue">{c("signOut")}</button></form></div>
+          <div className="flex items-center gap-3 text-sm text-navy/70 md:ml-auto">{/* 草稿箱 (朱总 2026-12-03): beside the bell, with the number of things started and not finished */}
+            <Link href="/drafts" title={c("draftBox")} aria-label={c("draftBox")} className="relative flex h-9 w-9 items-center justify-center rounded-full border border-navy/25 bg-white text-navy hover:bg-tint">
+              <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 13l2.2-7.2A1.5 1.5 0 0 1 7.6 4.7h8.8a1.5 1.5 0 0 1 1.4 1.1L20 13" /><path d="M4 13v4.5A1.5 1.5 0 0 0 5.5 19h13a1.5 1.5 0 0 0 1.5-1.5V13h-4.5l-1.2 2.2h-4.6L8.5 13H4z" /></svg>
+              {drafts > 0 && <span className="absolute -right-1.5 -top-1.5 min-w-[18px] rounded-full bg-[#E6A23C] px-1 text-center text-[11px] font-bold leading-[18px] text-white">{drafts > 99 ? "99+" : drafts}</span>}
+            </Link>
+            <MessageCenter notices={notices} total={notices.total} /><Link href="/me" title={c("me")} className="hidden rounded-full border border-hair px-3 py-1 text-navy hover:bg-tint md:inline"><Icon name="user" /> {c("me")} · {me.name}</Link><form action={out} className="hidden md:block"><button className="text-blue">{c("signOut")}</button></form></div>
         </header>
         <main className="p-4 pb-24 md:p-6 md:pb-24">{refused ? <div className="rounded-xl border bg-white p-8 text-center text-sm text-navy">{c("noAccess", { roles: ownersOf(here ?? "") })}</div> : <Suspense><NavTrail /><DraftKeeper labels={{ found: c("draftFound", { time: "{time}" }), drop: c("draftDrop"), offer: c("draftOffer", { time: "{time}" }), restore: c("draftRestore"), check: c("draftCheck") }} /><MenuGuard items={guardItems} message={c("noAccess", { roles: "{roles}" })}>{children}</MenuGuard></Suspense>}</main>
       </div>

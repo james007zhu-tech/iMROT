@@ -6,6 +6,7 @@
  * and check verbatim codes against the document's own text (pasted text, text files, and the text layer of
  * PDFs via pdftotext when it is installed) — mismatches are returned as `uncertain` for the person to check.
  */
+import { zoomSerial } from "@/server/serial-zoom";
 import { execFile } from "node:child_process";
 import { writeFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -111,7 +112,17 @@ export async function recognizeDocuments(kind: RecognizeKind, files: RecognizeFi
       const found = await lookupCompany(fields.nameEn ?? fields.nameLocal, fields.nameLocal).catch(() => ({} as Record<string, string>));
       for (const [k, v] of Object.entries(normalizeFields(found))) if (k in spec.fields && !fields[k]) { fields[k] = v; looked.push(k); }
     }
-    return { fields: rejected ? {} : fields, lines: rejected ? [] : lines, uncertain: [...new Set([...uncertain, ...looked])], lookedUp: looked, docKind: r.docKind, rejected, notes: r.notes, usedModel: true };
+    // 朱总 2026-12-03 "序列号识别要更加积极准确": the new-machine form — a plate read without its serial number is looked
+    // at again, enlarged, for the number alone; what is found is filled in orange unless the second look is certain
+    const zoomed: string[] = [];
+    if (!rejected && kind === "asset" && !fields.serialNumber) {
+      for (const f of files.filter((x) => IMAGE.includes(x.mediaType))) {
+        const z = await zoomSerial(f); if (!z) continue;
+        fields.serialNumber = z.serial; if (!z.certain) zoomed.push("serialNumber");
+        break;
+      }
+    }
+    return { fields: rejected ? {} : fields, lines: rejected ? [] : lines, uncertain: [...new Set([...uncertain, ...looked, ...zoomed])], lookedUp: looked, docKind: r.docKind, rejected, notes: r.notes, usedModel: true };
   }
 
   const r = recognizeText(kind, docText);

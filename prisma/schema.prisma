@@ -2411,3 +2411,21 @@ model PortalRequest {
   @@index([customerId, status])
   @@index([status])
 }
+
+/// 草稿箱 (朱总 2026-12-03 "填了一半的单子保存之后，在哪里找？右上角增加一个统一的草稿箱"): a form a person was filling
+/// in and has not saved yet. The browser keeps it too (DraftKeeper); kept here it follows the person to another device and
+/// is listed in the drafts box. Gone the moment the form is saved or the person drops it. Never passwords, never files
+/// (a file added in a media box is already stored; the draft only names it). One person's drafts are that person's only.
+model FormDraft {
+  id         String   @id @default(cuid())
+  employeeId String
+  key        String /// DraftKeeper's key: "dcit-draft:<pathname>:<which form>"
+  path       String /// where to continue: pathname and query
+  title      String /// what the page called itself when the draft was kept
+  values     Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([employeeId, key])
+  @@index([employeeId, updatedAt])
+}

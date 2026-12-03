@@ -92,7 +92,7 @@ export default async function Maintain({ params, searchParams }: { params: Promi
   const outs = [...new Map(order.stockMovements.filter((m) => m.direction === "OUT" && m.part).map((m) => [m.id, `${m.part!.sku} ${m.part!.name ?? ""} ×${Number(m.qty)}`])).values()].join("; ");
   return (
     <StepPage order={order} title={edit ? <>{u("doc_PMTH")} <span className="font-mono">{edit.no}</span></> : u("step_maintain")} badge={edit ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={edit ? [edit.no] : undefined}
-      kind={ro ? undefined : "maintenance"} brief={!edit} uploadTitle={u("upMaintTitle")} uploadHint={u("upMaintHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u("finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
+      kind={ro ? undefined : "maintenance"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintMaint")} brief={!edit} uploadTitle={u("upMaintTitle")} uploadHint={u("upMaintHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u("finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
       extraActions={edit ? <a href={`/api/documents/${edit.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a> : <button form="f" name="draft" value="1" formNoValidate className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">{u("saveDraft")}</button>}>
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("basicInfo")}>
@@ -136,7 +136,7 @@ export default async function Maintain({ params, searchParams }: { params: Promi
           </Grid>
           {!edit && <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="hazardToRepair" /> {u("hazardToRepair")}</label>}
         </Card>
-        {edit && <ReportFiles files={(edit.attachments as { name: string; url: string }[] | null) ?? []} title={u("attachments")} />}
+        {edit && ro && <ReportFiles files={(edit.attachments as { name: string; url: string }[] | null) ?? []} title={u("mediaAndFiles")} />}
       </fieldset></form>
     </StepPage>
   );

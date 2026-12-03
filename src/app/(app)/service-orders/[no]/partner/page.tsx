@@ -6,6 +6,9 @@ import { prisma } from "@/lib/db";
 import { recommendPartners, type Handover } from "@/server/srm";
 import { custodyOf, MANUAL_STAGES, type PartnerStageKind } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
+import { ReportFiles } from "@/components/ReportFiles";
+import { MediaBox } from "@/components/MediaBox";
+import { intakeMediaOf } from "@/server/slm-docs";
 import { UploadRecognize } from "@/components/UploadRecognize";
 import { OrderStatusBadge } from "@/components/StatusBadge";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnBlue, btnGhost, btnPrimary, inputCls } from "@/components/ui";
@@ -33,6 +36,7 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
   const day = (d?: Date | null) => (d ? localIso(d)!.slice(0, 10) : "—");
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   // what came in on the ERTH travels on to the partner by default
+  const intake = await intakeMediaOf(prisma, order.assets.map((l) => l.assetId), order.id);
   const erAccessories = (assetId: string) => (order.events.find((e) => e.type === "RECEIVED_WORKSHOP" && e.assetId === assetId)?.payload as { accessories?: string } | null)?.accessories ?? "";
   const accText = (a: unknown) => ((a as { item: string; qty: number }[] | null) ?? []).map((x) => `${x.item} × ${x.qty}`).join("\n");
   const stageLabel = (s: string) => u(`stage_${s}`);
@@ -65,8 +69,10 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
               <p className="font-semibold">{u("handoverOf", { no: i.no })} · {h.supplierName}</p>
               <p className="text-navy/75">{u("handoverLine", { by: h.deliveredBy, to: h.receivedBy, at: localIso(new Date(h.at))!.slice(0, 16).replace("T", " "), place: h.place })}</p>
               <div className="mt-2 overflow-x-auto"><Table head={[t("asset"), u("serialNumber"), "ERTH", u("accessoriesList"), u("handoverPhotos"), t("status")]}>
-                {h.items.map((it) => <tr key={it.assetCode}><td className="font-mono"><Link href={`/assets/${it.assetCode}`} className="text-blue hover:underline">{it.assetCode}</Link></td><td className="font-mono">{it.serial}</td><td className="font-mono"><Link href={`/doc/${it.erNo}`} className="text-blue hover:underline">{it.erNo}</Link></td><td className="text-xs">{it.accessories.map((x) => `${x.item} × ${x.qty}`).join("、") || "—"}</td><td className="space-x-2 text-xs">{it.photos.map((p) => <a key={p.url} href={p.url} target="_blank" className="text-blue hover:underline">{p.name}</a>)}</td><td>{backNos.has(it.assetCode) ? <Tag>{u("custody_RETURNED")}</Tag> : <Tag hot>{u("custody_AT_PARTNER")}</Tag>}</td></tr>)}
+                {h.items.map((it) => <tr key={it.assetCode}><td className="font-mono"><Link href={`/assets/${it.assetCode}`} className="text-blue hover:underline">{it.assetCode}</Link></td><td className="font-mono">{it.serial}</td><td className="font-mono"><Link href={`/doc/${it.erNo}`} className="text-blue hover:underline">{it.erNo}</Link></td><td className="text-xs">{it.accessories.map((x) => `${x.item} × ${x.qty}`).join("、") || "—"}</td><td className="text-xs">{it.photos.length}</td><td>{backNos.has(it.assetCode) ? <Tag>{u("custody_RETURNED")}</Tag> : <Tag hot>{u("custody_AT_PARTNER")}</Tag>}</td></tr>)}
               </Table></div>
+              {/* the photos that went out with each machine, machine by machine (朱总 2026-12-03 一一对应) */}
+              <div className="mt-2 space-y-2">{h.items.map((it) => <ReportFiles bare key={it.assetCode} files={it.photos} title={`${it.assetCode} · S/N ${it.serial}`} />)}</div>
               {!locked && !pos.length && i.status !== "CANCELLED" && h.items.some((it) => !backNos.has(it.assetCode)) && <details className="mt-2 rounded-lg border p-3"><summary className="cursor-pointer font-semibold">{u("unrepairedReturn")}</summary>
                 <form action={unrepairedReturnAction.bind(null, order.no)} className="mt-2 space-y-2">
                   <input type="hidden" name="inquiryNo" value={i.no} />
@@ -93,10 +99,14 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
               <div key={l.assetId} className="rounded-lg border p-3">
                 <label className="mb-2 flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="machine" value={l.asset.code} defaultChecked className="h-4 w-4" /><span className="font-mono font-semibold">{l.asset.code}</span><span>S/N {l.asset.serialNumber || "—"}</span></label>
                 <Grid>
-                  <Field label={u("handoverPhotos")} required><input name={`ph_${l.asset.code}`} type="file" multiple accept="image/*" className={inputCls} /></Field>
                   <Field label={u("accessoriesList")}><textarea name={`acc_${l.asset.code}`} rows={2} defaultValue={erAccessories(l.assetId)} placeholder={u("accessoriesPh")} className={inputCls} /></Field>
                   <Field label={u("conditionOut")}><textarea name={`cond_${l.asset.code}`} rows={2} className={inputCls} /></Field>
                 </Grid>
+                {/* 一一对应 (朱总 2026-12-03): what was photographed when this machine came in (ERTH) goes out with it; more may be added here */}
+                <div className="mt-2 space-y-2">
+                  {intake.get(l.assetId)?.files.length ? <ReportFiles bare files={intake.get(l.assetId)!.files} title={u("handoverErPhotos", { no: intake.get(l.assetId)!.erNo })} /> : <p className="rounded-lg border border-[#E6A23C] bg-[#FFF4E5] px-3 py-2 text-xs text-[#7A4A00]">{u("handoverNoErPhotos")}</p>}
+                  <MediaBox name={`ph_${l.asset.code}`} title={u("handoverPhotos")} hint={u("handoverPhotosHint")} prefix="handover" required={!intake.get(l.assetId)?.files.length} />
+                </div>
               </div>))}
             <Grid cols={2}>
               <Field label={u("handoverSheet")}><input name="sheet" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>

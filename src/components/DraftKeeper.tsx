@@ -6,15 +6,29 @@
  *   · the failure screen (app/(app)/error.tsx) sends the person back to the form with everything in it;
  *   · opening the same page again — even after closing the browser — offers the draft: 恢复 / 丢掉.
  * A draft is dropped once its form has been saved (the app moved on, or came back with ✓). Passwords and files are never
- * kept. Drafts stay on this device only.
+ * kept.
+ *
+ * 草稿箱 (朱总 2026-12-03 "填了一半的单子保存之后，在哪里找？"): what is kept here is also sent to the server
+ * (/api/drafts), so the drafts box at the top right lists it and another device can offer it; the server's copy goes
+ * whenever the browser's does. When the network is down the browser's copy alone carries on, as before.
  */
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 type Values = Record<string, string | boolean>;
-type Draft = { at: number; values: Values };
+type Draft = { at: number; values: Values; /** the server holds this very draft too (so: gone there = saved or dropped on another device) */ up?: boolean };
 const PREFIX = "dcit-draft:", PENDING = "dcit-draft-pending", RESTORE = "dcit-draft-restore", FAILED = "dcit-draft-failed"; // FAILED: set by the failure screens
-const MAX_AGE = 3 * 86400000;
+const MAX_AGE = 7 * 86400000;
+/** The server's copy: best effort, never in the way of the form. */
+const sent = new Map<string, string>();
+function push(key: string, path: string, d: Draft) {
+  const body = JSON.stringify(d.values); if (sent.get(key) === body) return; sent.set(key, body);
+  const title = (document.querySelector("main h1")?.textContent ?? document.title ?? "").replace(/\s+/g, " ").trim();
+  void fetch("/api/drafts", { method: "PUT", keepalive: body.length < 60_000, headers: { "content-type": "application/json" }, body: JSON.stringify({ key, path, title, values: d.values }) })
+    .then((r) => { if (!r.ok) { sent.delete(key); return; } try { const now = JSON.parse(localStorage.getItem(key) ?? "null") as Draft | null; if (now && now.at === d.at) localStorage.setItem(key, JSON.stringify({ ...now, up: true })); } catch { /* ignore */ } })
+    .catch(() => sent.delete(key));
+}
+function forget(key: string) { sent.delete(key); void fetch(`/api/drafts?key=${encodeURIComponent(key)}`, { method: "DELETE", keepalive: true }).catch(() => undefined); }
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 function fields(form: HTMLFormElement): Field[] {
@@ -77,6 +91,11 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
 
   useEffect(() => {
     const sp = new URLSearchParams(search), failed = sp.has("error");
+    // where the drafts box sends the person back to: this page, without the ✓ / error of the last save
+    const q = new URLSearchParams(search); q.delete("error"); q.delete("ok");
+    const here = path + (q.toString() ? `?${q}` : "");
+    // drafts of this page kept from another device: fetched while the page settles, used only where this browser has none (or an older one)
+    const remote: Promise<{ key: string; at: number; values: Values }[] | null> = fetch(`/api/drafts?path=${encodeURIComponent(path)}`).then((r) => (r.ok ? r.json() : null)).then((j) => (j ? j.drafts ?? [] : null)).catch(() => null);
     let back = false;
     try {
       back = sessionStorage.getItem(RESTORE) === "1" || localStorage.getItem(FAILED) === "1"; sessionStorage.removeItem(RESTORE); localStorage.removeItem(FAILED);
@@ -84,7 +103,7 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
       // A save was under way and the app has loaded a page again without an error and without the failure screen: it
       // arrived. Its draft goes (v4 P1-05: a saved receipt kept offering its draft, an invitation to enter it twice).
       const pending = JSON.parse(localStorage.getItem(PENDING) ?? "null") as { key: string; path: string } | null;
-      if (pending && !failed && !back) { localStorage.removeItem(pending.key); localStorage.removeItem(PENDING); }
+      if (pending && !failed && !back) { localStorage.removeItem(pending.key); localStorage.removeItem(PENDING); forget(pending.key); }
       for (let i = localStorage.length - 1; i >= 0; i--) { // old drafts go
         const k = localStorage.key(i); if (!k?.startsWith(PREFIX)) continue;
         const d = JSON.parse(localStorage.getItem(k) ?? "null") as Draft | null; if (!d || Date.now() - d.at > MAX_AGE) localStorage.removeItem(k);
@@ -97,10 +116,12 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
     // a form that is back at them has no draft (and one that was saved earlier is removed).
     const initial = new WeakMap<HTMLFormElement, string>();
     const snap = (form: HTMLFormElement) => JSON.stringify(read(form));
-    const save = (form: HTMLFormElement) => { try {
+    const save = (form: HTMLFormElement, up = true) => { try {
       const key = keyOf(path, form, Array.from(document.forms).indexOf(form)), now = snap(form);
-      if (initial.has(form) && initial.get(form) === now) { localStorage.removeItem(key); return; }
-      localStorage.setItem(key, JSON.stringify({ at: Date.now(), values: read(form) } satisfies Draft));
+      if (initial.has(form) && initial.get(form) === now) { if (localStorage.getItem(key)) forget(key); localStorage.removeItem(key); return; }
+      const d: Draft = { at: Date.now(), values: read(form) };
+      localStorage.setItem(key, JSON.stringify(d));
+      if (up) push(key, here, d); // not at the moment of saving: the save is about to remove the draft, and a late copy must not bring it back
     } catch { /* storage full or off */ } };
 
     // a money form: a strip at its top — 有 10:00 的草稿 · 恢复 / 丢掉. Nothing is filled in until 恢复 is pressed;
@@ -117,19 +138,27 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
       yes.onclick = () => { write(form, d.values); dirty.add(form); window.dispatchEvent(new CustomEvent("draft-restored", { detail: form.id })); say.textContent = labels.check; say.className = "font-semibold"; yes.remove(); form.style.outline = "2px solid #E6A23C"; form.style.outlineOffset = "4px"; form.style.borderRadius = "8px"; };
       // 丢掉: the draft is removed for good — it lives only in this browser — the form goes back to what the page opened
       // with, and it is not kept again until the person changes something
-      no.onclick = () => { try { localStorage.removeItem(key); } catch { /* ignore */ } dirty.delete(form); const was = initial.get(form); if (was && snap(form) !== was) write(form, JSON.parse(was)); form.style.outline = ""; strip.remove(); };
+      no.onclick = () => { try { localStorage.removeItem(key); } catch { /* ignore */ } forget(key); dirty.delete(form); const was = initial.get(form); if (was && snap(form) !== was) write(form, JSON.parse(was)); form.style.outline = ""; strip.remove(); };
       strip.append(say, yes, no); form.prepend(strip); strips.push(strip);
     };
 
     // what was left behind on this page
-    const t0 = setTimeout(() => {
+    let gone = false;
+    const t0 = setTimeout(async () => {
+      const far = await Promise.race([remote, new Promise<null>((r) => setTimeout(() => r(null), 800))]);
+      if (gone) return;
+      if (far) try {
+        for (const d of far) { const mine = JSON.parse(localStorage.getItem(d.key) ?? "null") as Draft | null; if (!mine || mine.at < d.at) { localStorage.setItem(d.key, JSON.stringify({ at: d.at, values: d.values, up: true } satisfies Draft)); sent.set(d.key, JSON.stringify(d.values)); } }
+        // a draft of this page the server once held and no longer does was saved, or dropped, on another device: it goes here too
+        for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (!k?.startsWith(`${PREFIX}${path}:`) || far.some((d) => d.key === k)) continue; const mine = JSON.parse(localStorage.getItem(k) ?? "null") as Draft | null; if (mine?.up) localStorage.removeItem(k); }
+      } catch { /* storage off */ }
       const found: { key: string; at: number }[] = [];
       for (const form of forms()) {
         initial.set(form, snap(form));
         const key = keyOf(path, form, Array.from(document.forms).indexOf(form));
         let d: Draft | null = null; try { d = JSON.parse(localStorage.getItem(key) ?? "null"); } catch { /* ignore */ }
         if (!d) continue;
-        if (JSON.stringify(d.values) === initial.get(form)) { try { localStorage.removeItem(key); } catch { /* ignore */ } continue; } // only the opening values: not a draft
+        if (JSON.stringify(d.values) === initial.get(form)) { try { localStorage.removeItem(key); } catch { /* ignore */ } forget(key); continue; } // only the opening values: not a draft
         // 需求清单 v4 V4-P0-13: the draft comes back by itself — after a failed save, after a refresh, after closing the
         // browser — and the banner says so, with 丢掉 for the person who wants the empty form.
         if (isMoney(form)) { ask(form, key, d); continue; }
@@ -145,20 +174,20 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
       if (!form || !keepable(form) || !e.isTrusted) return;
       if (!initial.has(form)) initial.set(form, "");
       dirty.add(form);
-      clearTimeout(timer); timer = setTimeout(() => dirty.forEach(save), 2000);
+      clearTimeout(timer); timer = setTimeout(() => dirty.forEach((f) => save(f)), 2000);
     };
-    const every = setInterval(() => dirty.forEach(save), 10000);
+    const every = setInterval(() => dirty.forEach((f) => save(f)), 10000);
     const onSubmit = (e: Event) => {
       const form = e.target as HTMLFormElement;
       if (!keepable(form)) return;
-      save(form);
+      save(form, false);
       try { localStorage.setItem(PENDING, JSON.stringify({ key: keyOf(path, form, Array.from(document.forms).indexOf(form)), path })); } catch { /* ignore */ }
     };
     document.addEventListener("input", onInput, true); document.addEventListener("change", onInput, true); document.addEventListener("submit", onSubmit, true);
-    return () => { strips.forEach((x) => x.remove()); clearTimeout(t0); clearTimeout(timer); clearInterval(every); document.removeEventListener("input", onInput, true); document.removeEventListener("change", onInput, true); document.removeEventListener("submit", onSubmit, true); };
+    return () => { gone = true; strips.forEach((x) => x.remove()); clearTimeout(t0); clearTimeout(timer); clearInterval(every); document.removeEventListener("input", onInput, true); document.removeEventListener("change", onInput, true); document.removeEventListener("submit", onSubmit, true); };
   }, [path, search]);
 
-  const drop = () => { try { for (const o of offer) localStorage.removeItem(o.key); localStorage.removeItem(PENDING); } catch { /* ignore */ } location.replace(location.pathname + location.search.replace(/[?&](error|ok)=[^&]*/g, "").replace(/^&/, "?")); };
+  const drop = () => { try { for (const o of offer) { localStorage.removeItem(o.key); forget(o.key); } localStorage.removeItem(PENDING); } catch { /* ignore */ } location.replace(location.pathname + location.search.replace(/[?&](error|ok)=[^&]*/g, "").replace(/^&/, "?")); };
 
   if (!offer.length) return null;
   const at = new Date(Math.max(...offer.map((o) => o.at)));

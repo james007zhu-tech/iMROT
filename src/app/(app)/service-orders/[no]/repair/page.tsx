@@ -85,7 +85,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   return (
     <StepPage order={order} title={edit ? <>{u("doc_RPTH")} <span className="font-mono">{edit.no}</span></> : u("step_repair")} badge={edit ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={edit ? [edit.no] : undefined}
-      kind={ro ? undefined : "repair"} brief={!edit} uploadTitle={u("upRepairTitle")} uploadHint={u("upRepairHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u("finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
+      kind={ro ? undefined : "repair"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintRepair")} brief={!edit} uploadTitle={u("upRepairTitle")} uploadHint={u("upRepairHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u("finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
       extraActions={edit ? <a href={`/api/documents/${edit.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a> : <button form="f" name="draft" value="1" formNoValidate className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">{u("saveDraft")}</button>}>
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("basicInfo")}>
@@ -142,7 +142,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
             <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>
           </Grid>
         </Card>
-        {edit && <ReportFiles files={(edit.attachments as { name: string; url: string }[] | null) ?? []} title={u("attachments")} />}
+        {edit && ro && <ReportFiles files={(edit.attachments as { name: string; url: string }[] | null) ?? []} title={u("mediaAndFiles")} />}
       </fieldset></form>
     </StepPage>
   );

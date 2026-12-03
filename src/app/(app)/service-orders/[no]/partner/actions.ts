@@ -1,5 +1,6 @@
 "use server";
 /** Server actions of the 合作维修 page. Own module so only the order number is bound (rule: actions never close over translators or helpers). */
+import { mediaOf } from "@/lib/media";
 import { assertOrderAccess } from "@/server/scope";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
@@ -74,7 +75,8 @@ export async function handoverAction(no: string, f: FormData) {
     const files = async (k: string, kind: string) => { const out: { name: string; url: string; kind: string }[] = []; for (const x of f.getAll(k)) if (x instanceof File && x.size > 0) out.push({ ...(await saveUpload(x, "handover")), name: x.name, kind }); return out; };
     const codes = f.getAll("machine").map(String);
     const items = [];
-    for (const c of codes) items.push({ assetCode: c, photos: await files(`ph_${c}`, "HANDOVER_PHOTO"), accessories: str(f, `acc_${c}`), condition: str(f, `cond_${c}`) });
+    // photos taken at the hand-over come from the media box (JSON of stored files); a plain file field still works
+    for (const c of codes) items.push({ assetCode: c, photos: [...mediaOf(f.get(`ph_${c}`), "HANDOVER_PHOTO"), ...(await files(`phf_${c}`, "HANDOVER_PHOTO"))], accessories: str(f, `acc_${c}`), condition: str(f, `cond_${c}`) });
     const r = await handOverToPartner({ no, actorCode: me.code, supplierId: String(f.get("supplierId") ?? ""), deliveredBy: String(f.get("deliveredBy") ?? ""), receivedBy: String(f.get("receivedBy") ?? ""), at: date(f, "at") ?? new Date(), place: String(f.get("place") ?? ""), note: str(f, "note"), neededBy: date(f, "neededBy"), sheet: await files("sheet", "HANDOVER_SHEET"), items });
     return { ok: r.no, to: back(no) };
   }, back(no));

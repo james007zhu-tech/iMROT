@@ -9,6 +9,7 @@ import { docTypeAllowed, mayOpenOrder } from "@/server/scope";
 import { DOC_PLACES } from "@/lib/doc-center";
 import { OrderChain } from "@/components/OrderChain";
 import { Card, PageHeader, Table, Tag, btnGhost } from "@/components/ui";
+import { ReportFiles } from "@/components/ReportFiles";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,6 @@ export const dynamic = "force-dynamic";
  */
 type Att = { name?: string; url: string; kind?: string };
 const stamp = (v: Date | null | undefined) => (v ? localIso(v)!.slice(0, 16).replace("T", " ") : "—");
-const isImg = (u: string) => /\.(jpe?g|png|webp|gif)$/i.test(u);
 
 export default async function DocPage({ params }: { params: Promise<{ no: string }> }) {
   const { no } = await params;
@@ -67,6 +67,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
   const blocks: [string, string | null | undefined][] = []; // what was written
   const tables: { title: string; head: string[]; rows: React.ReactNode[][] }[] = [];
   let atts: Att[] = [], draft = false, editHref: string | null = null;
+  let perMachine: { code: string; files: Att[] }[] = [];
   const assetCell = (a: { code: string; serialNumber: string | null; model?: { code: string } | null }) => <><Link href={`/assets/${a.code}`} className="font-mono text-blue hover:underline">{a.code}</Link> {a.model?.code ?? ""}<span className="block text-xs text-navy/60">S/N {a.serialNumber ?? "—"}</span></>;
 
   if (doc.type === "IN") {
@@ -98,7 +99,11 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
     const p0 = (evs[0]?.payload ?? {}) as { sender?: string; handling?: string; photoRefs?: string };
     rows.push([u("sender"), can.customerDetails(me) ? p0.sender ?? "—" : "—"], [u("receivedAt"), stamp(evs[0]?.occurredAt ?? doc.issuedAt)], [u("handling"), p0.handling ?? "—"], [u("photoRefs"), p0.photoRefs ?? "—"]);
     tables.push({ title: u("receiving"), head: [t("asset"), u("accessoriesList"), u("conditionArrival"), u("customerFault")], rows: evs.map((e) => { const p = (e.payload ?? {}) as { accessories?: string; condition?: string; fault?: string }; return [assetCell(e.asset), <span key="a" className="whitespace-pre-line">{p.accessories ?? "—"}</span>, <span key="c" className="whitespace-pre-line">{p.condition ?? "—"}</span>, <span key="f" className="whitespace-pre-line">{p.fault ?? "—"}</span>]; }) });
-    atts = evs.flatMap((e) => (((e.payload ?? {}) as { attachments?: Att[] }).attachments ?? []));
+    // 一一对应 (朱总 2026-12-03): each machine's own photos under its number, the papers of the whole ERTH after them
+    const mine = (e: (typeof evs)[number]) => ((e.attachments as (Att & { own?: boolean })[] | null) ?? []).filter((a) => a.own);
+    perMachine = evs.map((e) => ({ code: e.asset.code, files: mine(e) })).filter((m) => m.files.length);
+    const taken = new Set(perMachine.flatMap((m) => m.files.map((f) => f.url)));
+    atts = evs.flatMap((e) => (e.attachments as Att[] | null) ?? []).filter((a) => !taken.has(a.url));
   }
   const place = DOC_PLACES[doc.type];
   const listHref = doc.type === "IN" ? "/service-reports?kind=inspection" : doc.type === "RP" ? "/service-reports?kind=repair" : doc.type === "PM" ? "/service-reports?kind=maintenance" : `/documents?type=${doc.type}`;
@@ -118,17 +123,13 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
           <div><dt className="text-xs text-navy/60">{u("executor")}</dt><dd>{doc.createdBy.name} · {stamp(doc.issuedAt)}</dd></div>
         </dl>
       </Card>
+      {/* 照片和视频有自己的位置 (朱总 2026-12-03): right under the head of every document, not at the foot of the page */}
+      {perMachine.map((m) => <ReportFiles key={m.code} files={m.files} title={`${u("erMachineMedia")} · ${m.code}`} />)}
+      <ReportFiles files={atts} title={perMachine.length ? u("erPapers") : u("mediaAndFiles")} />
       {blocks.some(([, v]) => v) && <Card title={u("docContent")}>
         <dl className="space-y-3 text-sm">{blocks.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt className="text-xs font-semibold text-navy/60">{k}</dt><dd className="whitespace-pre-line break-words">{typeof v === "string" && /^https?:\/\/\S+$/.test(v.trim()) ? <a href={v.trim()} target="_blank" rel="noreferrer" className="text-blue underline">{v.trim()}</a> : v}</dd></div>)}</dl>
       </Card>}
       {tables.map((tb) => <Card key={tb.title} title={tb.title}><Table head={tb.head}>{tb.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</Table></Card>)}
-      {atts.length > 0 && <Card title={`${u("attachments")} · ${atts.length}`}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          {atts.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border bg-white">
-            {isImg(f.url) ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={f.url} alt={f.name ?? ""} loading="lazy" className="h-32 w-full object-cover" /> : <span className="flex h-32 items-center justify-center bg-tint text-sm font-semibold text-navy/70">PDF</span>}
-            <span className="block truncate px-2 py-1 text-xs text-navy/70">{f.name ?? f.kind ?? ""}</span></a>)}
-        </div>
-      </Card>}
     </div>
   );
 }

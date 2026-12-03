@@ -17,6 +17,7 @@ import { findPart, issueNeeds, recordStockDoc, resolveParts, stockOnHand } from 
 import { openOrderFor, verifySerial } from "@/server/asset-first";
 import { prisma } from "@/lib/db";
 import { finishGap, workGap, videoGap } from "@/lib/work-gate";
+import { mediaKindOf, uniqueMedia } from "@/lib/media";
 import { openJob } from "@/lib/drafts";
 import { allocateNumber } from "@/lib/numbering-db";
 import { totals } from "@/lib/money";
@@ -602,7 +603,8 @@ export const ReceiveInput = z.object({
   serviceOrderNo: z.string().optional(),
   /** one ERTH may take in several machines of one customer; `assetCode` is the single-machine form */
   assetCode: z.string().optional(),
-  items: z.array(z.object({ assetCode: z.string(), accessories: z.string().optional(), condition: z.string().optional(), fault: z.string().optional(), serialChecked: z.boolean().optional() })).optional(),
+  /** `attachments` of an item: this machine's own photos and videos as it came in (朱总 2026-12-03 "一一对应") — they go out with it to a repair partner */
+  items: z.array(z.object({ assetCode: z.string(), accessories: z.string().optional(), condition: z.string().optional(), fault: z.string().optional(), serialChecked: z.boolean().optional(), attachments: z.array(z.object({ name: z.string(), url: z.string(), kind: z.string().optional() })).optional() })).optional(),
   actorCode: z.string(),
   receivedAt: z.coerce.date().optional(),
   sender: z.string().optional(),
@@ -646,12 +648,34 @@ export async function receiveEquipment(input: z.input<typeof ReceiveInput>) {
       const asset = assets.find((a) => a.code === it.assetCode)!;
       if (it.serialChecked) await verifySerial(tx, asset.id, actor);
       const ev = await tx.assetEvent.create({
-        data: { assetId: asset.id, type: "RECEIVED_WORKSHOP", actorId: actor.id, serviceOrderId: orderOf.get(asset.id)?.id ?? null, sourceDocNo: no, occurredAt: d.receivedAt, summary: `${it.condition ?? ""}${it.fault ? ` · ${it.fault}` : ""}`, payload: { sender: d.sender, accessories: it.accessories, accessoryList: parseAccessories(it.accessories), condition: it.condition, fault: it.fault, photoRefs: d.photoRefs, handlingRestrictions: d.handlingRestrictions, serialChecked: !!it.serialChecked } as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined },
+        data: { assetId: asset.id, type: "RECEIVED_WORKSHOP", actorId: actor.id, serviceOrderId: orderOf.get(asset.id)?.id ?? null, sourceDocNo: no, occurredAt: d.receivedAt, summary: `${it.condition ?? ""}${it.fault ? ` · ${it.fault}` : ""}`, payload: { sender: d.sender, accessories: it.accessories, accessoryList: parseAccessories(it.accessories), condition: it.condition, fault: it.fault, photoRefs: d.photoRefs, handlingRestrictions: d.handlingRestrictions, serialChecked: !!it.serialChecked } as Prisma.InputJsonValue,
+          // the machine's own photos first (marked `own`), then the papers of the whole ERTH (delivery slip, signed sheet)
+          attachments: (it.attachments?.length || d.attachments?.length ? [...(it.attachments ?? []).map((a) => ({ ...a, own: true })), ...(d.attachments ?? [])] : undefined) as Prisma.InputJsonValue | undefined },
       });
       first ??= ev;
     }
     return first!;
   });
+}
+
+/**
+ * 接收时的照片，一一对应 (朱总 2026-12-03 "所有合作维修设备，需要带着ERTH的时候的图片出去，一一对应"): for each machine, the
+ * photos and videos of ITS OWN latest intake — only the files put into that machine's own box (marked `own` on its
+ * RECEIVED_WORKSHOP event). What was uploaded for the whole ERTH (the customer's delivery slip, a signed sheet — even
+ * as a picture) is never a machine's photo and never travels: an inquiry carries nothing of the customer (rule 询价).
+ */
+export async function intakeMediaOf(db: Prisma.TransactionClient | typeof prisma, assetIds: string[], serviceOrderId?: string | null): Promise<Map<string, { erNo: string; files: { name: string; url: string; kind?: string }[] }>> {
+  const out = new Map<string, { erNo: string; files: { name: string; url: string; kind?: string }[] }>();
+  if (!assetIds.length) return out;
+  const evs = await db.assetEvent.findMany({ where: { assetId: { in: assetIds }, type: "RECEIVED_WORKSHOP", sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { assetId: true, sourceDocNo: true, serviceOrderId: true, attachments: true } });
+  for (const id of assetIds) {
+    // a partner's delivery (IBTH) also writes a "received" event: only the ERTH ones are an intake
+    const mine = evs.filter((e) => e.assetId === id && /^(TEST-)?ER[A-Z]{2}\d/.test(e.sourceDocNo!)), ev = (serviceOrderId ? mine.find((e) => e.serviceOrderId === serviceOrderId) : undefined) ?? mine[0];
+    if (!ev) continue;
+    const all = ((ev.attachments as { name: string; url: string; kind?: string; own?: boolean }[] | null) ?? []).filter((a) => a?.url && mediaKindOf(a.url) !== "file");
+    out.set(id, { erNo: ev.sourceDocNo!, files: uniqueMedia(all.filter((a) => a.own)).map((a) => ({ name: a.name, url: a.url, kind: a.kind })) });
+  }
+  return out;
 }
 
 /** "Keyboard × 1\nCable x2, fuse" → [{item, qty}] (qty defaults to 1). */

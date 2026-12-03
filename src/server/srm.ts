@@ -15,7 +15,8 @@ import { prisma } from "@/lib/db";
 import { allocateNumber } from "@/lib/numbering-db";
 import { round2 } from "@/lib/money";
 import { assertNotLocked, progressOrder } from "@/server/slm";
-import { recomputeMargin, parseAccessories } from "@/server/slm-docs";
+import { recomputeMargin, parseAccessories, intakeMediaOf } from "@/server/slm-docs";
+import { uniqueMedia } from "@/lib/media";
 import { createInquiry } from "@/server/purchasing";
 import { averageScore, custodyOf, defaultPaymentMode, MANUAL_STAGES, missingAccessories, payableDueDate, revisionNeedsConsent, whtRateFor, type PartnerStageKind } from "@/lib/srm";
 import { canTransitionAsset, canTransitionOrder } from "@/lib/lifecycle";
@@ -162,6 +163,7 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
   if (open && !adopt) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`);
   if (d.at.getTime() > Date.now() + 86_400_000) throw new Error("HANDOVER_IN_FUTURE");
   const items: HandoverItem[] = [];
+  const intake = await intakeMediaOf(prisma, order.assets.map((a) => a.assetId), order.id);
   for (const it of d.items) {
     const link = order.assets.find((a) => a.asset.code === it.assetCode);
     if (!link) throw new Error(`ASSET_NOT_ON_ORDER:${it.assetCode}`);
@@ -169,8 +171,11 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
     if (!link.asset.serialNumber?.trim()) throw new Error(`HANDOVER_NEEDS_SERIAL:${it.assetCode}`);
     const erNo = await erthOf(link.assetId);
     if (!erNo) throw new Error(`HANDOVER_NEEDS_ERTH:${it.assetCode}`);
-    if (!it.photos.length) throw new Error(`HANDOVER_NEEDS_PHOTO:${it.assetCode}`);
-    items.push({ assetCode: it.assetCode, assetId: link.assetId, serial: link.asset.serialNumber, erNo, photos: it.photos, accessories: parseAccessories(it.accessories), condition: it.condition?.trim() || undefined });
+    // 朱总 2026-12-03 "所有合作维修设备，需要带着ERTH的时候的图片出去，一一对应": the machine's own intake photos go
+    // with it by themselves; what is photographed at the hand-over is added to them. A machine with neither does not go.
+    const photos = uniqueMedia([...(intake.get(link.assetId)?.files ?? []).map((a) => ({ name: a.name, url: a.url, kind: "ER_PHOTO" })), ...it.photos]);
+    if (!photos.length) throw new Error(`HANDOVER_NEEDS_PHOTO:${it.assetCode}`);
+    items.push({ assetCode: it.assetCode, assetId: link.assetId, serial: link.asset.serialNumber, erNo, photos, accessories: parseAccessories(it.accessories), condition: it.condition?.trim() || undefined });
   }
   const lines = items.map((it) => {
     const a = order.assets.find((x) => x.assetId === it.assetId)!.asset, insp = order.inspections.find((i) => i.assetId === a.id);

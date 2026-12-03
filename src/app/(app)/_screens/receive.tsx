@@ -3,6 +3,8 @@ import { receiveEquipment } from "@/server/slm-docs";
 import { prisma } from "@/lib/db";
 import { amendReceiving, editState } from "@/server/amend";
 import { ReportFiles } from "@/components/ReportFiles";
+import { MediaBox } from "@/components/MediaBox";
+import { mediaOf, uniqueMedia, type Att } from "@/lib/media";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { Card, Field, Grid, inputCls } from "@/components/ui";
@@ -24,6 +26,10 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   type Said = { sender?: string; photoRefs?: string; handlingRestrictions?: string; accessories?: string; condition?: string; fault?: string };
   const said = (assetId: string) => (evs.find((e) => e.assetId === assetId)?.payload ?? {}) as Said;
   const head = (evs[0]?.payload ?? {}) as Said;
+  // 一一对应 (朱总 2026-12-03): each machine's own photos and videos are the files put into its own box (`own`);
+  // everything else was uploaded for the whole ERTH
+  const ownOf = (assetId: string) => uniqueMedia(((evs.find((e) => e.assetId === assetId)?.attachments as Att[] | null) ?? []).filter((a) => a.own));
+  const papers = uniqueMedia(evs.flatMap((e) => (e.attachments as Att[] | null) ?? []).filter((a) => !a.own));
   const state = issued ? await editState(await currentEmployee(), "ER", issued.serviceOrder) : null;
   const ro = !!issued && !state!.editable, editNo = issued?.no;
   const self = issued ? `${self0}${self0.includes("?") ? "&" : "?"}doc=${issued.no}` : self0;
@@ -37,11 +43,11 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
       const me = await currentEmployee();
       const key = (k: string, i: number) => (i === 0 ? k : `${k}__${codes[i]}`); // a server action may capture values, never a function
       if (editNo) { // an issued ERTH: only what it says is corrected
-        await amendReceiving({ no: editNo, actorCode: me.code, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)) })), attachments: atts(f) });
+        await amendReceiving({ no: editNo, actorCode: me.code, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), attachments: mediaOf(f.get(key("media", i)), "ER_PHOTO") })), attachments: atts(f) });
         return { ok: editNo, to: self };
       }
       const picked = f.getAll("assetCode").map(String);
-      const items = codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), serialChecked: f.get(key("serialChecked", i)) === "on" })).filter((x) => picked.includes(x.assetCode));
+      const items = codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), serialChecked: f.get(key("serialChecked", i)) === "on", attachments: mediaOf(f.get(key("media", i)), "ER_PHOTO") })).filter((x) => picked.includes(x.assetCode));
       const unchecked = items.find((x) => !x.serialChecked);
       if (unchecked) throw new Error(`SERIAL_NOT_CHECKED:${unchecked.assetCode}`);
       const ev = await receiveEquipment({ serviceOrderNo: no, items, actorCode: me.code, receivedAt: str(f, "receivedAt") ? new Date(str(f, "receivedAt")!) : undefined, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), attachments: atts(f) });
@@ -56,7 +62,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
           <Grid>
             <Field label={u("sender")}><input name="sender" defaultValue={head.sender ?? ""} className={inputCls} /></Field>
             <Field label={u("receivedAt")}><input name="receivedAt" type="datetime-local" disabled={!!issued} defaultValue={issued ? local(evs[0]?.occurredAt ?? issued.issuedAt) : now} className={inputCls} /></Field>
-            <Field label={u("photoRefs")}><input name="photoRefs" defaultValue={head.photoRefs ?? ""} className={inputCls} /></Field>
+            {issued && head.photoRefs && <Field label={u("photoRefs")}><input name="photoRefs" defaultValue={head.photoRefs} className={inputCls} /></Field>}
             <Field label={u("handling")}><input name="handlingRestrictions" defaultValue={head.handlingRestrictions ?? ""} className={inputCls} /></Field>
           </Grid>
         </Card>
@@ -74,10 +80,11 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
               <Field label={`${u("conditionArrival")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("condition", i)} rows={4} defaultValue={issued ? said(l.assetId).condition ?? "" : undefined} className={inputCls} /></Field>
               <Field label={`${u("customerFault")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("fault", i)} rows={2} defaultValue={issued ? said(l.assetId).fault ?? "" : order.reportedSymptom ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
             </Grid>
+            <div className="mt-3"><MediaBox name={key("media", i)} kept={issued ? ownOf(l.assetId) : []} title={`${u("erMachineMedia")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} hint={u("erMachineMediaHint")} prefix="er" readOnly={ro} /></div>
           </Card>
         ))}
         <span hidden>{t("asset")}</span>
-        {issued && <ReportFiles files={evs.flatMap((e) => (e.attachments as { name: string; url: string }[] | null) ?? []).filter((x, i, a) => a.findIndex((y) => y.url === x.url) === i)} title={u("attachments")} />}
+        {issued && <ReportFiles files={papers} title={u("erPapers")} />}
       </fieldset></form>
     </StepPage>
   );

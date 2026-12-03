@@ -121,7 +121,8 @@ export async function amendInspection(input: {
 /** ERTH — its content lives on the machines' RECEIVED_WORKSHOP events, one per machine taken in */
 export async function amendReceiving(input: {
   no: string; actorCode: string; sender?: string; photoRefs?: string; handlingRestrictions?: string;
-  items: { assetCode: string; accessories?: string; condition?: string; fault?: string }[]; attachments?: Att[];
+  /** `attachments` of an item: photos added to that machine (kept as its own); `attachments`: papers added to the whole ERTH */
+  items: { assetCode: string; accessories?: string; condition?: string; fault?: string; attachments?: Att[] }[]; attachments?: Att[];
 }) {
   const doc = await prisma.document.findUniqueOrThrow({ where: { no: input.no }, include: { serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } });
   if (doc.type !== "ER" || doc.voidedAt) throw new Error(`REPORT_LOCKED:${input.no}`);
@@ -139,7 +140,10 @@ export async function amendReceiving(input: {
     const d = changed(old, now);
     if (d.accessories && usedOnDn) throw new Error(`ERTH_ACCESSORIES_ON_DN:${doc.no}`);
     for (const k of Object.keys(d)) diff[["sender", "photoRefs", "handlingRestrictions"].includes(k) ? k : `${ev.asset.code}.${k}`] = d[k];
-    const files = input.attachments?.length ? [...((ev.attachments as Att[] | null) ?? []), ...input.attachments] : undefined;
+    // files are added, never taken away: the machine's own photos to its own record, the ERTH's papers to every machine's
+    const more = [...(it?.attachments ?? []).map((a) => ({ ...a, own: true })), ...(input.attachments ?? [])];
+    const files = more.length ? [...((ev.attachments as Att[] | null) ?? []), ...more] : undefined;
+    if (it?.attachments?.length) diff[`${ev.asset.code}.photos`] = [null, it.attachments.length];
     if (Object.keys(d).length || files) updates.push({ id: ev.id, summary: `${now.condition ?? old.condition ?? ""}${(now.fault ?? old.fault) ? ` · ${now.fault ?? old.fault}` : ""}`, payload: { ...old, ...now, ...(d.accessories ? { accessoryList: parseAccessories(now.accessories ?? undefined) } : {}), amendedAt: new Date() } as unknown as Prisma.InputJsonValue, attachments: files as unknown as Prisma.InputJsonValue | undefined });
   }
   if (input.attachments?.length) diff.attachments = [0, input.attachments.length];

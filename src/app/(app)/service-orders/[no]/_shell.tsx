@@ -11,6 +11,8 @@ import { getServiceOrder } from "@/server/slm";
 import { prisma } from "@/lib/db";
 import { Flash } from "@/components/Flash";
 import { UploadRecognize } from "@/components/UploadRecognize";
+import { MediaBox } from "@/components/MediaBox";
+import { mediaOf, type Att } from "@/lib/media";
 import { FormMemory } from "@/components/FormMemory";
 import { AssetTriple, FaultText, PageHeader, Tag, btnGhost, btnPrimary } from "@/components/ui";
 import { OrderStatusBadge } from "@/components/StatusBadge";
@@ -71,7 +73,9 @@ export async function OrderBrief({ order }: { order: StepSubject }) {
   );
 }
 
-export async function StepPage({ order, title, badge, formId = "f", kind, uploadTitle, uploadHint, lineFields, context, dictate, brief, saveLabel, extraActions, ok, error, notice, here, children }: {
+export async function StepPage({ order, title, badge, formId = "f", kind, uploadTitle, uploadHint, lineFields, context, dictate, brief, media, mediaHint, saveLabel, extraActions, ok, error, notice, here, children }: {
+  /** 照片、视频和附件 (朱总 2026-12-03): the form's own media box — what the record already keeps is shown, more is added; posted as `media` and read by atts() */
+  media?: Att[]; mediaHint?: string;
   /** the document number this page is about, when the path alone does not say it (the chain marks it "this page") */ here?: string[];
   order: StepSubject; title: React.ReactNode; badge?: React.ReactNode; formId?: string; kind?: RecognizeKind; uploadTitle?: string; uploadHint?: string; lineFields?: Record<string, string>; context?: string; dictate?: boolean; /** show 这台设备的底细 for the first machine (field forms) */ brief?: boolean;
   saveLabel: string; extraActions?: React.ReactNode; ok?: string; error?: string; notice?: string; children: React.ReactNode;
@@ -95,6 +99,7 @@ export async function StepPage({ order, title, badge, formId = "f", kind, upload
       <OrderBrief order={order} />
       <FormMemory formId={formId} />
       {kind && uploadTitle && <UploadRecognize kind={kind} formId={formId} title={uploadTitle} hint={uploadHint ?? ""} lineFields={lineFields} context={ctx} dictate={dictate} />}
+      {kind && media && <MediaBox name="media" form={formId} kept={media} hint={mediaHint} prefix={kind.slice(0, 10)} />}
       {!(kind && uploadTitle) && ctx && <div data-ai-context hidden>{ctx}</div>}
       {card && <AssetBrief brief={card} open={false} />}
       {children}
@@ -106,9 +111,12 @@ export function NumTag({ children }: { children: React.ReactNode }) {
   return <Tag><span className="font-mono">{children}</span></Tag>;
 }
 
-/** Attachments JSON posted by the upload box. */
+/** Attachments posted with the form: what the upload-and-read box stored, and what was added in the media box (照片、视频和附件). */
 export function atts(f: FormData): { name: string; url: string; kind: string }[] {
-  try { return JSON.parse(String(f.get("attachments") || "[]")); } catch { return []; }
+  let read: { name: string; url: string; kind: string }[] = [];
+  try { read = JSON.parse(String(f.get("attachments") || "[]")); } catch { /* none */ }
+  const added = mediaOf(f.get("media")).map((a) => ({ name: a.name, url: a.url, kind: a.kind ?? "PHOTO" }));
+  return [...read, ...added.filter((a) => !read.some((x) => x.url === a.url))];
 }
 export const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v || undefined; };
 export const num = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v ? Number(v) : undefined; };

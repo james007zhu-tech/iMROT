@@ -13,6 +13,7 @@
  * Accounts are opened by the MD or purchasing (decision 6 of 11-30); the person sets their own password through a
  * one-time link — nobody at DCiT sets or sees it. Not built yet: progress on the POTH, delivery notes, invoices.
  */
+import { intakeMediaOf } from "@/server/slm-docs";
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -92,8 +93,31 @@ export async function partnerInquiries(me: Me) {
   return rows.map((q) => view(q, me));
 }
 export async function partnerInquiry(me: Me, no: string) {
-  const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, select: PICK });
-  return q ? view(q, me) : null;
+  const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, select: { ...PICK, serviceOrderId: true } });
+  return q ? { ...view(q, me), photos: await photosOf(q) } : null;
+}
+/**
+ * 带着接收时的照片出去，一一对应 (朱总 2026-12-03): the photos the partner sees with each machine of an inquiry — once
+ * the machines are handed over, exactly what the hand-over recorded; before that (the inquiry was written first), each
+ * machine's own intake photos. Machine photos only: never a paper of the customer.
+ */
+type Photo = { name: string; url: string };
+async function photosOf(q: { handover: Prisma.JsonValue; lines: Prisma.JsonValue; serviceOrderId: string | null }): Promise<Record<string, Photo[]>> {
+  const h = q.handover as unknown as Handover | null, out: Record<string, Photo[]> = {};
+  if (h?.items?.length) { for (const it of h.items) out[it.assetCode] = (it.photos ?? []).map((p) => ({ name: p.name, url: p.url })); return out; }
+  const codes = ((q.lines as { assetCode?: string }[] | null) ?? []).map((l) => l?.assetCode).filter((c): c is string => !!c);
+  if (!codes.length) return out;
+  const assets = await prisma.asset.findMany({ where: { code: { in: codes } }, select: { id: true, code: true } });
+  const media = await intakeMediaOf(prisma, assets.map((a) => a.id), q.serviceOrderId);
+  for (const a of assets) out[a.code] = (media.get(a.id)?.files ?? []).map((p) => ({ name: p.name, url: p.url }));
+  return out;
+}
+/** May this partner read this stored file? Only a photo that stands with a machine on one of their own inquiries. */
+export async function partnerMayRead(me: { supplierId: string }, name: string): Promise<boolean> {
+  const url = `/api/uploads/${name}`;
+  const mine = await prisma.purchaseInquiry.findMany({ where: { supplierId: me.supplierId, kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 300, select: { handover: true, lines: true, serviceOrderId: true } });
+  for (const q of mine) if (Object.values(await photosOf(q)).some((list) => list.some((p) => p.url === url))) return true;
+  return false;
 }
 type Row = Prisma.PurchaseInquiryGetPayload<{ select: typeof PICK }>;
 function view(q: Row, me: Me) {

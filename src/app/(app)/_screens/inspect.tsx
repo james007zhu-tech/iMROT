@@ -90,7 +90,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
   }
   return (
     <StepPage order={order} title={issued ? <>{u("doc_INTH")} <span className="font-mono">{issued.no}</span></> : u("step_inspect")} badge={issued ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={issued ? [issued.no] : undefined}
-      kind={ro ? undefined : "inspection"} uploadTitle={u("upInspectTitle")} uploadHint={u("upInspectHint")} dictate context={brief ? briefingText(brief, report) : undefined} lineFields={issued ? undefined : { kind: "nk", sku: "ns", description: "nd", descriptionLocal: "nl", qty: "nq", unit: "nu" }} saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined}
+      kind={ro ? undefined : "inspection"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintInspect")} uploadTitle={u("upInspectTitle")} uploadHint={u("upInspectHint")} dictate context={brief ? briefingText(brief, report) : undefined} lineFields={issued ? undefined : { kind: "nk", sku: "ns", description: "nd", descriptionLocal: "nl", qty: "nq", unit: "nu" }} saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined}
       extraActions={issued ? <a href={`/api/documents/${issued.no}/render?format=pdf`} className={btnGhost}>PDF</a> : <button form="f" name="draft" value="1" formNoValidate className={btnGhost}>{u("saveDraft")}</button>}>
       {gaps.length > 0 && <Alert>{u("gapsTitle")} {gaps.map((g) => u(g.key, { detail: g.detail ?? "" })).join("；")}</Alert>}
       {!issued && standing.size > 0 && <p className="rounded-lg border border-hair bg-white px-3 py-2 text-sm">{u("inthStanding")} {[...standing.values()].map((n) => <Link key={n} href={`/doc/${n}`} className="mr-2 font-mono text-blue underline">{n}</Link>)}</p>}
@@ -152,7 +152,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
               </div>); })}
           </RevealRows>
         </Card>
-        {issued && <ReportFiles files={(issued.attachments as { name: string; url: string }[] | null) ?? []} title={u("attachments")} />}
+        {issued && ro && <ReportFiles files={(issued.attachments as { name: string; url: string }[] | null) ?? []} title={u("mediaAndFiles")} />}
       </fieldset></form>
     </StepPage>
   );
