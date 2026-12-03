@@ -6,6 +6,12 @@
   "note": "the serial number is stamped into the No. box: low contrast, uneven; the plate is a quarter of the picture and tilted"
  },
  {
+  "id": "hard-tiny",
+  "file": "hard-tiny.jpg",
+  "serial": "K7-3391056",
+  "note": "the plate is a tenth of the picture's width and the number is stamped: scaled down for the first reading it is a smudge"
+ },
+ {
   "id": "hard-far",
   "file": "hard-far.jpg",
   "serial": "3G-552107-A",

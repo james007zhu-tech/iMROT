@@ -1,30 +1,24 @@
 /**
- * 第二遍放大读序列号 (朱总 2026-12-03): when the first reading of a nameplate photo returns no serial number, the photo
- * is cut into enlargements, the contrast is raised, and the model is asked for the serial number alone. Words and
- * rules: src/lib/serial-zoom.ts. Costs one more call, only for a plate that came back without a number. Never throws:
- * no image library, no key, a model error — the first reading simply stands.
+ * 第二遍放大读序列号 (朱总 2026-12-03 "电机的序列号识别要更加积极准确"): when the first reading of a nameplate photo
+ * returns no serial number, the model is asked where the plate is, the plate is cut from the original pixels and
+ * enlarged with the contrast raised, and the model is asked for the serial number alone. Words, rules and the cutting:
+ * src/lib/serial-zoom.ts. Two more calls, only for a plate that came back without a number. Never throws: no image
+ * library, no key, a model error — the first reading simply stands.
  */
 import { complete, json } from "@/server/ai";
-import { ZOOM_ASK, ZOOM_SYSTEM, parseZoom, zoomBoxes } from "@/lib/serial-zoom";
+import { LOCATE_ASK, LOCATE_SYSTEM, ZOOM_ASK, ZOOM_SYSTEM, cutViews, parseBox, parseZoom } from "@/lib/serial-zoom";
 
-const SIDE = 1500;
-export async function zoomViews(bytes: Buffer): Promise<Buffer[]> {
-  const sharp = (await import("sharp")).default;
-  const upright = await sharp(bytes).rotate().toBuffer();
-  const meta = await sharp(upright).metadata();
-  const w = meta.width ?? 0, h = meta.height ?? 0;
-  if (w < 200 || h < 200) return [];
-  const clear = (b: Buffer | ReturnType<typeof sharp>) => (Buffer.isBuffer(b) ? sharp(b) : b).resize({ width: SIDE, height: SIDE, fit: "inside", withoutEnlargement: false }).normalise().sharpen().jpeg({ quality: 88 }).toBuffer();
-  const whole = await sharp(upright).resize({ width: SIDE, height: SIDE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
-  const cuts = await Promise.all(zoomBoxes(w, h).map((box) => clear(sharp(upright).extract(box))));
-  return [whole, ...cuts];
-}
+const img = (b: Buffer) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b.toString("base64") } });
 export async function zoomSerial(image: { mediaType: string; bytes: Buffer }): Promise<{ serial: string; certain: boolean; label?: string; doubt?: string } | null> {
   if (!process.env.ANTHROPIC_API_KEY || process.env.SERIAL_ZOOM === "off" || !/^image\/(jpeg|png|webp)$/.test(image.mediaType)) return null;
   try {
-    const views = await zoomViews(image.bytes);
-    if (!views.length) return null;
-    const content = [...views.map((b) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: b.toString("base64") } })), { type: "text", text: ZOOM_ASK }];
-    return parseZoom(json(await complete(ZOOM_SYSTEM, [{ role: "user", content }], 1200)));
+    const sharp = (await import("sharp")).default;
+    const upright = await sharp(image.bytes).rotate().toBuffer();
+    const meta = await sharp(upright).metadata(), w = meta.width ?? 0, h = meta.height ?? 0;
+    if (w < 200 || h < 200) return null;
+    const whole = await sharp(upright).resize({ width: 1500, height: 1500, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
+    const box = await complete(LOCATE_SYSTEM, [{ role: "user", content: [img(whole), { type: "text", text: LOCATE_ASK }] }], 300).then((t) => parseBox(json(t))).catch(() => null);
+    const views = await cutViews(sharp, upright, w, h, box);
+    return parseZoom(json(await complete(ZOOM_SYSTEM, [{ role: "user", content: [img(whole), ...views.map(img), { type: "text", text: ZOOM_ASK }] }], 1200)));
   } catch (e) { console.warn(`[serial-zoom] second look failed: ${(e as Error).message.slice(0, 160)}`); return null; }
 }
