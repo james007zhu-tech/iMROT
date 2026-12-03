@@ -26,7 +26,8 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   type Said = { sender?: string; photoRefs?: string; handlingRestrictions?: string; accessories?: string; condition?: string; fault?: string };
   const said = (assetId: string) => (evs.find((e) => e.assetId === assetId)?.payload ?? {}) as Said;
   const head = (evs[0]?.payload ?? {}) as Said;
-  // 一一对应 (朱总 2026-12-03): each machine's own photos and videos are the files put into its own box (`own`);
+  // 一一对应 (朱总 2026-12-03): each machine's own photos and videos are the files put into its own box (`own`, posted
+  // as `mphotos…` — not `media`, which atts() reads as the papers of the whole form);
   // everything else was uploaded for the whole ERTH
   const ownOf = (assetId: string) => uniqueMedia(((evs.find((e) => e.assetId === assetId)?.attachments as Att[] | null) ?? []).filter((a) => a.own));
   const papers = uniqueMedia(evs.flatMap((e) => (e.attachments as Att[] | null) ?? []).filter((a) => !a.own));
@@ -43,11 +44,11 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
       const me = await currentEmployee();
       const key = (k: string, i: number) => (i === 0 ? k : `${k}__${codes[i]}`); // a server action may capture values, never a function
       if (editNo) { // an issued ERTH: only what it says is corrected
-        await amendReceiving({ no: editNo, actorCode: me.code, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), attachments: mediaOf(f.get(key("media", i)), "ER_PHOTO") })), attachments: atts(f) });
+        await amendReceiving({ no: editNo, actorCode: me.code, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })), attachments: atts(f) });
         return { ok: editNo, to: self };
       }
       const picked = f.getAll("assetCode").map(String);
-      const items = codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), serialChecked: f.get(key("serialChecked", i)) === "on", attachments: mediaOf(f.get(key("media", i)), "ER_PHOTO") })).filter((x) => picked.includes(x.assetCode));
+      const items = codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), serialChecked: f.get(key("serialChecked", i)) === "on", attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })).filter((x) => picked.includes(x.assetCode));
       const unchecked = items.find((x) => !x.serialChecked);
       if (unchecked) throw new Error(`SERIAL_NOT_CHECKED:${unchecked.assetCode}`);
       const ev = await receiveEquipment({ serviceOrderNo: no, items, actorCode: me.code, receivedAt: str(f, "receivedAt") ? new Date(str(f, "receivedAt")!) : undefined, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), attachments: atts(f) });
@@ -80,7 +81,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
               <Field label={`${u("conditionArrival")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("condition", i)} rows={4} defaultValue={issued ? said(l.assetId).condition ?? "" : undefined} className={inputCls} /></Field>
               <Field label={`${u("customerFault")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("fault", i)} rows={2} defaultValue={issued ? said(l.assetId).fault ?? "" : order.reportedSymptom ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
             </Grid>
-            <div className="mt-3"><MediaBox name={key("media", i)} kept={issued ? ownOf(l.assetId) : []} title={`${u("erMachineMedia")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} hint={u("erMachineMediaHint")} prefix="er" readOnly={ro} /></div>
+            <div className="mt-3"><MediaBox name={key("mphotos", i)} kept={issued ? ownOf(l.assetId) : []} title={`${u("erMachineMedia")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} hint={u("erMachineMediaHint")} prefix="er" readOnly={ro} /></div>
           </Card>
         ))}
         <span hidden>{t("asset")}</span>
