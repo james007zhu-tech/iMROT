@@ -147,3 +147,53 @@ export async function looseDocsOf(assetId: string) {
   const drafts = await prisma.inspection.findMany({ where: { assetId, serviceOrderId: null, draft: true }, select: { no: true, inspectedAt: true } });
   return [...ev.map((e) => ({ no: e.sourceDocNo!, type: e.type === "INSPECTED" ? "IN" : "ER", at: e.occurredAt, summary: e.summary, draft: false })), ...drafts.map((d) => ({ no: d.no, type: "IN", at: d.inspectedAt, summary: "", draft: true }))];
 }
+
+/**
+ * 设备的三类照片 (朱总 2026-12-03 "设备档案这一个页面里边也应该有图片，而且必须包括三个主题"): the nameplate (ratings and
+ * serial number), the machine as a whole, and where it stands — in its cabinet, on its line, in the plant. Each has its
+ * place on the machine's page; photos are added by who files machines (MD, Sales, engineers) and moved when they stand
+ * in the wrong place; never removed. Kept in Asset.photos [{url, kind, name}]; the first nameplate photo also becomes
+ * the machine's nameplate photo when it has none.
+ */
+export const ASSET_PHOTOS = ["NAMEPLATE", "OVERVIEW", "LOCATION"] as const; // OVERVIEW: the kind the 20,000 whole-machine photos taken over from the old system already carry
+const PHOTO_KINDS = [...ASSET_PHOTOS, "OTHER"];
+type Shot = { url: string; kind?: string; name?: string };
+/** Every photo the machine's file holds, each once: the photo column, what the new-machine form stored, and the nameplate photo itself. */
+export function assetShots(a: { photos: Prisma.JsonValue | null; configuration: Prisma.JsonValue | null; nameplatePhoto: string | null }): Shot[] {
+  const own = (Array.isArray(a.photos) ? a.photos : []) as Shot[];
+  const filed = ((a.configuration as { photos?: Shot[] } | null)?.photos ?? []) as Shot[];
+  const all = [...own, ...(Array.isArray(filed) ? filed : []), ...(a.nameplatePhoto ? [{ url: a.nameplatePhoto, kind: "NAMEPLATE", name: "nameplate" }] : [])].filter((x) => x && typeof x.url === "string");
+  return all.filter((x, i) => all.findIndex((y) => y.url === x.url) === i);
+}
+export async function addAssetPhotos(input: { assetCode: string; actorCode: string; kind: string; files: { name: string; url: string }[] }) {
+  if (!PHOTO_KINDS.includes(input.kind)) throw new Error("PHOTO_KIND");
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
+  const a = await prisma.asset.findUniqueOrThrow({ where: { code: input.assetCode } });
+  const have = assetShots(a);
+  const fresh = input.files.filter((f) => /^\/api\/uploads\/[A-Za-z0-9._-]+$/.test(f.url) && !have.some((x) => x.url === f.url)).map((f) => ({ url: f.url, kind: input.kind, name: f.name }));
+  if (!fresh.length) throw new Error("PHOTO_NEEDS_FILE");
+  const plate = input.kind === "NAMEPLATE" && !a.nameplatePhoto ? fresh.find((f) => /\.(jpe?g|png|webp)$/i.test(f.url))?.url : undefined;
+  await prisma.$transaction(async (tx) => {
+    await tx.asset.update({ where: { id: a.id }, data: { photos: [...((Array.isArray(a.photos) ? a.photos : []) as Shot[]), ...fresh] as Prisma.InputJsonValue, ...(plate ? { nameplatePhoto: plate } : {}) } });
+    await audit(actor.id, "ASSET_PHOTO_ADD", a.code, { kind: input.kind, n: fresh.length }, tx);
+  });
+  return fresh.length;
+}
+export async function moveAssetPhoto(input: { assetCode: string; actorCode: string; url: string; kind: string }) {
+  if (!PHOTO_KINDS.includes(input.kind)) throw new Error("PHOTO_KIND");
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
+  const a = await prisma.asset.findUniqueOrThrow({ where: { code: input.assetCode } });
+  const own = (Array.isArray(a.photos) ? a.photos : []) as Shot[], cfg = (a.configuration ?? {}) as { photos?: Shot[] } & Record<string, unknown>;
+  const was = assetShots(a).find((x) => x.url === input.url);
+  if (!was) throw new Error("PHOTO_NOT_FOUND");
+  if (was.kind === input.kind) return;
+  const set = (list: Shot[]) => list.map((x) => (x.url === input.url ? { ...x, kind: input.kind } : x));
+  // a photo that so far stood only as "the nameplate photo" gets its own entry, so the new place is remembered
+  const inList = own.some((x) => x.url === input.url) || (cfg.photos ?? []).some((x) => x.url === input.url);
+  await prisma.$transaction(async (tx) => {
+    await tx.asset.update({ where: { id: a.id }, data: { photos: (inList ? set(own) : [...own, { url: input.url, kind: input.kind, name: was.name }]) as Prisma.InputJsonValue, ...(Array.isArray(cfg.photos) ? { configuration: { ...cfg, photos: set(cfg.photos) } as Prisma.InputJsonValue } : {}), ...(a.nameplatePhoto === input.url && input.kind !== "NAMEPLATE" ? { nameplatePhoto: null } : {}) } });
+    await audit(actor.id, "ASSET_PHOTO_MOVE", a.code, { from: was.kind ?? null, to: input.kind }, tx);
+  });
+}

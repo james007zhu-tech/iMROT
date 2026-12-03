@@ -112,3 +112,42 @@ export async function authorizeReveal(actorCode: string, password: string, custo
   if (!verifyPassword(password, actor.passwordHash)) throw new Error("WRONG_PASSWORD");
   await audit(actor.id, "CONTACT_REVEAL", customerCode, {});
 }
+
+/**
+ * 客户的三份文件 (朱总 2026-12-03 "客户的信息的首页必须得有一个地方放着这三份文件的 PDF 或者图片版本"): the company
+ * certificate (DBD), the VAT registration (ภ.พ.20) and the first page of the bank book each have their place on the
+ * customer's page; a paper is added to its place at any time by who looks after the customer, and one that stands in
+ * the wrong place is moved. Papers are never removed. Kept in Customer.files [{name, url, kind}].
+ */
+export const CUSTOMER_PAPERS = ["DBD", "PP20", "BANK_BOOK"] as const;
+const PAPER_KINDS = [...CUSTOMER_PAPERS, "BILLING", "OTHER"];
+type Paper = { name: string; url: string; kind: string };
+async function paperActor(code: string, actorCode: string) {
+  const actor = await actorWith(actorCode, can.customers);
+  const { ownCustomers } = await import("@/server/scope");
+  const c = await prisma.customer.findFirst({ where: { AND: [{ code }, await ownCustomers(actor)] }, select: { id: true, code: true, files: true } });
+  if (!c) throw new Error("NO_PERMISSION");
+  return { actor, c, files: ((c.files as Paper[] | null) ?? []) };
+}
+export async function addCustomerFiles(input: { code: string; actorCode: string; kind: string; files: { name: string; url: string }[] }) {
+  if (!PAPER_KINDS.includes(input.kind)) throw new Error("PAPER_KIND");
+  const { actor, c, files } = await paperActor(input.code, input.actorCode);
+  const fresh = input.files.filter((f) => /^\/api\/uploads\/[A-Za-z0-9._-]+$/.test(f.url) && !files.some((x) => x.url === f.url)).map((f) => ({ name: f.name, url: f.url, kind: input.kind }));
+  if (!fresh.length) throw new Error("PAPER_NEEDS_FILE");
+  await prisma.$transaction(async (tx) => {
+    await tx.customer.update({ where: { id: c.id }, data: { files: [...files, ...fresh] as Prisma.InputJsonValue } });
+    await audit(actor.id, "CUSTOMER_FILE_ADD", c.code, { kind: input.kind, files: fresh.map((f) => f.name) }, tx);
+  });
+  return fresh.length;
+}
+export async function moveCustomerFile(input: { code: string; actorCode: string; url: string; kind: string }) {
+  if (!PAPER_KINDS.includes(input.kind)) throw new Error("PAPER_KIND");
+  const { actor, c, files } = await paperActor(input.code, input.actorCode);
+  const f = files.find((x) => x.url === input.url);
+  if (!f) throw new Error("PAPER_NOT_FOUND");
+  if (f.kind === input.kind) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.customer.update({ where: { id: c.id }, data: { files: files.map((x) => (x.url === input.url ? { ...x, kind: input.kind } : x)) as Prisma.InputJsonValue } });
+    await audit(actor.id, "CUSTOMER_FILE_MOVE", c.code, { file: f.name, from: f.kind, to: input.kind }, tx);
+  });
+}

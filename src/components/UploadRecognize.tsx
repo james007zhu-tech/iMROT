@@ -146,15 +146,24 @@ export function UploadRecognize({ kind, formId, title, hint, initial = [], lineF
           {msg && <span className={msg.tone === "ok" ? "text-blue" : "rounded border border-alert bg-alert/10 px-2 py-0.5 text-alert-ink"}>{msg.tone === "warn" ? "⚠ " : "✓ "}{msg.text}</span>}
         </div>
       )}
-      <AttachmentsField formId={formId} atts={atts} />
+      <AttachmentsField formId={formId} atts={atts} onRestore={setAtts} />
       {context && <div data-ai-context hidden>{context}</div>}{/* the same briefing serves the assistant button on this page */}
     </div>
   );
 }
 
 /** The box sits above the <form>, so the hidden input is attached with the HTML `form` attribute. */
-function AttachmentsField({ formId, atts }: { formId: string; atts: Att[] }) {
-  return <input type="hidden" name="attachments" form={formId} value={JSON.stringify(atts)} readOnly />;
+function AttachmentsField({ formId, atts, onRestore }: { formId: string; atts: Att[]; onRestore: (a: Att[]) => void }) {
+  // 朱总 2026-12-03 "原始的文件在系统里面没地方存储": a form that is put back from a draft (or comes back after a refused save)
+  // brings its files back in this field — the draft keeper writes it and fires `input`. The box takes them up again;
+  // without this the first re-render wrote "[]" over them and the record was saved without its papers.
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const on = () => { try { const v = JSON.parse(el.value || "[]") as Att[]; if (Array.isArray(v) && v.every((x) => x && typeof x.url === "string" && x.url.startsWith("/api/uploads/"))) onRestore(v); } catch { /* not ours */ } };
+    el.addEventListener("input", on); return () => el.removeEventListener("input", on);
+  }, [onRestore]);
+  return <input ref={ref} type="hidden" name="attachments" form={formId} value={JSON.stringify(atts)} readOnly />;
 }
 
 function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string, uncertain: boolean): boolean {

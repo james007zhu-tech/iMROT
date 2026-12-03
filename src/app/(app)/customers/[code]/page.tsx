@@ -12,7 +12,9 @@ import { isThaiTaxId } from "@/server/dbd";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { currentEmployee, grantReveal, revealActive } from "@/server/auth";
-import { addContact, addPlant, authorizeReveal } from "@/server/crm";
+import { addContact, addCustomerFiles, addPlant, authorizeReveal, moveCustomerFile } from "@/server/crm";
+import { FileSlots } from "@/components/FileSlots";
+import { mediaOf } from "@/lib/media";
 import { setPortalEntry } from "@/server/portal";
 import { sameSupplier } from "@/lib/supplier";
 import { PortalAccountButton } from "@/components/PortalAccountButton";
@@ -78,6 +80,14 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     await guarded(async () => { await mayChange(code); await addContact(code, { name: s("name") ?? "", title: s("title"), plantCode: s("plant"), phone: s("phone"), lineId: s("line"), email: s("email"), birthday: s("birthday"), portalLogin: s("login"), portalPassword: s("pw") }); }, `/customers/${code}`);
   }
   // 英文简称 (朱总 2026-11-29): the middle part of every download's file name
+  async function addPaper(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await mayChange(code); await addCustomerFiles({ code, actorCode: me.code, kind: String(f.get("kind") ?? ""), files: mediaOf(f.get("files")) }); }, `/customers/${code}`);
+  }
+  async function movePaper(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await mayChange(code); await moveCustomerFile({ code, actorCode: me.code, url: String(f.get("url") ?? ""), kind: String(f.get("kind") ?? "") }); }, `/customers/${code}`);
+  }
   async function setShort(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -149,8 +159,12 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           <Field label={t("phone")}><Value>{c.phone ?? "—"}</Value></Field>
           <Field label={u("shortNameLabel")}>{mayEdit ? <form action={setShort} data-nodraft className="flex gap-2"><input name="shortName" defaultValue={c.shortName ?? ""} placeholder={shortName(c.name) || c.code} maxLength={24} className={`${inputCls} font-mono`} /><button className={btnGhost}>{t("save")}</button></form> : <Value><span className="font-mono">{c.shortName || shortName(c.name) || c.code}</span></Value>}<span className="mt-1 block text-xs text-navy/60">{u("shortNameHint", { example: `QTTH…_${c.shortName || shortName(c.name) || c.code}_G120C.pdf` })}</span></Field>
         </Grid>
-        {full && files.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{files.map((f) => <a key={f.url} href={f.url} target="_blank" className="rounded-full border border-navy/35 bg-white px-2.5 py-0.5 font-semibold"><Icon name="doc" /> {f.kind} · {f.name}</a>)}</div>}
       </Card>
+      {/* 客户的三份文件 (朱总 2026-12-03): 公司注册证明、ภ.พ.20、银行存折首页 — each in its own place on the customer's first page */}
+      {full && <FileSlots title={`${u("customerPapers")} · ${files.length}`} prefix="customer" files={files}
+        slots={[{ kind: "DBD", label: u("paperDBD"), hint: u("paperDBDHint") }, { kind: "PP20", label: u("paperPP20"), hint: u("paperPP20Hint") }, { kind: "BANK_BOOK", label: u("paperBank"), hint: u("paperBankHint") }]}
+        other={{ kind: "OTHER", label: u("paperOther") }} add={mayEdit ? addPaper : undefined} move={mayEdit ? movePaper : undefined}
+        labels={{ missing: u("slotMissing"), addTo: u("paperAddTo"), save: u("paperSave"), moveTo: u("slotMoveTo"), move: u("slotMove"), pick: u("slotPick") }} />}
       <Card title={u("plants")}>
         <Table head={[u("plantCode"), u("plantName"), t("address"), u("accessNotes")]}>
           {c.plants.map((p) => <tr key={p.id}><td className="font-mono">{p.code}</td><td>{p.name}</td><td>{p.address ?? ""}</td><td>{p.accessNotes ?? ""}</td></tr>)}

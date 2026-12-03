@@ -13,7 +13,7 @@ import { mediaKindOf, type Att } from "@/lib/media";
 
 export function MediaBox({ name, form, kept = [], title, hint, prefix = "m", readOnly, required, via = "/api/uploads" }: {
   name: string; /** the form's id when the box stands outside its <form> */ form?: string; kept?: Att[]; title?: string; hint?: string; prefix?: string; readOnly?: boolean;
-  /** the form cannot be saved without at least one photo or video here */ required?: boolean; /** where kept files are read from (the partner portal reads through its own address) */ via?: string;
+  /** the form cannot be saved without at least one file here */ required?: boolean; /** where kept files are read from (the partner portal reads through its own address) */ via?: string;
 }) {
   const t = useTranslations("media");
   const [added, setAdded] = useState<Att[]>([]);
@@ -84,7 +84,7 @@ export function MediaBox({ name, form, kept = [], title, hint, prefix = "m", rea
       {!readOnly && <>
         <input ref={hidden} type="hidden" name={name} form={form} value={JSON.stringify(added)} readOnly />
         {/* a form that needs a photo is held back by the browser itself, in words, until one is there */}
-        {required && !shown.length && <input tabIndex={-1} aria-hidden required form={form} value="" onChange={() => undefined} onInvalid={(e) => (e.target as HTMLInputElement).setCustomValidity(t("needOne"))} className="pointer-events-none absolute h-px w-px opacity-0" />}
+        {required && !all.length && <input tabIndex={-1} aria-hidden required form={form} value="" onChange={() => undefined} onInvalid={(e) => (e.target as HTMLInputElement).setCustomValidity(t("needOne"))} className="pointer-events-none absolute h-px w-px opacity-0" />}
         <input ref={pick} type="file" multiple hidden accept="image/*,video/mp4,video/quicktime,.mov,.m4v,application/pdf,.docx,.xlsx,.txt,.csv" onChange={(e) => { send(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
         <input ref={cam} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { send(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
       </>}

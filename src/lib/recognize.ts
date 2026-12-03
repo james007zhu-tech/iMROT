@@ -30,7 +30,7 @@ const ENUM_FIELDS: Record<string, string[]> = { productionImpact: ["STOPPED", "D
 
 export const RECOGNIZE: Record<RecognizeKind, RecognizeSpec> = {
   asset: { attachKind: "NAMEPLATE", fields: { brand: "manufacturer, e.g. SIEMENS", series: "product series, e.g. SINAMICS S120", modelCode: "model / order number exactly as printed", serialNumber: "the maker's serial number exactly as printed. Plates name it in many ways: S/N, Ser. No., Serial No., No., Fabr.-Nr., Masch.-Nr., 出厂编号, 产品编号, 制造编号, 机号, 编号, หมายเลขเครื่อง — a number stamped or handwritten into such a box counts. Not the model / type, not a standard (GB/T, IEC), not a date", ratedPowerKw: "rated power kW, exactly as printed (keep a multiplier such as 2x4.0)", ratedVoltageV: "rated voltage V", ratedCurrentA: "rated current A", customerAssetNo: "customer's own asset tag if visible" } },
-  customer: { attachKind: "COMPANY_DOC", accept: ["DBD", "PP20", "BILLING"], strict: true, fields: { taxId: "13-digit Thai tax ID", branchCode: "5-digit branch code, 00000 = head office" } },
+  customer: { attachKind: "COMPANY_DOC", accept: ["DBD", "PP20", "BILLING", "BANK_BOOK"], strict: true, fields: { taxId: "13-digit Thai tax ID", branchCode: "5-digit branch code, 00000 = head office" } },
   /** The customer's inquiry (RFQ / e-mail / LINE message), purchase order or fault report: filed under its own kind (rule: inquiry files are found on the QTTH and in the customer's "historical inquiries"). */
   service: {
     attachKind: "INQUIRY",

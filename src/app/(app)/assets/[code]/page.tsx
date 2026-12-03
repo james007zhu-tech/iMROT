@@ -4,7 +4,9 @@ import { docTypeAllowed } from "@/server/scope";
 import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { LegacyDocs } from "@/components/LegacyDocs";
-import { confirmSerial, correctSerial, looseDocsOf, relinkDoc } from "@/server/asset-first";
+import { addAssetPhotos, assetShots, confirmSerial, correctSerial, looseDocsOf, moveAssetPhoto, relinkDoc } from "@/server/asset-first";
+import { FileSlots } from "@/components/FileSlots";
+import { mediaOf } from "@/lib/media";
 import { maskName } from "@/lib/mask";
 import { Card, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { reportsFor } from "@/lib/order-steps";
@@ -63,6 +65,14 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await correctSerial({ assetCode: code, actorCode: me.code, serialNumber: String(f.get("serial") ?? ""), reason: String(f.get("reason") ?? "") }); }, back);
   }
+  async function addShots(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await addAssetPhotos({ assetCode: code, actorCode: me.code, kind: String(f.get("kind") ?? ""), files: mediaOf(f.get("files")) }); }, back);
+  }
+  async function moveShot(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await moveAssetPhoto({ assetCode: code, actorCode: me.code, url: String(f.get("url") ?? ""), kind: String(f.get("kind") ?? "") }); }, back);
+  }
   async function relink(docNo: string, f: FormData) {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await relinkDoc({ docNo, orderNo: String(f.get("order") || "") || null, actorCode: me.code }); return docNo; }, back);
@@ -99,9 +109,8 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
   }
   const input = "w-full rounded border px-2 py-1.5 text-sm";
   const te = await getTranslations("eventType");
-  const lg = await getTranslations("legacy");
-  // 照片 (朱总 2026-11-25): the pictures taken over from the old system's 设备初始档案 — nameplates first
-  const photos = ((Array.isArray(asset.photos) ? asset.photos : []) as { url: string; kind?: string; name?: string }[]).sort((a, b) => (a.kind === "NAMEPLATE" ? 0 : 1) - (b.kind === "NAMEPLATE" ? 0 : 1));
+  // 照片: everything the file holds — taken over from the old system, stored by the new-machine form, added here
+  const shots = assetShots(asset), mayShoot = hasRole(me, "MD", "SALES", "ENGINEER");
   const locale = await getLocale();
   const fmt = (d: Date | null | undefined) => (d ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(d) : "—");
   const orders = Array.from(new Map(asset.orderLinks.map((l) => [l.serviceOrder.no, l.serviceOrder])).values());
@@ -151,8 +160,13 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
           <Field label={t("responsible")} value={asset.responsible ? `${asset.responsible.name} (${asset.responsible.code})` : undefined} />
           <Field label={t("installedAt")} value={fmt(asset.installedAt)} />
         </div>
-        {asset.nameplatePhoto && <img src={asset.nameplatePhoto} alt="nameplate" className="mt-3 max-h-48 rounded border" />}
       </Section>
+
+      {/* 设备的三类照片 (朱总 2026-12-03): 铭牌、整体、所在位置 — each in its own place, the empty ones said so */}
+      <FileSlots title={`${u("assetPhotos")} · ${shots.length}`} prefix="asset" files={shots}
+        slots={[{ kind: "NAMEPLATE", label: u("shotNameplate"), hint: u("shotNameplateHint") }, { kind: "OVERVIEW", label: u("shotOverview"), hint: u("shotOverviewHint") }, { kind: "LOCATION", label: u("shotLocation"), hint: u("shotLocationHint") }]}
+        other={{ kind: "OTHER", label: u("shotOther") }} add={mayShoot ? addShots : undefined} move={mayShoot ? moveShot : undefined}
+        labels={{ missing: u("slotMissing"), addTo: u("shotAddTo"), save: u("shotSave"), moveTo: u("slotMoveTo"), move: u("slotMove"), pick: u("slotPick") }} />
 
       <Section title={t("timeline")}>
         {asset.events.length === 0 && <p className="text-sm text-navy/70">{t("noEvents")}</p>}
@@ -254,13 +268,7 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
           })()}
         </Section>
       )}
-      {photos.length > 0 && (
-        <Card title={`${lg("pictures")} · ${photos.length}`}>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-            {photos.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border bg-white">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={f.url} alt={f.name ?? ""} loading="lazy" className="h-36 w-full object-cover" /><span className="block truncate px-2 py-1 text-xs text-navy/70">{lg(f.kind === "NAMEPLATE" ? "picNameplate" : "picOverview")}</span></a>)}
-          </div>
-        </Card>
-      )}
+
       <LegacyDocs me={me} where={{ assetId: asset.id }} more={`/documents/legacy?asset=${asset.code}`} />
     </div>
   );

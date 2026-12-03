@@ -47,7 +47,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ fields: {}, uncertain: [], usedModel: false, notes: "read-failed", attachments: saved });
     }
     const kindLabel = r.docKind && RECOGNIZE[kind].accept?.includes(r.docKind.toUpperCase()) ? r.docKind.toUpperCase() : RECOGNIZE[kind].attachKind;
-    return NextResponse.json({ ...r, attachments: saved.map((f) => ({ ...f, kind: kindLabel })) });
+    // each file under its own kind when the reading told them apart (DBD, PP20 and the bank book handed over together)
+    const ok = (k?: string) => (k && RECOGNIZE[kind].accept?.includes(k) ? k : undefined);
+    return NextResponse.json({ ...r, attachments: saved.map((f, i) => ({ ...f, kind: ok(r.fileKinds?.[i]) ?? (r.fileKinds ? RECOGNIZE[kind].attachKind : kindLabel) })) });
   } catch (e) {
     return NextResponse.json({ error: errorCode(e) }, { status: errorStatus(e) });
   }

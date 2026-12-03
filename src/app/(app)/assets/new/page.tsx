@@ -9,6 +9,8 @@ import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { Flash } from "@/components/Flash";
 import { UploadRecognize } from "@/components/UploadRecognize";
+import { MediaBox } from "@/components/MediaBox";
+import { mediaOf } from "@/lib/media";
 import { FormMemory } from "@/components/FormMemory";
 import { ModelPicker } from "@/components/ModelPicker";
 import { SerialInput } from "@/components/SerialInput";
@@ -62,7 +64,7 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
         customerAssetNo: txt("customerAssetNo"),
         installedAt: form.get("installedAt") ? new Date(String(form.get("installedAt"))) : undefined,
         nameplatePhoto: atts[0]?.url,
-        configuration: { ratedPowerKw: power.kw, axes: power.axes, ratedVoltageV: num("ratedVoltageV"), ratedCurrentA: num("ratedCurrentA"), options: txt("options"), photos: atts },
+        configuration: { ratedPowerKw: power.kw, axes: power.axes, ratedVoltageV: num("ratedVoltageV"), ratedCurrentA: num("ratedCurrentA"), options: txt("options"), photos: [...atts, ...mediaOf(form.get("shotOverview"), "OVERVIEW"), ...mediaOf(form.get("shotLocation"), "LOCATION")] },
         operatingConditions: { loadType: txt("loadType"), hoursPerDay: num("hoursPerDay"), environment: txt("environment"), grid: txt("grid") },
       });
       for (const rel of ["DRIVES", "INSTALLED_IN", "CONTROLLED_BY"] as const) {
@@ -124,6 +126,13 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
               </Field>
             ))}
           </Grid>
+        </Card>
+        {/* 设备的三类照片 (朱总 2026-12-03): the nameplate went into the box at the top; the whole machine and where it stands go here */}
+        <Card title={u("assetPhotos")}>
+          <div className="grid gap-3 md:grid-cols-2">
+            <MediaBox name="shotOverview" title={u("shotOverview")} hint={u("shotOverviewHint")} prefix="asset" />
+            <MediaBox name="shotLocation" title={u("shotLocation")} hint={u("shotLocationHint")} prefix="asset" />
+          </div>
         </Card>
       </form>
     </div>
