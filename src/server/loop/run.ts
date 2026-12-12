@@ -96,6 +96,17 @@ async function loadWorld(now: Date, config: LoopConfig): Promise<{ world: World;
   const statementCustomers = await prisma.customer.findMany({ where: { id: { in: statements.map((s) => s.customerId) } }, select: { id: true, name: true, monthlyStatement: true } });
   const customerById = new Map(statementCustomers.map((c) => [c.id, c]));
   const candidates = await prisma.candidate.findMany({ take: 200, select: { id: true, name: true, stage: true, contactedAt: true, talentPool: true, consentAt: true, retentionUntil: true, onboardDate: true, events: { where: { kind: "INTERVIEW" }, orderBy: { at: "desc" }, take: 1, select: { at: true, outcome: true, confirmedAt: true, result: true } } } });
+  const quoteLines = await prisma.quoteLine.findMany({
+    where: { serviceOrder: { status: "QUOTE_PENDING", quoteSentAt: { not: null } }, partId: { not: null }, unitCost: { not: null } },
+    take: 400,
+    select: { unitCost: true, unitPrice: true, serviceOrderId: true, part: { select: { lastCost: true } }, serviceOrder: { select: { no: true, quoteVersion: true, quoteValidUntil: true, quoteConfirmedAt: true, customer: { select: { name: true } } } } },
+  });
+  const milestones = await prisma.subcontractMilestone.findMany({ orderBy: { at: "desc" }, take: 300, select: { at: true, purchaseOrder: { select: { serviceOrderId: true } } } });
+  const lastMilestone = new Map<string, Date>();
+  for (const m of milestones) {
+    const id = m.purchaseOrder.serviceOrderId;
+    if (id && !lastMilestone.has(id)) lastMilestone.set(id, m.at);
+  }
   const loops = await prisma.loop.findMany({ where: { closedAt: null }, take: 500 });
   const decisions = await prisma.decisionRequest.findMany({ where: { status: { in: ["OPEN", "DECIDED"] } }, take: 200, orderBy: { createdAt: "desc" } });
 
@@ -130,7 +141,7 @@ async function loadWorld(now: Date, config: LoopConfig): Promise<{ world: World;
     })),
     repairs: orders.filter((o) => o.mode === "REPAIR" || o.mode === "PARTNER_REPAIR" || o.mode === "MAINTENANCE").map((o) => ({
       id: o.id, no: o.no, status: o.returnedToCustomerAt ? "RETURNED" : o.status, outsourced: o.mode === "PARTNER_REPAIR",
-      returnedAt: o.returnedToCustomerAt ? day(o.returnedToCustomerAt) : null, hasTestRecord: true, runningConfirmed: !!o.customerRunningConfirmedAt,
+      returnedAt: o.returnedToCustomerAt ? day(o.returnedToCustomerAt) : null, lastVendorUpdate: lastMilestone.get(o.id) ? day(lastMilestone.get(o.id)!) : null, hasTestRecord: true, runningConfirmed: !!o.customerRunningConfirmedAt,
       runningReplyOther: false, invoiced: o.status === "INVOICED", confirmedAt: o.customerRunningConfirmedAt ? day(o.customerRunningConfirmedAt) : null,
       arHoldReason: o.arHoldReason, collectionOpen: false, paid: false, engineerId: o.assigneeId,
     })),
@@ -150,6 +161,19 @@ async function loadWorld(now: Date, config: LoopConfig): Promise<{ world: World;
         id: s.id, no: s.no, party: c?.name ?? "", period: s.period, sentAt: s.sentAt ? day(s.sentAt) : (s.confirmStatus === "SENT" ? day(s.issuedAt) : null),
         replied: s.confirmStatus === "CONFIRMED" || s.confirmStatus === "DIFF_RESOLVED", monthly: !!c?.monthlyStatement, periodEnd: s.period.length === 4 ? `20${s.period.slice(0, 2)}-${s.period.slice(2, 4)}-28` : `${s.period}-28`,
       };
+    }),
+    costEvents: quoteLines.flatMap((l) => {
+      const oldCost = num(l.unitCost);
+      const newCost = num(l.part?.lastCost);
+      if (!(oldCost > 0) || !(newCost > 0) || Math.abs(newCost / oldCost - 1) < 0.005) return [];
+      const price = num(l.unitPrice);
+      const o = l.serviceOrder;
+      return [{
+        id: `${l.serviceOrderId}:${oldCost}:${newCost}`, orderId: l.serviceOrderId, orderNo: o.no, customerName: o.customer.name,
+        quoteVersion: o.quoteVersion, changeType: newCost > oldCost ? "COST_UP" : "COST_DOWN", oldCost, newCost, oldPrice: price,
+        newMargin: price > 0 ? (price - newCost) / price : 0, poPlaced: !!o.quoteConfirmedAt,
+        validUntil: o.quoteValidUntil ? day(o.quoteValidUntil) : null, detectedAt: now.toISOString(), noticed: false,
+      }];
     }),
     candidates: candidates.map((c) => {
       const iv = c.events[0];
