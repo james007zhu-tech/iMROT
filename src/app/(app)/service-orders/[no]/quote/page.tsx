@@ -158,6 +158,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
       {/* whoever may not change the quote reads it: the same form, its fields greyed (朱总 2026-11-30: every role opens the form, not an overview) */}
       <form id="f" action={save}><fieldset disabled={!edit && !items} className="contents">
         <Card title={u("quoteLines")}>
+          {/* 一台设备一个总价 (朱总 2026-12-12): several lines for one machine print as one priced row on the customer's papers */}
+          {!intl ? <p className="mb-2 text-xs text-slate">{u("quoteByMachineHint")}</p> : null}
           {(() => { // 缺成本: one red banner of its own, in every view that carries a cost column (MD Q2; Jessie 2026-11-18)
             if (partnerMode || (!seeCost && !estCol)) return null;
             const miss = lines.map((l, i) => (Number(l.qty) > 0 && l.unitCost == null && l.costRef == null && !(Number(partOf(l)?.lastCost ?? 0) > 0) ? i + 1 : 0)).filter(Boolean);

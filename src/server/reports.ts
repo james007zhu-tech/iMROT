@@ -3,6 +3,7 @@
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
 import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc } from "@/lib/quote-lead";
+import { orderInvoiceRows as invoiceRows, printedRows } from "@/server/quote-rows";
 import { isTestNo } from "@/lib/numbering";
 import { localIso } from "@/lib/dates";
 import { bankLines, type BankDetails } from "@/lib/bank";
@@ -144,10 +145,13 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
     const vatRate = tt ? EXPORT_VAT_RATE : Number(doc.entity.vatRate);
     const vat = o.vatAmount != null ? Number(o.vatAmount) : round2(subtotal * vatRate);
     const total = o.total != null ? Number(o.total) : round2(subtotal + vat);
+    // 一台设备一个总价 (朱总 2026-12-12): the customer's papers carry one priced row per machine — the work is listed in the
+    // description, the price is its total (src/lib/quote-group.ts). The lines themselves stay as typed.
+    const rows = printedRows(o.lines, o.assets.map((x) => x.asset));
     const priced = {
       // 客户单据编号: under the line on every paper that prices it — the customer matches our line to their own slip
-      L_NO: o.lines.map((l) => l.lineNo), L_DESC: o.lines.map((l) => withCustomerDoc(lines_(l.descriptionLocal && l.descriptionLocal !== l.description ? l.descriptionLocal : "", l.description), l.customerDocNo)),
-      L_ASSET: o.lines.map((l) => l.assetCode ?? ""), L_SKU: o.lines.map((l) => l.part?.sku ?? ""), L_QTY: o.lines.map((l) => String(Number(l.qty))), L_UNIT: o.lines.map((l) => l.unit), L_PRICE: o.lines.map((l) => money(l.unitPrice)), L_AMOUNT: o.lines.map((l) => money(l.amount)),
+      L_NO: rows.map((l) => l.lineNo), L_DESC: rows.map((l) => withCustomerDoc(l.both, l.customerDocNo)),
+      L_ASSET: rows.map((l) => l.assetCode ?? ""), L_SKU: rows.map((l) => l.sku ?? ""), L_QTY: rows.map((l) => String(l.qty)), L_UNIT: rows.map((l) => l.unit), L_PRICE: rows.map((l) => money(l.unitPrice)), L_AMOUNT: rows.map((l) => money(l.amount)),
       SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), CURRENCY: o.currency, TOTAL: money(total),
       TOTAL_WORDS_TH: thaiAmount(total, o.currency), TOTAL_WORDS_EN: englishAmount(total, o.currency),
     };
@@ -157,7 +161,7 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
       // carries (it is printed under the description only when the description does not say it); the place of delivery
       // does not repeat the customer's name from the top of the page
       const site = deliverTo(o.plant?.name, [c.name, c.nameLocal]);
-      return { ...party, ...priced, L_DESC: o.lines.map((l, i) => descWithSku(priced.L_DESC[i], l.part?.sku)), L_LEAD: o.lines.map((l) => leadCell(l.leadDays)), LEAD_TERMS: leadTerms(o.lines, o.assets.length > 0),
+      return { ...party, ...priced, L_DESC: rows.map((l, i) => descWithSku(priced.L_DESC[i], l.sku)), L_LEAD: rows.map((l) => leadCell(l.leadDays)), LEAD_TERMS: leadTerms(o.lines, o.assets.length > 0),
         ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), CUSTOMER_REF: o.customerRef ?? "—", OUR_CONTACT: lines_(owner.name, owner.phone), PAYMENT_TERMS: terms, DELIVERABLE_DOCS: docs,
         DELIVERY_TERMS: pj ? lines_(pj.name, `Delivered, installed and commissioned at ${o.plant?.name ?? c.name}${pj.dueDate ? `, by ${pj.dueDate}` : ""}`, `ส่งมอบ ติดตั้ง และทดสอบเดินเครื่อง ณ ${o.plant?.name ?? c.nameLocal ?? c.name}`) : tt ? lines_(incotermLine(tt), [tt.destPort, tt.destCountry].filter(Boolean).join(", ")) : lines_(site[0], site[1]),
         TO_PROCEED: `Please send your purchase order quoting ${o.no}.\nกรุณาส่งใบสั่งซื้อโดยอ้างอิงเลขที่ ${o.no}`,
@@ -372,7 +376,7 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
     case "IV": {
       const iv = await prisma.invoice.findUniqueOrThrow({ where: { no }, include: { taxInvoice: true, receipts: true } });
       const c = o!.customer; const e = doc.entity;
-      const lines: TiLine[] = (iv.taxInvoice?.lines as TiLine[] | undefined) ?? (await prisma.quoteLine.findMany({ where: { serviceOrderId: o!.id }, orderBy: { lineNo: "asc" } })).map((l) => ({ description: l.description, descriptionLocal: l.descriptionLocal ?? undefined, qty: Number(l.qty), unit: l.unit, unitPrice: Number(l.unitPrice), amount: Number(l.qty) * Number(l.unitPrice) }));
+      const lines: TiLine[] = (iv.taxInvoice?.lines as TiLine[] | undefined) ?? (await invoiceRows(o!.id)).map((l) => ({ description: withCustomerDoc(l.grouped ? l.both : l.description, l.customerDocNo), descriptionLocal: l.grouped ? undefined : l.descriptionLocal ?? undefined, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice, amount: l.amount }));
       const subtotal = iv.taxInvoice ? Number(iv.taxInvoice.subtotal) : round2(lines.reduce((s, l) => s + Number(l.amount), 0));
       const vatRate = iv.taxInvoice ? Number(iv.taxInvoice.vatRate) : Number(e.vatRate);
       const vat = iv.taxInvoice ? Number(iv.taxInvoice.vatAmount) : round2(subtotal * vatRate);

@@ -28,9 +28,9 @@ describe("工期 on the quotation (朱总 2026-12-12)", () => {
     expect(descWithSku("Bracket", null)).toBe("Bracket"); expect(descWithSku("Bracket", "  ")).toBe("Bracket");
   });
   it("does not repeat the customer's name as the place of delivery", () => {
-    expect(deliverTo(null, ["DINGHENG NEW MATERIALS COMPANY LIMITED"])).toEqual(["Delivered to your site", "ส่งถึงสถานที่ของท่าน"]);
-    expect(deliverTo("Dingheng New Materials Company Limited", ["DINGHENG NEW MATERIALS COMPANY LIMITED", null])[0]).toBe("Delivered to your site");
-    expect(deliverTo("Plant 2, Pluak Daeng", ["DINGHENG NEW MATERIALS COMPANY LIMITED"])).toEqual(["Delivered to your plant: Plant 2, Pluak Daeng", "ส่งถึงโรงงานของท่าน: Plant 2, Pluak Daeng"]);
+    expect(deliverTo(null, ["SAMPLE NEW MATERIALS COMPANY LIMITED"])).toEqual(["Delivered to your site", "ส่งถึงสถานที่ของท่าน"]);
+    expect(deliverTo("Sample New Materials Company Limited", ["SAMPLE NEW MATERIALS COMPANY LIMITED", null])[0]).toBe("Delivered to your site");
+    expect(deliverTo("Plant 2, Pluak Daeng", ["SAMPLE NEW MATERIALS COMPANY LIMITED"])).toEqual(["Delivered to your plant: Plant 2, Pluak Daeng", "ส่งถึงโรงงานของท่าน: Plant 2, Pluak Daeng"]);
   });
   it("prints the customer's own document number under the line, once", () => {
     expect(withCustomerDoc("直流调速器维修 / DC drive repair\nABB DCS800-S02-1190-05-0", "CGSQ202608000245")).toBe("直流调速器维修 / DC drive repair\nABB DCS800-S02-1190-05-0\nYour doc. no. CGSQ202608000245");

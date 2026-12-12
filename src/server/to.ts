@@ -18,6 +18,8 @@ import { assertBusinessClosure } from "@/lib/closure";
 import { audit } from "@/server/audit";
 import { declineInvoiceLines } from "@/server/decline";
 import { billsBeforeTax } from "@/lib/modes";
+import { orderInvoiceRows } from "@/server/quote-rows";
+import { withCustomerDoc } from "@/lib/quote-lead";
 
 export async function bocRate(currency: string, onOrBefore: Date): Promise<number> {
   if (currency === "CNY") return 1;
@@ -68,10 +70,13 @@ export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
   const currency = order.entity.localCurrency;
   if (order.currency !== currency) throw new Error(`tax invoice must be in ${currency}; order is in ${order.currency}`);
 
-  const lines = d.lines ?? feeLines ?? order.lines.map((l) => {
-    if (!l.descriptionLocal) throw new Error(`quote line ${l.lineNo} has no Thai description (descriptionLocal)`);
-    return { descriptionLocal: l.descriptionLocal, descriptionEn: l.description, qty: Number(l.qty), unit: l.unit, unitPrice: Number(l.unitPrice) };
-  });
+  for (const l of d.lines || feeLines ? [] : order.lines) if (!l.descriptionLocal) throw new Error(`quote line ${l.lineNo} has no Thai description (descriptionLocal)`);
+  // 一台设备一个总价 (朱总 2026-12-12 "报价单、发票，按照每一个设备的维修总价来报"): the tax invoice carries the same rows the
+  // quotation printed — one per machine, the work listed in the description, the customer's own document number under it —
+  // so the customer books it against the same entry of their ERP. Fixed here, at issue: a tax invoice already issued keeps its lines.
+  const lines = d.lines ?? feeLines ?? (await orderInvoiceRows(order.id)).map((l) => l.grouped
+    ? { descriptionLocal: withCustomerDoc(l.both, l.customerDocNo), qty: l.qty, unit: l.unit, unitPrice: l.unitPrice }
+    : { descriptionLocal: l.descriptionLocal!, descriptionEn: withCustomerDoc(l.description, l.customerDocNo), qty: l.qty, unit: l.unit, unitPrice: l.unitPrice });
   const vatRate = d.vatRate ?? Number(order.entity.vatRate);
   const t = totals(lines, vatRate);
   const fx = await bocRate(currency, issuedAt);
