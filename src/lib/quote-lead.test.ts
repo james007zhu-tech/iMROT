@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliverTo, descWithSku, leadCell, leadTerms } from "./quote-lead";
+import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc } from "./quote-lead";
 
 describe("工期 on the quotation (朱总 2026-12-12)", () => {
   it("prints the days in both languages, a dash when none was written", () => {
@@ -31,5 +31,10 @@ describe("工期 on the quotation (朱总 2026-12-12)", () => {
     expect(deliverTo(null, ["DINGHENG NEW MATERIALS COMPANY LIMITED"])).toEqual(["Delivered to your site", "ส่งถึงสถานที่ของท่าน"]);
     expect(deliverTo("Dingheng New Materials Company Limited", ["DINGHENG NEW MATERIALS COMPANY LIMITED", null])[0]).toBe("Delivered to your site");
     expect(deliverTo("Plant 2, Pluak Daeng", ["DINGHENG NEW MATERIALS COMPANY LIMITED"])).toEqual(["Delivered to your plant: Plant 2, Pluak Daeng", "ส่งถึงโรงงานของท่าน: Plant 2, Pluak Daeng"]);
+  });
+  it("prints the customer's own document number under the line, once", () => {
+    expect(withCustomerDoc("直流调速器维修 / DC drive repair\nABB DCS800-S02-1190-05-0", "CGSQ202608000245")).toBe("直流调速器维修 / DC drive repair\nABB DCS800-S02-1190-05-0\nYour doc. no. CGSQ202608000245");
+    expect(withCustomerDoc("电机重绕 / Motor rewinding\nCGSQ202611000057 · ATH26120013", "CGSQ202611000057")).not.toContain("Your doc. no."); // already in the wording
+    expect(withCustomerDoc("Repair", null)).toBe("Repair"); expect(withCustomerDoc("Repair", "  ")).toBe("Repair");
   });
 });

@@ -57,7 +57,7 @@ async function main() {
 
   console.log("2. quote at the 20 % floor, customer PO");
   const lines = [
-    { partSku: a.sku, description: a.name, descriptionLocal: a.nameLocal!, qty: 3, unit: "pcs", unitPrice: 38000, unitCost: 30000 },
+    { partSku: a.sku, description: a.name, descriptionLocal: a.nameLocal!, qty: 3, unit: "pcs", unitPrice: 38000, unitCost: 30000, customerDocNo: `CGSQ${stamp}` }, // 客户单据编号 (2026-12-12): follows the line to the delivery note
     { partSku: b.sku, description: b.name, descriptionLocal: b.nameLocal!, qty: 2, unit: "pcs", unitPrice: 11500, unitCost: 9000 },
     { description: "Shielded motor cable 4×10 mm²", descriptionLocal: "สายมอเตอร์ชีลด์ 4×10 ตร.มม.", qty: 50, unit: "m", unitPrice: 130, unitCost: 100 },
   ];
@@ -84,6 +84,8 @@ async function main() {
   await recordStockDoc({ actorCode: md.code, direction: "OUT", serviceOrderNo: o.no, lines: [{ partSku: cable.sku, qty: 50 }] });
   const dn = await issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), delivered: Object.fromEntries(plan.lines.map((l) => [l.key, l.expected - l.deliveredBefore])) });
   assert((await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } })).status === "IN_PROGRESS", `${dn.no} issued — not accepted before the customer signs`);
+  const dnDesc = ((await buildFields(dn.no)).values.L_DESC as string[]);
+  assert(dnDesc.filter((x) => x.includes(`Your doc. no. CGSQ${stamp}`)).length === 1, "送货单上，那一行下面印着客户自己的单据编号；别的行没有");
   await signDelivery({ no: dn.no, actorCode: md.code, signedBy: "Khun Buyer" });
   const acc = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } });
   assert(acc.status === "ACCEPTED" && !!acc.lockedAt, `${dn.no} signed → ACCEPTED and locked`);

@@ -44,6 +44,17 @@ async function main() {
   assert(saved[0].leadDays === null && saved[1].leadDays === 5, "报价页上清空就是清空，改了就是改了");
   const g = (await buildFields(o.no, "30")).values as Record<string, unknown>;
   assert(String(g.LEAD_TERMS).includes("Goods: counted from the receipt of your purchase order") && !String(g.LEAD_TERMS).includes("Repair work"), "只有货物行写了工期：只说货物从下单起算");
+
+  console.log("客户单据编号");
+  await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ ...lines[0], customerDocNo: " CGSQ202608000245 " }, { ...lines[1], customerDocNo: null }] });
+  const h = (await buildFields(o.no, "30")).values as Record<string, unknown>;
+  const d30 = h.L_DESC as string[];
+  assert(d30[0].endsWith("Your doc. no. CGSQ202608000245") && !d30[1].includes("Your doc. no."), "报价单：写了客户单据编号的那一行，下面印出来；没写的不印");
+  assert(((await buildFields(o.no, "31")).values.L_DESC as string[])[0].includes("CGSQ202608000245"), "订单确认书上同一行也有");
+  await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: lines.map(({ leadDays, ...l }) => { void leadDays; return l; }) });
+  assert((await prisma.quoteLine.findFirstOrThrow({ where: { serviceOrderId: o.id, lineNo: 1 } })).customerDocNo === "CGSQ202608000245", "别处重存报价行（不带这一格）：客户单据编号还在");
+  await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ ...lines[0], description: `${rewind}\nCGSQ202608000245`, customerDocNo: "CGSQ202608000245" }, lines[1]] });
+  assert(!((await buildFields(o.no, "30")).values.L_DESC as string[])[0].includes("Your doc. no."), "描述里已经写了这个编号：不印第二遍");
   console.log("QUOTE-LEAD PROBE OK");
 }
 main().catch((e) => { console.error(e.message ?? e); process.exit(1); }).finally(() => prisma.$disconnect());

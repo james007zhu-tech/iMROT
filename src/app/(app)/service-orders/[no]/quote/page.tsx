@@ -44,7 +44,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   for (const p of parts) { const sc = systemCost(fifo.get(p.id)); if (sc) { (p as { lastCost: unknown }).lastCost = sc.cost; batchOf.set(p.id, sc.batch); } }
   refreshIfStale(rate?.ageDays); // a missing or day-old BoC rate is fetched again in the background
   // No quote yet → start from what the inspections said the repair needs (parts with their last cost, labour in hours).
-  type Row = { assetCode?: string | null; partId?: string | null; partSku?: string; description: string; descriptionLocal?: string | null; qty: number | { toString(): string }; unit: string; unitPrice?: number | { toString(): string }; unitCost?: number | { toString(): string } | null; costRef?: number | { toString(): string } | null; costEst?: boolean; fromInth?: boolean; /** 工期（天）, shown to the customer on the quotation */ leadDays?: number | null };
+  type Row = { assetCode?: string | null; partId?: string | null; partSku?: string; description: string; descriptionLocal?: string | null; qty: number | { toString(): string }; unit: string; unitPrice?: number | { toString(): string }; unitCost?: number | { toString(): string } | null; costRef?: number | { toString(): string } | null; costEst?: boolean; fromInth?: boolean; /** 工期（天）, shown to the customer on the quotation */ leadDays?: number | null; /** 客户单据编号: the customer's own number for this line */ customerDocNo?: string | null };
   let lines: Row[] = order.lines;
   if (!lines.length && Array.isArray(order.requestLines)) {
     // 贸易: the customer's inquiry lines, cost = the part's last purchase price (a PRTH comparison updates it later)
@@ -68,6 +68,10 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const floor = await marginFloor(order.mode);
   const vatRate = Number((await prisma.legalEntity.findUnique({ where: { id: order.entityId }, select: { vatRate: true } }))?.vatRate ?? 0.07);
   const partnerCosts = partner ? await partnerCostByAsset(prisma, order.id) : new Map<string, number>();
+  // 客户单据编号: the number the customer gave for each machine when they sent it through the portal (their repair list) — offered on the machine's line
+  const theirNo = new Map<string, string>();
+  for (const rq of await prisma.portalRequest.findMany({ where: { customerId: order.customerId }, orderBy: { at: "asc" }, take: 80, select: { machines: true } }))
+    for (const m of (rq.machines as { assetCode?: string; customerNo?: string }[] | null) ?? []) if (m?.assetCode && m.customerNo && order.assets.some((x) => x.asset.code === m.assetCode)) theirNo.set(m.assetCode, m.customerNo);
   // 工期: what the chosen supplier / partner promised us is shown beside the empty field as a guide — the person adds the way there and back and writes what we promise
   const leadHint = (await prisma.supplierQuote.findFirst({ where: { selected: true, leadTimeDays: { not: null }, inquiry: { serviceOrderId: order.id, status: { not: "CANCELLED" } } }, orderBy: { createdAt: "desc" }, select: { leadTimeDays: true } }))?.leadTimeDays ?? null;
   if (partner && !lines.length) {
@@ -90,7 +94,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     "use server";
     await guarded(async () => {
       const me = await currentEmployee(); await assertOrderAccess(me, no);
-      const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`), partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? 0, unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`), leadDays: num(f, `t${i}`) != null ? Math.round(num(f, `t${i}`)!) : null })).filter((l) => l.description && l.qty > 0);
+      const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`), partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? 0, unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`), leadDays: num(f, `t${i}`) != null ? Math.round(num(f, `t${i}`)!) : null, customerDocNo: str(f, `r${i}`) ?? null })).filter((l) => l.description && l.qty > 0);
       if (!rows.length) throw new Error("QUOTE_NEEDS_LINE");
       const cur0 = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { mode: true, documents: { where: { type: "PF", voidedAt: null }, select: { no: true } } } });
       const pfi = cur0.mode === "INTERNATIONAL_TRADE" && can.editPrice(me) ? await import("@/server/export") : null;
@@ -102,7 +106,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
         if (noCost.length && (can.cost(me) || can.margin(me))) throw new Error(`CHARGE_COST:${noCost.join(",")}`); // Sales: the system keeps the cost it has, or asks for an estimate (setQuoteLines)
         const t2 = { incoterm: str(f, "tIncoterm"), place: str(f, "tPlace"), destPort: f.has("tDestPort") ? String(f.get("tDestPort") ?? "") : undefined, paymentTerms: str(f, "tPaymentTerms"), paymentDays: num(f, "tPaymentDays"), advancePct: num(f, "tAdvancePct"), chargesIncluded: f.has("tIncoterm") ? CHARGE_KINDS.filter((k) => f.get(`inc_${k}`)) : undefined };
         const next = await pfi.setProformaTerms({ no, actorCode: me.code, terms: t2, preview: true });
-        for (const c of charges) rows.push({ assetCode: undefined, partSku: undefined, description: c.description || chargeLabel(c.kind, next), descriptionLocal: undefined, qty: 1, unit: "lot", unitPrice: c.price, leadDays: null, unitCost: c.cost, charge: c.kind } as (typeof rows)[number]);
+        for (const c of charges) rows.push({ assetCode: undefined, partSku: undefined, description: c.description || chargeLabel(c.kind, next), descriptionLocal: undefined, qty: 1, unit: "lot", unitPrice: c.price, leadDays: null, customerDocNo: null, unitCost: c.cost, charge: c.kind } as (typeof rows)[number]);
         const gaps = pfi.proformaGaps(next, rows as { charge?: string; qty: number; unitPrice: number }[]);
         if (gaps.length) throw new Error(`INCOTERM_CHARGES:${next.incoterm}:${gaps.join(",")}`);
         if (cur0.documents.length) sigBefore = await pfi.proformaSignature(no);
@@ -145,7 +149,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   }
   const below = seeCost ? belowMinLines(lines.map((l) => ({ qty: Number(l.qty), unitPrice: Number(l.unitPrice ?? 0), unitCost: l.unitCost != null ? Number(l.unitCost) : l.costRef != null ? Number(l.costRef) : null })), floor) : [];
   const estCol = edit && !seeCost && !partnerMode; // Sales: its own estimate, only where the system has no cost (朱总 2026-11-18)
-  const cols = seeCost || estCol ? "md:grid-cols-4 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_76px_100px_100px]" : seePrice ? "md:grid-cols-4 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_76px_100px]" : "md:grid-cols-3 xl:grid-cols-[120px_150px_2fr_2fr_70px_60px_76px]";
+  const cols = seeCost || estCol ? "md:grid-cols-4 xl:grid-cols-[120px_140px_2fr_2fr_168px_64px_60px_76px_100px_100px]" : seePrice ? "md:grid-cols-4 xl:grid-cols-[120px_140px_2fr_2fr_168px_64px_60px_76px_100px]" : "md:grid-cols-3 xl:grid-cols-[120px_140px_2fr_2fr_168px_64px_60px_76px]";
   return (
     <StepPage order={order} title={intl ? <>{u("pfTitle")} {pfDoc ? <span className="font-mono">{pfDoc.no}</span> : null}{terms?.pfRev ? <span className="ml-2 text-base font-semibold text-navy/70">Rev. {terms.pfRev}</span> : null}</> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : !edit && !items ? <>{u("step_quote")} <span className="font-mono">{order.no}</span></> : u("step_quote")}
       extraActions={pfDoc && seePrice ? <a href={`/api/documents/${pfDoc.no}/render?format=pdf`} className={btnGhost}>{u("pfPdf")}</a> : undefined} notice={intl ? (pfOwed ? u("pfOwedNote", { no: pfDoc!.no }) : pfDoc ? u("pfOfferNote", { no: pfDoc.no }) : edit ? u("pfNewNote") : undefined) : undefined} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind={edit || items ? "quote" : undefined} uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (intl ? u(pfDoc ? "pfSaveAgain" : "pfSave") : ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
@@ -166,7 +170,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {seeCost && order.marginPct != null && Number(order.marginPct) < floor && <Alert>{u("marginBelowFloor", { pct: (Number(order.marginPct) * 100).toFixed(1), floor: Math.round(floor * 100) })}</Alert>}
           {seeCost && <BelowMinAlert rows={ROWS} floor={floor} label={u("belowMinNote", { list: "{list}" })} initial={below.map((x) => `#${x.n} ${x.price.toFixed(2)} < ${x.min.toFixed(2)}`).join("、")} />}
           {partner && seeHist && <p className="mb-2 text-xs text-navy/70">{u("partnerQuoteNote")}{[...partnerCosts].map(([a, c]) => ` · ${a}: ${c.toFixed(2)}`).join("")}</p>}
-          <div className={`hidden gap-2 text-xs text-navy/70 xl:grid ${cols}`}><span>{t("asset")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("quoteLeadDays")}</span>{seePrice && <span>{t("price")}</span>}{seeCost && <span>{u("unitCost")}</span>}{estCol && <span>{u("estCost")}</span>}</div>
+          <div className={`hidden gap-2 text-xs text-navy/70 xl:grid ${cols}`}><span>{t("asset")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{u("quoteCustomerDoc")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("quoteLeadDays")}</span>{seePrice && <span>{t("price")}</span>}{seeCost && <span>{u("unitCost")}</span>}{estCol && <span>{u("estCost")}</span>}</div>
           <RevealRows initial={Math.max(lines.length, 2)} addLabel={u("addLine")}>
             {Array.from({ length: ROWS }, (_, i) => { const l = lines[i]; return (
               <div key={i} className={`grid grid-cols-2 gap-2 ${cols}`}>
@@ -174,6 +178,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 <input name={`s${i}`} list="parts" placeholder={u("partSku")} defaultValue={l?.partSku ?? parts.find((p) => p.id === l?.partId)?.sku ?? ""} className={inputCls} />
                 <input name={`d${i}`} defaultValue={l?.description ?? ""} placeholder={u("descEn")} className={inputCls} />
                 <input name={`l${i}`} defaultValue={l?.descriptionLocal ?? ""} className={inputCls} placeholder="ภาษาไทย" />
+                {/* 客户单据编号 (鼎亨 2026-12-12): the customer's own number for this line — what they gave with the machine in the portal is filled in for them to see */}
+                <input name={`r${i}`} maxLength={80} placeholder={u("quoteCustomerDoc")} title={u("quoteCustomerDocHint")} defaultValue={l?.customerDocNo ?? (l?.assetCode ? theirNo.get(l.assetCode) : undefined) ?? ""} className={`${inputCls} font-mono`} />
                 <input name={`q${i}`} type="number" step="0.001" placeholder={t("qty")} defaultValue={l ? Number(l.qty) : ""} className={inputCls} />
                 <input name={`u${i}`} defaultValue={l?.unit ?? "pcs"} className={inputCls} />
                 {/* 工期（天）(朱总 2026-12-12): what the customer reads on the quotation in place of the SKU */}

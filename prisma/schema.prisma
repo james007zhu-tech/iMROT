@@ -1030,6 +1030,7 @@ model QuoteLine {
   unit             String       @default("pcs")
   unitPrice        Decimal      @db.Decimal(18, 2)
   amount           Decimal      @db.Decimal(18, 2)
+  customerDocNo    String? /// 客户单据编号 (鼎亨 2026-12-12 "出库单一般都会有这个单据编号，可以加进去一下，让我知道那单是那单"): the customer's own number for what this line is about — their requisition / issue slip. Printed under the line on the quotation, the order confirmation and the delivery note
   leadDays         Int? /// 工期（天）(朱总 2026-12-12): shown on the quotation in place of the SKU. Machine work: from the day the machine leaves the customer until it is back, repaired. Goods: from the customer's order to delivery
   costRef          Decimal?     @db.Decimal(18, 2) /// last purchase cost shown to sales, not to customer
   unitCost         Decimal?     @db.Decimal(18, 2) /// cost used for the margin: entered, or the part's last cost / purchase comparison

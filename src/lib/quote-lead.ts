@@ -36,3 +36,11 @@ export function deliverTo(plantName: string | null | undefined, customerNames: (
   const p = (plantName ?? "").trim();
   return p && !customerNames.some((n) => n && squash(n) === squash(p)) ? [`Delivered to your plant: ${p}`, `ส่งถึงโรงงานของท่าน: ${p}`] : ["Delivered to your site", "ส่งถึงสถานที่ของท่าน"];
 }
+/**
+ * 客户单据编号 (鼎亨 2026-12-12 "出库单一般都会有这个单据编号，可以加进去一下，让我知道那单是那单"): the customer's own
+ * number stands under the line, labelled — unless the wording of the line already carries it.
+ */
+export function withCustomerDoc(desc: string, docNo: string | null | undefined): string {
+  const no = (docNo ?? "").trim();
+  return !no || squash(desc).includes(squash(no)) ? desc : `${desc}\nYour doc. no. ${no}`;
+}

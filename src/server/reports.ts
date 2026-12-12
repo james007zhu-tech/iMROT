@@ -2,7 +2,7 @@
  * Report generation: a registered document number → the DCiT Word template it belongs to → field values from the
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
-import { deliverTo, descWithSku, leadCell, leadTerms } from "@/lib/quote-lead";
+import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc } from "@/lib/quote-lead";
 import { isTestNo } from "@/lib/numbering";
 import { localIso } from "@/lib/dates";
 import { bankLines, type BankDetails } from "@/lib/bank";
@@ -145,7 +145,8 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
     const vat = o.vatAmount != null ? Number(o.vatAmount) : round2(subtotal * vatRate);
     const total = o.total != null ? Number(o.total) : round2(subtotal + vat);
     const priced = {
-      L_NO: o.lines.map((l) => l.lineNo), L_DESC: o.lines.map((l) => lines_(l.descriptionLocal && l.descriptionLocal !== l.description ? l.descriptionLocal : "", l.description)),
+      // 客户单据编号: under the line on every paper that prices it — the customer matches our line to their own slip
+      L_NO: o.lines.map((l) => l.lineNo), L_DESC: o.lines.map((l) => withCustomerDoc(lines_(l.descriptionLocal && l.descriptionLocal !== l.description ? l.descriptionLocal : "", l.description), l.customerDocNo)),
       L_ASSET: o.lines.map((l) => l.assetCode ?? ""), L_SKU: o.lines.map((l) => l.part?.sku ?? ""), L_QTY: o.lines.map((l) => String(Number(l.qty))), L_UNIT: o.lines.map((l) => l.unit), L_PRICE: o.lines.map((l) => money(l.unitPrice)), L_AMOUNT: o.lines.map((l) => money(l.amount)),
       SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), CURRENCY: o.currency, TOTAL: money(total),
       TOTAL_WORDS_TH: thaiAmount(total, o.currency), TOTAL_WORDS_EN: englishAmount(total, o.currency),
@@ -338,11 +339,15 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const plant = dn.plantId ? await prisma.plant.findUnique({ where: { id: dn.plantId } }) : o?.plant;
       const machine = (code: string) => { const a = o?.assets.find((y) => y.asset.code === code)?.asset; return a ? lines_(a.code, a.model ? `${a.model.series.brand.name} ${a.model.code}` : a.type, `S/N ${a.serialNumber}`) : code; };
       const items = lines.filter((l) => l.kind === "PO" || l.kind === "MACHINE");
+      // 客户单据编号 on the delivery note too (鼎亨 2026-12-12 "让我知道那单是那单"): from the quote line this delivery line stands for — by its line number, else by its machine when one line names it
+      const quoted = dn.serviceOrderId ? await prisma.quoteLine.findMany({ where: { serviceOrderId: dn.serviceOrderId, customerDocNo: { not: null } }, select: { lineNo: true, assetCode: true, description: true, customerDocNo: true } }) : [];
+      // by its machine when exactly one quoted line names it; else by line number, and only when the wording is the same (a customer's PO may number its lines its own way)
+      const docNoOf = (l: { poLineNo?: number; assetCode?: string; description: string }) => (l.assetCode && quoted.filter((q) => q.assetCode === l.assetCode).length === 1 ? quoted.find((q) => q.assetCode === l.assetCode)!.customerDocNo : null) ?? quoted.find((q) => l.poLineNo != null && q.lineNo === l.poLineNo && q.description === l.description)?.customerDocNo ?? null;
       const back = lines.filter((l) => l.kind === "RETURN");
       return { template: "19", values: { ...common, ...party, ISSUE_DATE: d(dn.deliverOn), DELIVER_ON: d(dn.deliverOn), CUSTOMER_PO: o?.customerRef ?? "—", JOB_NO: o?.no ?? "—",
         DELIVER_TO: lines_(plant?.name, dn.address ?? plant?.address ?? o?.customer.addressLocal ?? o?.customer.addressEn) || "—", DRIVER: lines_(dn.driver?.name, dn.vehicle) || "—",
         // the repaired machine goes back on its PO line: the line names the machine with model and serial number
-        ...rowsOf(items, { L_NO: (l, i) => l.poLineNo ?? i + 1, L_DESC: (l) => l.description, L_REF: (l) => (l.assetCode ? machine(l.assetCode) : l.partSku ?? ""), L_QTY: (l) => l.delivered }, "Nothing delivered  ไม่มีรายการ"),
+        ...rowsOf(items, { L_NO: (l, i) => l.poLineNo ?? i + 1, L_DESC: (l) => withCustomerDoc(l.description, docNoOf(l)), L_REF: (l) => (l.assetCode ? machine(l.assetCode) : l.partSku ?? ""), L_QTY: (l) => l.delivered }, "Nothing delivered  ไม่มีรายการ"),
         ...rowsOf(back, { L_R_NO: (_, i) => i + 1, L_R_ITEM: (l) => l.description, L_R_FROM: (l) => l.source ?? "", L_R_QTY: (l) => l.delivered }, "Nothing returned  ไม่มี"),
         REMARKS: dn.remark || "—", // an MD override of a mismatch is internal
         ACK_EN: unrepaired ? "Equipment returned unrepaired, complete with the accessories listed, in the condition received." : "Goods received complete and in good order, in the quantities stated.",
