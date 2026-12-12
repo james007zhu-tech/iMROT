@@ -1030,6 +1030,7 @@ model QuoteLine {
   unit             String       @default("pcs")
   unitPrice        Decimal      @db.Decimal(18, 2)
   amount           Decimal      @db.Decimal(18, 2)
+  leadDays         Int? /// 工期（天）(朱总 2026-12-12): shown on the quotation in place of the SKU. Machine work: from the day the machine leaves the customer until it is back, repaired. Goods: from the customer's order to delivery
   costRef          Decimal?     @db.Decimal(18, 2) /// last purchase cost shown to sales, not to customer
   unitCost         Decimal?     @db.Decimal(18, 2) /// cost used for the margin: entered, or the part's last cost / purchase comparison
   costEst          Boolean      @default(false) /// the cost is Sales' own estimate (朱总 2026-11-18): good for the quote; the invoice takes the real cost from the system

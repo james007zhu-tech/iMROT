@@ -150,6 +150,7 @@ export const QuoteLinesInput = z.object({
     qty: z.number().positive(),
     unit: z.string().default("pcs"),
     unitPrice: z.number().min(0),
+    leadDays: z.number().int().min(0).max(999).nullable().optional(), /// 工期（天）: on the quotation, per line. null = none; left out = keep what the line had (a caller that does not know the field must not wipe it)
     unitCost: z.number().min(0).optional(), /// cost for the margin; defaults to the part's last purchase cost (partner work: the selected partner quote)
     charge: z.string().optional(), /// 国际贸易: this line is a cost of the Incoterm (freight, insurance …), not goods — src/lib/export.ts
   })).min(1),
@@ -272,13 +273,16 @@ export async function setQuoteLines(input: z.input<typeof QuoteLinesInput>) {
 
   return prisma.$transaction(async (tx) => {
     if (poStale) await tx.serviceOrder.update({ where: { id: order.id }, data: { poStaleAt: new Date() } });
+    // 工期 survives a re-save by a caller that does not send it: taken from the line that stood at the same place with the same wording
+    const stood = await tx.quoteLine.findMany({ where: { serviceOrderId: order.id }, select: { lineNo: true, description: true, leadDays: true } });
+    const leadOf = (l: { leadDays?: number | null; description: string }, i: number) => (l.leadDays !== undefined ? l.leadDays : stood.find((b) => b.lineNo === i + 1 && b.description === l.description)?.leadDays ?? null);
     await tx.quoteLine.deleteMany({ where: { serviceOrderId: order.id } });
     await tx.quoteLine.createMany({
       data: d.lines.map((l, i) => {
         const part = l.partSku ? parts.found.get(l.partSku.trim()) : undefined;
         return {
           serviceOrderId: order.id, lineNo: i + 1, assetCode: l.assetCode, partId: part?.id, description: l.description,
-          descriptionLocal: l.descriptionLocal, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice,
+          descriptionLocal: l.descriptionLocal, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice, leadDays: leadOf(l, i),
           amount: Math.round(l.qty * l.unitPrice * 100) / 100, costRef: (part ? systemCost(fifo.get(part.id))?.cost : undefined) ?? undefined, unitCost: costed[i].unitCost, costEst: est[i],
           charge: order.mode === "INTERNATIONAL_TRADE" && isChargeKind(l.charge) ? l.charge : null,
         };

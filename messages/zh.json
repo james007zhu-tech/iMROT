@@ -3558,7 +3558,10 @@
     "err_PAPER_NEEDS_FILE": "请先选文件，等上传完再保存。",
     "err_PHOTO_NEEDS_FILE": "请先加照片，等上传完再保存。",
     "err_PAPER_KIND": "请选这份文件放到哪一类。",
-    "err_PHOTO_KIND": "请选这些照片放到哪一类。"
+    "err_PHOTO_KIND": "请选这些照片放到哪一类。",
+    "quoteLeadDays": "工期（天）",
+    "quoteLeadDaysHint": "写在报价单上给客户看。维修：从设备出库那天起，到修好送回的天数；货物：从客户下单到交货的天数。",
+    "quoteLeadFrom": "供方 {n} 天"
   },
   "role": {
     "MD": "MD 董事总经理",

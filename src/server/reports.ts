@@ -2,6 +2,7 @@
  * Report generation: a registered document number → the DCiT Word template it belongs to → field values from the
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
+import { deliverTo, descWithSku, leadCell, leadTerms } from "@/lib/quote-lead";
 import { isTestNo } from "@/lib/numbering";
 import { localIso } from "@/lib/dates";
 import { bankLines, type BankDetails } from "@/lib/bank";
@@ -151,8 +152,13 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
     };
     if (want === "30") {
       const owner = o.assignee ?? doc.createdBy;
-      return { ...party, ...priced, ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), CUSTOMER_REF: o.customerRef ?? "—", OUR_CONTACT: lines_(owner.name, owner.phone), PAYMENT_TERMS: terms, DELIVERABLE_DOCS: docs,
-        DELIVERY_TERMS: pj ? lines_(pj.name, `Delivered, installed and commissioned at ${o.plant?.name ?? c.name}${pj.dueDate ? `, by ${pj.dueDate}` : ""}`, `ส่งมอบ ติดตั้ง และทดสอบเดินเครื่อง ณ ${o.plant?.name ?? c.nameLocal ?? c.name}`) : tt ? lines_(incotermLine(tt), [tt.destPort, tt.destCountry].filter(Boolean).join(", ")) : lines_(`Delivered to ${o.plant?.name ?? c.name}`, `ส่งถึง ${o.plant?.name ?? c.nameLocal ?? c.name}`),
+      // 朱总 2026-12-12 "重复的内容请减少": the third column is the lead time, not the part number the description already
+      // carries (it is printed under the description only when the description does not say it); the place of delivery
+      // does not repeat the customer's name from the top of the page
+      const site = deliverTo(o.plant?.name, [c.name, c.nameLocal]);
+      return { ...party, ...priced, L_DESC: o.lines.map((l, i) => descWithSku(priced.L_DESC[i], l.part?.sku)), L_LEAD: o.lines.map((l) => leadCell(l.leadDays)), LEAD_TERMS: leadTerms(o.lines, o.assets.length > 0),
+        ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), CUSTOMER_REF: o.customerRef ?? "—", OUR_CONTACT: lines_(owner.name, owner.phone), PAYMENT_TERMS: terms, DELIVERABLE_DOCS: docs,
+        DELIVERY_TERMS: pj ? lines_(pj.name, `Delivered, installed and commissioned at ${o.plant?.name ?? c.name}${pj.dueDate ? `, by ${pj.dueDate}` : ""}`, `ส่งมอบ ติดตั้ง และทดสอบเดินเครื่อง ณ ${o.plant?.name ?? c.nameLocal ?? c.name}`) : tt ? lines_(incotermLine(tt), [tt.destPort, tt.destCountry].filter(Boolean).join(", ")) : lines_(site[0], site[1]),
         TO_PROCEED: `Please send your purchase order quoting ${o.no}.\nกรุณาส่งใบสั่งซื้อโดยอ้างอิงเลขที่ ${o.no}`,
         PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "", CUSTOMER_SIGNATORY: signHint };
     }

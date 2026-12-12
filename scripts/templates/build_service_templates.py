@@ -150,6 +150,9 @@ def build_acceptance():
 # ── 30 / 31 Trade quotation and order confirmation (贸易, 2026-11-09: SKUs only, no machine) ────────────────
 
 SKU_COL = (("SKU", "รหัสสินค้า"), "[[L_SKU]]", 2000)
+# 朱总 2026-12-12: on the quotation the model stood in the description AND in the SKU column — the column now says how
+# long (工期), and the terms say once what the days count from. The order confirmation (31) keeps the SKU.
+LEAD_COL = (("Lead time", "ระยะเวลา"), "[[L_LEAD]]", 1250)
 
 def build_trade_quotation():
     doc = Document(BASE); clear_body(doc)
@@ -157,9 +160,15 @@ def build_trade_quotation():
     rule(doc)
     customer_blocks(doc, [(["Date", "วันที่"], "[[ISSUE_DATE]]"), (["Your reference", "อ้างอิงลูกค้า"], "[[CUSTOMER_REF]]"), (["Our contact", "ผู้ติดต่อ"], "[[OUR_CONTACT]]")])
     section(doc, "Items and price", "รายการและราคา")
-    priced_lines(doc, [], SKU_COL)
+    # what the days count from stands beside the totals (space that was empty); the four terms take two rows, not four
+    priced_lines(doc, [("Lead time", "ระยะเวลา", "[[LEAD_TERMS]]")], LEAD_COL)
     section(doc, "Terms", "เงื่อนไข")
-    together(kv_table(doc, [(["Delivery terms", "เงื่อนไขการส่งมอบ"], "[[DELIVERY_TERMS]]"), (["Payment terms", "เงื่อนไขการชำระเงิน"], "[[PAYMENT_TERMS]]"), (["To proceed", "การยืนยัน"], "[[TO_PROCEED]]"), (["You will receive", "เอกสารที่ท่านจะได้รับ"], "[[DELIVERABLE_DOCS]]")], (2200, 7666)))
+    terms = grid2(doc, [(["Delivery terms", "เงื่อนไขการส่งมอบ"], "[[DELIVERY_TERMS]]", ["Payment terms", "เงื่อนไขการชำระเงิน"], "[[PAYMENT_TERMS]]"),
+                        (["To proceed", "การยืนยัน"], "[[TO_PROCEED]]", ["You will receive", "เอกสารที่ท่านจะได้รับ"], "[[DELIVERABLE_DOCS]]")])
+    together(terms)
+    # the terms stay with the signatures: a short quotation is one page, a longer one never ends on a page of signatures alone
+    for c in terms.rows[-1].cells:
+        for q in c.paragraphs: q.paragraph_format.keep_with_next = True
     signature_block(doc, [("Prepared by", "ผู้จัดทำ", "[[PREPARED_BY]]"), ("Authorised by", "ผู้มีอำนาจลงนาม", "[[AUTHORISED_BY]]"), ("Accepted by customer", "ลูกค้าตกลงตามข้อเสนอ", "[[CUSTOMER_SIGNATORY]]")])
     footer(doc, "SAL-QT")
     doc.save(TPL / "30_Sales_Quotation.docx")
