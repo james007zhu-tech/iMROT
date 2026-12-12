@@ -57,6 +57,12 @@ export const METRICS: MetricDef[] = [
     run: async (db, _p, sc) => { const a = await db.acceptance.findMany({ where: { status: "ACCEPTED", ...(sc?.orders ? { serviceOrder: sc.orders } : {}) }, select: { acceptedAt: true, serviceOrder: { select: { reportedAt: true } } } }); const d = a.filter((x) => x.acceptedAt).map((x) => (x.acceptedAt!.getTime() - x.serviceOrder.reportedAt.getTime()) / 86400000); return { labels: ["days"], values: [d.length ? Math.round((d.reduce((s, v) => s + v, 0) / d.length) * 10) / 10 : 0], unit: "days" }; } },
   { id: "orders_by_engineer", title: { th: "งานต่อวิศวกร", zh: "各工程师在办服务单", en: "Open orders per engineer" }, charts: ["bar", "table"],
     run: async (db, _p, sc) => { const o = await db.serviceOrder.findMany({ where: { ...(sc?.orders ?? {}), status: { notIn: ["CLOSED", "CANCELLED"] } }, select: { assignee: { select: { name: true } } } }); return top(tally(o, (r) => r.assignee?.name ?? "unassigned"), 20); } },
+  { id: "loop_overdue", title: { th: "วงจรที่เลยกำหนด", zh: "逾期未关的闭环", en: "Loops past their date" }, charts: ["kpi"],
+    run: async (db) => ({ labels: ["overdue"], values: [await db.loop.count({ where: { closedAt: null, nextActionDueAt: { lt: new Date() } } })] }) },
+  { id: "loop_broken", title: { th: "วงจรที่ขาดผู้รับผิดชอบ", zh: "缺责任人的闭环", en: "Loops with no owner" }, charts: ["kpi"],
+    run: async (db) => ({ labels: ["broken"], values: [await db.loop.count({ where: { closedAt: null, ownerId: null } })] }) },
+  { id: "loop_reminders_open", title: { th: "การเตือนที่ยังเปิด", zh: "未关闭的提醒", en: "Open reminders" }, charts: ["kpi"],
+    run: async (db) => ({ labels: ["open"], values: [await db.reminderEvent.count({ where: { status: { in: ["SHADOW", "PENDING", "SENT"] } } })] }) },
 ];
 
 export const metricById = (id: string) => METRICS.find((m) => m.id === id);

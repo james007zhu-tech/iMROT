@@ -20,6 +20,21 @@ import { MODES, OPEN_MODES, TRADE_QUOTE_TEMPLATE, isTradeMode, isConsultingMode,
 import { declineCloseBlockers } from "@/lib/decline";
 import { declineShapeOf } from "@/server/decline";
 
+/**
+ * Live mode only: every quote needs the MD's record before it is marked sent (Q15).
+ * Shadow and off do not change the path a quote already takes.
+ */
+async function assertQuoteApproved(id: string, no: string) {
+  const { loopEngineMode } = await import("@/lib/loop/mode");
+  if (loopEngineMode() !== "on") return;
+  const { quoteSendBlock } = await import("@/lib/loop/machines");
+  const { readStoredConfig } = await import("@/server/loop/run");
+  const row = await prisma.serviceOrder.findUnique({ where: { id }, select: { quoteApprovedAt: true, marginApproval: true } });
+  const cfg = await readStoredConfig();
+  const block = quoteSendBlock({ quoteApprovedAt: row?.quoteApprovedAt?.toISOString() ?? null, marginApproval: row?.marginApproval }, cfg.requireDsForAll);
+  if (block) throw new Error(`${block}:${no}`);
+}
+
 /** Shortest path through the status chain, e.g. RECEIVED → ASSIGNED → DIAGNOSING. */
 const CHAIN: ServiceOrderStatus[] = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED", "INVOICED", "CLOSED"];
 
@@ -36,6 +51,7 @@ export async function progressOrder(tx: Prisma.TransactionClient, order: { id: s
   for (let i = from + 1; i <= target; i++) {
     const next = CHAIN[i];
     if (!canTransitionOrder(cur, next)) throw new Error(`${order.no}: ${cur} → ${next} not allowed`);
+    if (next === "QUOTE_PENDING") await assertQuoteApproved(order.id, order.no);
     await tx.serviceOrder.update({ where: { id: order.id }, data: { status: next, assigneeId: order.assigneeId ?? actorId, quoteSentAt: next === "QUOTE_PENDING" ? new Date() : undefined } });
     for (const a of assets) await tx.assetEvent.create({ data: { assetId: a.assetId, type: "STATUS_CHANGED", actorId, serviceOrderId: order.id, sourceDocNo: sourceDocNo ?? order.no, summary: `${order.no} ${cur} → ${next}`, payload: { orderStatusFrom: cur, orderStatusTo: next } } });
     cur = next;
@@ -190,6 +206,7 @@ export async function advanceServiceOrder(no: string, to: ServiceOrderStatus, ac
   if (to === "DECLINED") throw new Error(`USE_DECLINE:${no}`);
   if (order.status === "DECLINED" && to === "QUOTE_PENDING") throw new Error(`USE_UNDO_DECLINE:${no}`);
   if (to === "CANCELLED" && order.status === "QUOTE_PENDING" && !quoteJustCancels(order.mode)) throw new Error(`USE_DECLINE:${no}`);
+  if (to === "QUOTE_PENDING") await assertQuoteApproved(order.id, no);
   if (to === "CLOSED") {
     const shape = await declineShapeOf(no);
     const open = shape ? declineCloseBlockers(shape) : [];
