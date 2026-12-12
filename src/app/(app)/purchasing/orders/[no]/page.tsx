@@ -1,3 +1,4 @@
+import { SealLink } from "@/components/SealLink";
 import { partHref } from "@/lib/part-href";
 import { can, hasRole } from "@/lib/caps";
 import { FxDoc } from "@/components/FxDoc";
@@ -87,6 +88,8 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
       {/* 所有 PO 都要 MD 审批 (2026-11-17): the state, the MD's two buttons, and why nothing can be sent or received yet */}
       {po.status === "DRAFT" && !po.approvedAt && po.approvalNote && <Alert>{u("poRefusedNote", { note: po.approvalNote })}</Alert>}
       {po.status === "DRAFT" && po.approvedAt && <p className="text-sm text-navy">✓ {u("poApprovedBy", { by: po.approvedBy ?? "MD" })}</p>}
+      {/* 签章版 PDF (朱总 2026-12-12): an approved purchase order carries the maker's and the MD's signatures and the company stamp */}
+      <div className="flex justify-end"><SealLink no={po.no} template="25" /></div>
       {po.status === "DRAFT" && po.approvalAskedAt && !po.approvedAt && hasRole(me, "MD") && <Card title={u("poDecide")} accent>
         <form action={decide} className="flex flex-wrap items-end gap-3 text-sm">
           <input name="note" placeholder={u("poDecideNotePh")} className={`${inputCls} w-72`} />

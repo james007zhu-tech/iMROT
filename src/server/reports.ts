@@ -16,6 +16,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { fillDocx, type FieldValues } from "@/lib/docx/fill";
+import { sealDocx, type SealArt } from "@/lib/docx/seal";
 import { maskNamesIn } from "@/lib/mask";
 import { englishAmount, thaiAmount } from "@/lib/amount-words";
 
@@ -479,7 +480,8 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
  * this customer, and any signatory typed by hand, is replaced by its masked form wherever it appears in a field.
  */
 /** supplierId: address a PRTH to this supplier (朱总 2026-11-27: pick the supplier, then download / e-mail the inquiry). */
-export type RenderOpts = { supplierId?: string };
+/** `art`: signatures, stamp and verification mark for a sealed version (src/server/seal.ts decides who may ask for one) — such a render never replaces the paper's ordinary last-rendered copy. */
+export type RenderOpts = { supplierId?: string; art?: SealArt };
 export async function buildFields(no: string, templateHint?: string, opts?: RenderOpts): Promise<{ template: string; values: FieldValues }> {
   const r = await buildFieldsRaw(no, templateHint, opts);
   const doc = await prisma.document.findUniqueOrThrow({ where: { no }, select: { customerId: true, serviceOrderId: true } });
@@ -510,7 +512,8 @@ export async function renderDocument(no: string, template?: string, opts?: Rende
   const code = template ?? tpl;
   const file = TEMPLATE_FILES[code];
   if (!file) throw new Error(`unknown template ${code}`);
-  const { docx, unfilled } = fillDocx(await readFile(path.join(TEMPLATES, file)), values);
+  const blank = await readFile(path.join(TEMPLATES, file));
+  const { docx, unfilled } = fillDocx(opts?.art ? sealDocx(blank, opts.art) : blank, values);
   await mkdir(path.join(OUT, "renders"), { recursive: true });
   const dir = await mkdtemp(path.join(OUT, "renders", `${no}-${code}-`));
   const fileBase = reportFileBase(no, code);
@@ -518,7 +521,7 @@ export async function renderDocument(no: string, template?: string, opts?: Rende
   await writeFile(docxPath, docx);
   const pdfPath = await convertToPdf(docxPath, dir);
   // "Last rendered" copy behind Document.pdfUrl: replaced with this render, or removed so nothing stale is served.
-  if (!template) {
+  if (!template && !opts?.art) {
     const last = path.join(OUT, `${no}.pdf`);
     if (pdfPath) { await copyFile(pdfPath, last); await prisma.document.update({ where: { no }, data: { pdfUrl: `/api/documents/${no}/pdf`, templateCode: tpl } }); }
     else await rm(last, { force: true }).catch(() => {});

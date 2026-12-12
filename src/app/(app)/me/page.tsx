@@ -7,6 +7,7 @@ import { changeOwnPassword, updateOwnContacts } from "@/server/opd";
 import { guarded } from "@/lib/action-result";
 import { PasswordInput } from "@/components/PasswordInput";
 import { Flash } from "@/components/Flash";
+import { SealPad } from "@/components/SealPad";
 import { readContacts } from "@/components/EmployeeFormFields";
 import { PageHeader, Card, Grid, Field, Value, inputCls, btnPrimary, btnGhost } from "@/components/ui";
 
@@ -65,6 +66,11 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ ok?
           <div className="mt-3"><button className={btnPrimary}>{c("save")}</button></div>
         </form>
       </Card>
+      {/* 我的签名 (朱总 2026-12-12 文件带签名和章导出): recorded by the person themselves, shown to nobody else */}
+      <div id="signature"><Card title={u("meSignature")}>
+        <p className="mb-3 text-xs text-slate">{u("meSignatureHint")}</p>
+        <SealPad kind="signature" has={!!e.signatureFile} />
+      </Card></div>
       <Card title={u("mePassword")}>
         <form action={password} className="max-w-md space-y-3">
           <Field label={u("mePasswordNow")} required><PasswordInput label={{ show: c("pwShow"), hide: c("pwHide") }} name="current" autoComplete="current-password" required className={inputCls} /></Field>

@@ -1,3 +1,4 @@
+import { SealLink } from "@/components/SealLink";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -114,6 +115,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
           {editHref && <Link href={editHref} className={btnGhost}>{u("continueDraft")}</Link>}
           {order && <Link href={`/service-orders/${order}`} className={btnGhost}>{u("orderOverview")} {order}</Link>}
           {!draft && <a href={`/api/documents/${no}/render?format=pdf`} className={btnGhost}>PDF</a>}
+          {!draft && <SealLink no={no} />}
         </>} />
       {order && <OrderChain no={order} here={[no]} />}
       <Card title={u("basicInfo")}>

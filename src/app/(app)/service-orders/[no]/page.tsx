@@ -1,3 +1,4 @@
+import { SealMenu } from "@/components/SealMenu";
 import { missingCostLines } from "@/lib/margin";
 import { docTypeAllowed } from "@/server/scope";
 import { Icon } from "@/components/Icon";
@@ -212,6 +213,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             </form>
           </details>}
           {allReports.length > 0 && <details className="relative"><summary className={`${btnGhost} cursor-pointer list-none`}>{u((await pdfAvailable()) ? "exportPdf" : "exportWord")} ▾</summary><div className="absolute right-0 z-10 mt-1 flex w-64 flex-col gap-1 rounded-lg border bg-white p-2 text-sm shadow">{allReports.map((r) => <a key={`${r.no}${r.key}`} className="rounded px-2 py-1 hover:bg-tint" href={`/api/documents/${r.no}/render?format=pdf${r.template ? `&template=${r.template}` : ""}`}>{u(r.key)} <span className="font-mono text-xs text-navy/60">{r.no}</span></a>)}</div></details>}
+          {/* 签章版 PDF (朱总 2026-12-12): the order's papers with signatures, stamp and verification code */}
+          {allReports.length > 0 && (await pdfAvailable()) && <SealMenu reports={allReports} button={btnGhost} />}
           {/* a quote under the margin floor goes nowhere until the MD has decided: say so here, not after the next form is filled */}
           {noCost ? <Link href={`/service-orders/${no}/quote`} className="rounded-lg border border-[#C0392B] bg-[#FDECEC] px-3 py-2 text-sm font-semibold text-[#C0392B]" role="status">{u("quoteNoCostShort", { list: gapLines.join("、") })} →</Link> : waitsMargin ? (hasRole(me, "MD") ? <a href="#margin" className={btnBlue}>{u("nextStep")}: {u("marginDecision")}</a> : <span className="rounded-lg border border-[#C0392B] bg-[#FDECEC] px-3 py-2 text-sm font-semibold text-[#C0392B]" role="status">{u(seeCost ? "marginWaitingMd" : "priceWaitingMd")}</span>)
             : handedToFinance ? <form action={nudge} className="flex items-center gap-2"><span className="rounded-lg border border-navy/25 bg-white px-3 py-2 text-sm text-navy">✓ {u("handedToFinance")}{order.acceptance?.acceptedAt ? ` · ${localIso(order.acceptance.acceptedAt)?.slice(5, 16).replace("T", " ")}` : ""}{order.invoiceNudgedAt ? ` · ${u("nudgedAt", { time: localIso(order.invoiceNudgedAt)?.slice(5, 16).replace("T", " ") ?? "" })}` : ""}</span><button className={btnGhost}>{u("nudgeFinance")}</button></form>

@@ -30,6 +30,9 @@ model LegalEntity {
   email              String?
   website            String?
   signatoryName      String? /// used only where a template demands a signature line
+  stampFile          String? /// 公司章: uploaded by the MD only; a private file, printed on sealed papers and nowhere else
+  stampAt            DateTime?
+  stampBy            String? /// employee code
   localCurrency      String /// THB for TH — tax invoices are issued in this currency
   bookCurrency       String    @default("CNY") /// accounting currency for the whole group
   vatRate            Decimal   @default(0.07) @db.Decimal(5, 4)
@@ -119,6 +122,8 @@ model Employee {
   birthDate         DateTime?
   gender            String? /// M | F | other, as the person states it
   position          String? /// job title as used on site, independent of the system role
+  signatureFile     String? /// 个人签名 (朱总 2026-12-12 文件带签名和章导出): the person's own signature, recorded by themselves — a private file (src/server/seal.ts), never served as an upload
+  signatureAt       DateTime?
   managerId         String?
   manager           Employee?     @relation("Manager", fields: [managerId], references: [id])
   reports           Employee[]    @relation("Manager")
@@ -2430,4 +2435,32 @@ model FormDraft {
 
   @@unique([employeeId, key])
   @@index([employeeId, updatedAt])
+}
+
+// ───────────────────────── 签章 — papers exported with signatures and the company stamp (朱总 2026-12-12) ─────────────────────────
+
+/// One sealed version of a paper: the PDF as it was signed, kept for good, with the code the reader checks it by.
+/// A paper that changes afterwards gets a new version (rev + 1) and the old one is marked superseded — nothing is deleted.
+model DocSeal {
+  id           String    @id @default(cuid())
+  code         String    @unique /// printed on the paper (QR + address): /verify/<code>
+  documentNo   String
+  template     String
+  rev          Int
+  basis        String /// why the authorised signature and stamp could stand: MARGIN_OK | MARGIN_APPROVED | PO_APPROVED
+  preparedBy   String? /// employee code — the signature in the first slot
+  authorisedBy String? /// employee code — the authorised signatory, on papers that have that slot
+  stamped      Boolean   @default(true)
+  summary      Json /// what the verification page shows: number, kind, date, total, who signed — never the content of the paper
+  contentHash  String /// of the template and every field: the same content is the same version
+  file         String /// the PDF, in the private seal directory
+  sha256       String /// fingerprint of the PDF
+  madeBy       String /// employee code of the person whose export made this version
+  createdAt    DateTime  @default(now())
+  supersededAt DateTime?
+  revokedAt    DateTime?
+  revokedBy    String?
+  revokeReason String?
+
+  @@index([documentNo, template])
 }
