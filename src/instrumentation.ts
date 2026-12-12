@@ -19,6 +19,13 @@ export async function register() {
     setTimeout(flow, 75_000);
     setInterval(flow, 60 * 60 * 1000);
   }
+  // 闭环提醒: shadow by default (LOOP_ENGINE unset). Computes and stores; does not push until LOOP_ENGINE=on.
+  if (process.env.LOOP_ENGINE !== "off") {
+    const { loopTick } = await import("./server/loop/run");
+    const loop = () => loopTick().then((r) => { if (r.planned) console.log(`[loop] ${r.mode} planned ${r.planned}`); }).catch((e) => console.error("[loop] failed", e));
+    setTimeout(loop, 90_000);
+    setInterval(loop, 5 * 60 * 1000);
+  }
   if (process.env.OT_AUTO_CLOSE === "off") return;
   const { autoCloseOvertime } = await import("./server/overtime");
   const run = () => autoCloseOvertime().then((c) => { if (c.length) console.log(`[overtime] closed ${c.join(", ")}`); }).catch((e) => console.error("[overtime] auto close failed", e));

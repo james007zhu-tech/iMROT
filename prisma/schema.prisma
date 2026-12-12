@@ -138,6 +138,10 @@ model Employee {
   phone2            String? /// second mobile (home country)
   lineId            String?
   wechatId          String?
+  /// 职责标签 (闭环提醒 K6): PURCHASER / RECRUITER / KAM. Not a role — EmployeeRole stays as it is.
+  duties            String[]  @default([])
+  /// IN / WX / EM / LN. Empty means the in-app list only.
+  notifyChannels    String[]  @default([])
   personalEmail     String?
   address           String?
   emergencyName     String?
@@ -352,6 +356,9 @@ model Customer {
   files             Json? /// [{name, url, kind: DBD | PP20 | BILLING}] — the only documents accepted at onboarding
   paymentTermDays   Int         @default(30)
   monthlyStatement  Boolean     @default(false) /// true = 月结客户, gets a BLTH every month
+  /// 暂停赊账 — written only after the MD picks that option on a decision (never by hand).
+  creditHold        Boolean     @default(false)
+  creditHoldDecisionId String?
   defaultCurrency   String      @default("THB")
   locale            String      @default("th")
   notes             String?
@@ -965,6 +972,23 @@ model ServiceOrder {
   marginApprovedBy   Employee?          @relation("MarginApprover", fields: [marginApprovedById], references: [id])
   marginApprovedAt   DateTime?
   marginNote         String?
+  // ── closed-loop reminders (2026-12-12). All optional: old orders stay valid. ──
+  customerQuoteDeadline       DateTime?
+  quoteValidUntil             DateTime?
+  quoteVersion                Int       @default(1)
+  quoteApprovedById           String?
+  quoteApprovedAt             DateTime?
+  inspectionFeeAgreed         Decimal?  @db.Decimal(18, 2)
+  isRework                    Boolean   @default(false)
+  originalOrderId             String?
+  repairOutcome               String?
+  returnedToCustomerAt        DateTime?
+  customerRunningConfirmedAt  DateTime?
+  arHoldReason                String?
+  estimatedLaborHours         Decimal?  @db.Decimal(10, 2)
+  laborVariance               Decimal?  @db.Decimal(10, 4)
+  agreedDeliveryDate          DateTime?
+  reworkCommitDueAt           DateTime?
   // ── acceptance lock (流程图: 验收后锁定成本与价格，不再新增 PR/PO) ──
   lockedAt           DateTime?
   lockedById         String?
@@ -1041,6 +1065,12 @@ model QuoteLine {
   unitCost         Decimal?     @db.Decimal(18, 2) /// cost used for the margin: entered, or the part's last cost / purchase comparison
   costEst          Boolean      @default(false) /// the cost is Sales' own estimate (朱总 2026-11-18): good for the quote; the invoice takes the real cost from the system
   charge           String? /// 国际贸易 (朱总 2026-11-30): a cost we bear under the Incoterm, quoted as a line of its own on the PFTH — INLAND | EXPORT_CLEARANCE | ORIGIN_CHARGES | MAIN_CARRIAGE | INSURANCE | DEST_DELIVERY | UNLOADING | IMPORT_CLEARANCE (src/lib/export.ts). Empty = goods or service as before
+  costSourceType      String?
+  costSourceId        String?
+  unitCostAtQuote     Decimal? @db.Decimal(18, 2)
+  marginAtQuote       Decimal? @db.Decimal(8, 4)
+  leadTimeAtQuote     Int?
+  estimatedLaborHours Decimal? @db.Decimal(10, 2)
 
   @@unique([serviceOrderId, lineNo])
 }
@@ -1224,6 +1254,7 @@ model StockMovement {
   accessories        Json? /// custody: [{item, qty}] that travel with the machine — checked back on the return
   attachments        Json? /// custody: nameplate / appearance photos
   counterpartySigned String? /// custody: who signed at the partner, verbatim
+  carrier            String? /// who carried a subcontract machine, when the signature line is not enough
   refNo              String? /// SUBCONTRACT_RETURN: the 外送 OBTH it closes · a return of parts (IN with an order): the OBTH it hands back (N-42)
   /// 作废 / 红冲 (N-42): a stock document is never deleted. Voiding it writes the opposite movements under a new number;
   /// the original carries `reversedBy` (that number), the reversal `reversalOf` (the original's). Both stay in the
@@ -1326,6 +1357,7 @@ model PurchaseInquiry {
   /// who gave, who took, when, where, and per machine the serial number, photos and accessories (src/server/srm.ts)
   supplierId     String?
   handover       Json? /// {supplierId, supplierName, deliveredBy, receivedBy, at, place, note?, sheet?, items:[{assetCode, assetId, serial, erNo, photos, accessories, condition?}], returned?:[{assetCode, ibNo, at}]}
+  rfqType        String? /// CATALOG | NON_STANDARD — closed-loop supplier quotes
 
   quotes SupplierQuote[]
   orders PurchaseOrder[]
@@ -1413,6 +1445,8 @@ model PurchaseOrder {
   revisions       Json? /// [{version, at, by, reason, subtotalFrom, subtotalTo, expectedFrom, expectedTo, customerConsent}]
   orderedAt       DateTime            @default(now())
   expectedAt      DateTime?
+  supplierConfirmedAt DateTime?
+  arrivedAt       DateTime? /// goods at the door, before the stock-in movement. Empty means we cannot tell arrival from stock-in.
   currency        String              @default("THB")
   fxRateToCny     Decimal?            @db.Decimal(18, 8)
   fxRateDate      DateTime?           @db.Date /// the day of the rate used
@@ -1655,6 +1689,8 @@ model Invoice {
   whtCertRef     String? /// customer's withholding certificate reference
   paidAt         DateTime?
   bankRef        String?
+  promisedPayDate DateTime?
+  promisedPayEvidenceId String?
   statementId    String?
   statement      MonthlyStatement? @relation(fields: [statementId], references: [id])
   attachments    Json? /// customer's payment proofs: [{name, url, kind: PAYMENT_PROOF | WHT_CERT}]
@@ -1730,6 +1766,9 @@ model MonthlyStatement {
   issuedAt   DateTime
   currency   String
   total      Decimal   @db.Decimal(18, 2)
+  confirmStatus String @default("ISSUED") /// ISSUED | SENT | CONFIRMED | DISPUTED | DIFF_RESOLVED
+  sentAt     DateTime?
+  sentEvidenceId String?
   invoices   Invoice[]
 }
 
@@ -2324,6 +2363,11 @@ model Candidate {
   note            String?
   closedReason    String? /// REJECTED / WITHDREW: why
   employeeId      String? /// HIRED: the ETH file
+  talentPool      Boolean   @default(false)
+  consentAt       DateTime?
+  retentionUntil  DateTime?
+  contactedAt     DateTime?
+  onboardDate     DateTime?
   createdById     String
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -2341,6 +2385,9 @@ model CandidateEvent {
   at          DateTime /// when it happened, or — an interview not held yet — when it is planned
   kind        String /// STAGE | INTERVIEW | CONTACT | NOTE
   result      String? /// INTERVIEW: PENDING | PASS | FAIL | HOLD
+  outcome     String? /// ATTENDED | NO_SHOW — set the day of the interview
+  confirmedAt DateTime?
+  calendarRef String?
   who         String? /// INTERVIEW: who interviews; CONTACT: by which channel
   note        String?
   byId        String
@@ -2463,4 +2510,336 @@ model DocSeal {
   revokeReason String?
 
   @@index([documentNo, template])
+}
+
+// ───────────────────────── 闭环提醒 — loops, evidence, rules, reminders (2026-12-12) ─────────────────────────
+// Ids point at Employee / ServiceOrder / Invoice by string. No Prisma relation back into those
+// models: the in-memory stand-in and every existing query stay as they are. Writes are additive.
+
+model Loop {
+  id              String    @id @default(cuid())
+  type            String
+  entityId        String
+  sourceModel     String
+  sourceId        String
+  subKey          String    @default("")
+  serviceOrderId  String?
+  customerId      String?
+  supplierId      String?
+  assetCodes      String[]  @default([])
+  status          String
+  ownerId         String?
+  nextAction      String?
+  nextActionDueAt DateTime?
+  waitingOn       String    @default("NONE")
+  waitingOnNote   String?
+  escalationLevel Int       @default(0)
+  openedAt        DateTime  @default(now())
+  closedAt        DateTime?
+  closeResult     String?
+  closeReason     String?
+  closeChannel    String?
+  version         Int       @default(1)
+  createdById     String?
+  lastActorId     String?
+
+  @@unique([type, sourceModel, sourceId, subKey])
+  @@index([status, ownerId])
+  @@index([type, status, nextActionDueAt])
+  @@index([customerId])
+}
+
+model LoopEvidence {
+  id             String   @id @default(cuid())
+  loopId         String
+  type           String
+  channel        String?
+  occurredAt     DateTime
+  counterparty   String?
+  contentSummary String?
+  replyOutcome   String?
+  promisedDate   DateTime?
+  attachmentRef  String?
+  source         String   @default("USER")
+  recordedById   String?
+  recordedAt     DateTime @default(now())
+  supersedesId   String?
+
+  @@index([loopId, occurredAt])
+}
+
+model LoopTransition {
+  id         String   @id @default(cuid())
+  loopId     String
+  fromStatus String
+  toStatus   String
+  at         DateTime @default(now())
+  actorId    String?
+  evidenceId String?
+  note       String?
+
+  @@index([loopId, at])
+}
+
+model ReminderRule {
+  id            String   @id
+  scenario      String
+  enabled       Boolean  @default(true)
+  trigger       String
+  params        Json?
+  recipientRole String
+  channels      String[] @default(["IN"])
+  escalation    Json?
+  templateKey   String
+  severity      String   @default("WARN")
+  version       Int      @default(1)
+  updatedById   String?
+  updatedAt     DateTime @updatedAt
+  changeNote    String?
+}
+
+model ReminderRuleVersion {
+  id        String   @id @default(cuid())
+  ruleId    String
+  snapshot  Json
+  byId      String?
+  at        DateTime @default(now())
+  changeNote String?
+
+  @@index([ruleId, at])
+}
+
+model ReminderConfig {
+  key         String   @id
+  valueJson   Json
+  valueType   String
+  editableBy  String
+  unit        String
+  description String   @default("")
+  version     Int      @default(1)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+model ReminderEvent {
+  id               String    @id @default(cuid())
+  ruleId           String
+  loopId           String?
+  sourceModel      String
+  sourceId         String
+  dedupeKey        String    @unique
+  status           String
+  recipientId      String?
+  recipientRole    String
+  escalationLevel  Int       @default(0)
+  dueAt            DateTime
+  sentAt           DateTime?
+  ackedAt          DateTime?
+  resolvedAt       DateTime?
+  resolution       String?
+  feedback         String?
+  feedbackNote     String?
+  payload          Json
+  draftText        String?
+  templateKey      String
+  ref              String    @default("")
+  digestId         String?
+
+  @@index([status, recipientId])
+  @@index([ruleId, status])
+  @@index([dueAt])
+}
+
+model NotificationOutbox {
+  id          String    @id @default(cuid())
+  eventId     String?
+  digestId    String?
+  userId      String
+  channel     String
+  status      String
+  attempts    Int       @default(0)
+  lastError   String?
+  providerRef String?
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+model DigestRun {
+  id               String    @id @default(cuid())
+  forUserId        String
+  kind             String
+  scheduledFor     DateTime
+  sentAt           DateTime?
+  itemCount        Int       @default(0)
+  payload          Json
+  aiSummaryVersion String?
+
+  @@index([forUserId, scheduledFor])
+}
+
+model BusinessCalendar {
+  date      DateTime @id @db.Date
+  isWorkday Boolean
+  name      String
+  source    String
+
+  @@index([isWorkday])
+}
+
+model JobLock {
+  key        String   @id
+  holder     String
+  leaseUntil DateTime
+}
+
+model LoopMetricDaily {
+  id              String   @id @default(cuid())
+  date            DateTime @db.Date
+  scenario        String
+  openCount       Int      @default(0)
+  overdueCount    Int      @default(0)
+  brokenCount     Int      @default(0)
+  closedCount     Int      @default(0)
+  avgCloseHours   Decimal  @default(0) @db.Decimal(10, 2)
+  escalatedCount  Int      @default(0)
+  remindersSent   Int      @default(0)
+  remindersActed  Int      @default(0)
+
+  @@unique([date, scenario])
+}
+
+model LoopEvent {
+  id        String    @id @default(cuid())
+  kind      String
+  sourceModel String
+  sourceId  String
+  at        DateTime  @default(now())
+  payload   Json?
+  handledAt DateTime?
+
+  @@index([handledAt, at])
+}
+
+model DecisionRequest {
+  id                String    @id @default(cuid())
+  loopId            String?
+  sourceId          String?
+  requesterId       String
+  question          String
+  options           Json
+  recommendedOption String
+  contextLinks      Json?
+  amountThb         Decimal?  @db.Decimal(18, 2)
+  urgency           String    @default("NORMAL")
+  nextChaseAt       DateTime
+  status            String    @default("OPEN")
+  decidedOption     String?
+  decidedAt         DateTime?
+  decidedById       String?
+  decisionNote      String?
+  customText        String?
+  createdAt         DateTime  @default(now())
+
+  @@index([status, nextChaseAt])
+  @@index([requesterId])
+}
+
+model RfqInvite {
+  id                     String    @id @default(cuid())
+  inquiryId              String
+  supplierId             String
+  supplierName           String
+  sentAt                 DateTime?
+  responseDeadline       DateTime?
+  rfqType                String
+  status                 String    @default("SENT")
+  nextReplyAt            DateTime?
+  closedNoticeEvidenceId String?
+  decidedAt              DateTime?
+
+  @@unique([inquiryId, supplierId])
+  @@index([status, responseDeadline])
+}
+
+model StatementDiff {
+  id                 String    @id @default(cuid())
+  statementId        String
+  lineRef            String?
+  description        String
+  resolution         String?
+  resolvedEvidenceId String?
+  resolvedAt         DateTime?
+  openedAt           DateTime  @default(now())
+
+  @@index([statementId])
+}
+
+model SupplierStatement {
+  id             String    @id @default(cuid())
+  entityId       String
+  supplierId     String
+  period         String
+  status         String    @default("DRAFT")
+  sentAt         DateTime?
+  sentEvidenceId String?
+
+  @@unique([supplierId, period])
+}
+
+model RcaReport {
+  id               String    @id @default(cuid())
+  serviceOrderId   String
+  category         String
+  description      String
+  correctiveAction String?
+  sopRef           String?
+  closedAt         DateTime?
+  closedById       String?
+  mdAckById        String?
+  mdAckAt          DateTime?
+
+  @@index([serviceOrderId])
+}
+
+model QuoteChange {
+  id               String   @id @default(cuid())
+  serviceOrderId   String
+  quoteVersion     Int
+  changeType       String
+  status           String   @default("DETECTED")
+  detectedEventId  String?
+  oldUnitCost      Decimal? @db.Decimal(18, 2)
+  newUnitCost      Decimal? @db.Decimal(18, 2)
+  suggestedPrice   Decimal? @db.Decimal(18, 2)
+  approvedPrice    Decimal? @db.Decimal(18, 2)
+  noticeEvidenceId String?
+  replyEvidenceId  String?
+  createdAt        DateTime @default(now())
+
+  @@index([serviceOrderId, changeType, status])
+}
+
+model QuoteCostEventLog {
+  id              String   @id @default(cuid())
+  eventType       String
+  sourceRef       String
+  affectedQuoteIds Json
+  computedAt      DateTime @default(now())
+  resultSummary   String?
+
+  @@index([computedAt])
+}
+
+model QuoteChangeLog {
+  id             String   @id @default(cuid())
+  serviceOrderId String
+  quoteVersion   Int
+  changeType     String
+  summary        String
+  at             DateTime @default(now())
+
+  @@index([serviceOrderId, at])
 }

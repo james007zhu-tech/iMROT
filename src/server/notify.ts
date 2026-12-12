@@ -19,6 +19,8 @@ import { prisma } from "@/lib/db";
 import { localToday } from "@/lib/overtime";
 import { maskName } from "@/lib/mask";
 import { daysToBirthday, daysUntil, orderDue, sortNotices, type Notice } from "@/lib/notify";
+import { loopEngineMode } from "@/lib/loop/mode";
+import { suppressLegacy } from "@/lib/loop/engine";
 import { issueNeeds } from "@/server/scm";
 
 const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING"] as const;
@@ -177,6 +179,19 @@ export async function noticesFor(me: { id: string; code: string; role: string },
       push("expenseApprove", 0, c.no ?? "", "/finance/expenses", c.employee.name);
   }
   if (hasRole(me, "MD")) for (const r of await openResetRequests()) push("resetAsked", 0, r.employee.code, `/people/${r.employee.code}#account`, r.employee.name);
+  // 闭环提醒: only the live switch joins the bell, and it replaces the old reminder for the same record (X1).
+  if (loopEngineMode() === "on") {
+    try {
+      const { bellFromLoops } = await import("@/server/loop/inbox");
+      const extra = await bellFromLoops(me, today);
+      if (extra.length) {
+        const kept = suppressLegacy(out, extra, "on");
+        out.length = 0;
+        out.push(...kept);
+        for (const e of extra) push("loop", e.days, e.ref, e.href, e.who);
+      }
+    } catch (e) { console.warn(`[loop] bell: ${(e as Error).message.slice(0, 200)}`); }
+  }
   // 调度 (2026-11-30): a step that has stood longer than such a step usually takes — to who holds it, then their lead, then the MD
   try {
     const { flowNotices } = await import("@/server/flow");
