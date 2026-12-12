@@ -22,6 +22,9 @@ export async function guarded(run: () => Promise<string | void | { ok?: string; 
   try {
     const r = await run();
     forgetNotices(); // the bell counts what is still open — after an approval, not 20 seconds later (2026-11-19)
+    // 芒果 (2026-12-12): what this save made approvable is approved, this person's ledger is brought up to date before the
+    // page is drawn (the line just dealt with shows as done), everyone else's in two seconds. Never stops a save.
+    if (code) await (await import("@/server/agent")).afterAction(code).catch((e) => console.warn(`[agent] after ${backTo}: ${(e as Error).message.slice(0, 160)}`));
     if (Date.now() - began > 3000) console.warn(`[slow-action] ${backTo} took ${Date.now() - began} ms`); // so a slow save can be told from a slow network
     const ok = typeof r === "object" && r ? r.ok : r;
     const dest = typeof r === "object" && r ? r.to : backTo;

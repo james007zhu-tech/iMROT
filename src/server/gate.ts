@@ -22,7 +22,7 @@ export async function gateFor(me: Me, path: string): Promise<{ ok: boolean; role
   // stream answers 200 (派修单 v3 第 7 条: every refusal is 403).
   const p = path.split("?")[0], seg = p.split("/").filter(Boolean).map(decodeURIComponent);
   try {
-    if (seg[0] === "people" && seg[1] && /^E[A-Z]{2}\d+$/i.test(seg[1]) && !(can.staff(me) || me.code === seg[1])) return { ok: false, roles: "MD / HR" };
+    if (seg[0] === "people" && seg[1] && /^E[A-Z]{2,3}\d+$/i.test(seg[1]) && !(can.staff(me) || me.code === seg[1])) return { ok: false, roles: "MD / HR" };
     if (seg[0] === "service-orders" && seg[1] && seg[1] !== "new") { const o = await prisma.serviceOrder.findUnique({ where: { no: seg[1] }, select: { id: true } }); if (o && !(await mayOpenOrder(me as never, o.id))) return { ok: false, scope: true }; }
     if (seg[0] === "customers" && seg[1] && seg[1] !== "new" && !(await prisma.customer.count({ where: { AND: [{ code: seg[1] }, await customerScope(me as never)] } })) && (await prisma.customer.count({ where: { code: seg[1] } }))) return { ok: false, scope: true };
     if (seg[0] === "assets" && seg[1] && seg[1] !== "new" && !(await prisma.asset.count({ where: { AND: [{ code: seg[1] }, await assetScope(me as never)] } })) && (await prisma.asset.count({ where: { code: seg[1] } }))) return { ok: false, scope: true };

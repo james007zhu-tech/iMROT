@@ -102,6 +102,7 @@ enum EmployeeKind {
 
 model Employee {
   passwordResets    PasswordReset[]
+  duties            Duty[]
   id                String          @id @default(cuid())
   code              String          @unique /// ETH2610001 — the first letter+country of this code decides the country of everything this person creates
   kind              EmployeeKind    @default(CARBON) /// 碳基员工 (a person) / 硅基员工 (an AI) — 朱总 2026-12-12; decides the number: ECTH… / ESTH…
@@ -971,6 +972,11 @@ model ServiceOrder {
   marginApprovedById String?
   marginApprovedBy   Employee?          @relation("MarginApprover", fields: [marginApprovedById], references: [id])
   marginApprovedAt   DateTime?
+  /// 付款条件 (朱总 2026-12-12 "符合毛利、符合付款方式的…系统直接带出来"): a quote whose terms are longer than the customer's, or a customer
+  /// with an invoice more than 30 days overdue, carries no signature or stamp until the MD lets these terms go
+  termsReleasedAt   DateTime?
+  termsReleasedBy   String? /// employee code
+  termsNote         String?
   marginNote         String?
   // ── acceptance lock (流程图: 验收后锁定成本与价格，不再新增 PR/PO) ──
   lockedAt           DateTime?
@@ -2470,4 +2476,35 @@ model DocSeal {
   revokeReason String?
 
   @@index([documentNo, template])
+}
+
+// ───────────────────────── 一本账 — the ledger 芒果 keeps (朱总 2026-12-12) ─────────────────────────
+
+/// One next step one person holds. 芒果 (ESTH26000) writes it when the records say it is that person's turn and closes it
+/// when the records say it is done — with who did it and when. Nothing is ticked by hand; nothing is deleted.
+/// The bell, the home page and the "接下来" after every save read this table.
+model Duty {
+  id         String    @id @default(cuid())
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  key        String /// kind:ref — the same thing keeps the same key while it stays open
+  source     String    @default("STEP") /// STEP (worked out from the records) | RECEIPT (someone acted on what this person asked for)
+  kind       String
+  ref        String
+  who        String?
+  href       String
+  days       Int       @default(0) /// negative = late, as last worked out
+  amount     Decimal?  @db.Decimal(18, 2) /// THB at stake, when there is money in it
+  score      Int       @default(0)
+  lane       String    @default("THINK") /// ACT (one tap and it is done) | THINK | KNOW
+  why        Json? /// [{k, n?, v?}]: why it stands where it stands
+  cause      Json? /// {by, action, at}: what made it this person's turn
+  openedAt   DateTime  @default(now())
+  seenAt     DateTime?
+  closedAt   DateTime?
+  closedBy   String? /// who did it — "芒果" when ESTH26000 did
+  closedHow  String? /// the action that closed it (audit action)
+
+  @@index([employeeId, closedAt])
+  @@index([key])
 }

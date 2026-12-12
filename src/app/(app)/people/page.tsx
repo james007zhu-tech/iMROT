@@ -3,6 +3,7 @@ import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { MANGO_CODE } from "@/lib/agent";
 import { prisma } from "@/lib/db";
 import { currentEmployee } from "@/server/auth";
 import { credentialAlerts, probationDue } from "@/server/opd";
@@ -27,12 +28,12 @@ export default async function People({ searchParams }: { searchParams: Promise<{
   if (!can.staff(me)) redirect(`/people/${me.code}`);
   const [t, c, r] = await Promise.all([getTranslations("ui"), getTranslations("common"), getTranslations("role")]);
   const employees = await prisma.employee.findMany({
-    where: { kind, ...(all ? {} : { active: true }) }, orderBy: so.orderBy,
+    where: { kind, ...(all ? {} : { OR: [{ active: true }, { code: MANGO_CODE }] }) }, orderBy: so.orderBy, // 芒果 never signs in (active: false) but is at work
     include: { entity: true, credentials: { where: { expiresAt: { not: null } } }, reviews: { orderBy: { reviewedAt: "desc" }, take: 1 } },
   });
   const counts = Object.fromEntries((await prisma.employee.groupBy({ by: ["kind"], where: { active: true }, _count: true })).map((g) => [g.kind, g._count])) as Record<string, number>;
   const now = new Date();
-  const status = (e: (typeof employees)[number]) => e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
+  const status = (e: (typeof employees)[number]) => e.code === MANGO_CODE ? <Tag>{t("empAgent")}</Tag> : e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   return (
     <div className="space-y-4">
       <PageHeader title={<NavTitle k="talent" />} badge={<><Tag>{employees.filter((e) => e.active).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref={kind === "SILICON" ? "/people/new?kind=silicon" : "/people/new"} newLabel={t(kind === "SILICON" ? "newSilicon" : "newEmployee")}

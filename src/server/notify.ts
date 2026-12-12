@@ -20,10 +20,11 @@ import { localToday } from "@/lib/overtime";
 import { maskName } from "@/lib/mask";
 import { daysToBirthday, daysUntil, orderDue, sortNotices, type Notice } from "@/lib/notify";
 import { issueNeeds } from "@/server/scm";
+import { payGuardFor, poGuardFor, receiptGuardFor, termsGuardFor } from "@/server/guardrails";
 
 const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING"] as const;
 
-export async function noticesFor(me: { id: string; code: string; role: string }, today = new Date()): Promise<Notice[] & { total?: number }> {
+export async function noticesFor(me: { id: string; code: string; role: string }, today = new Date(), opts?: { all?: boolean }): Promise<Notice[] & { total?: number }> {
   const lead = hasRole(me, "MD");
   const money = can.finance(me);
   // whose orders: everything for the MD and 内勤; sales their own; the shop floor what is assigned to them (主管: their team); HR none
@@ -31,14 +32,15 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   const team = scoped(me) ? await teamIds(me) : null;
   const soon = (n: number) => new Date(today.getTime() + n * 86_400_000);
   const out: Notice[] = [];
-  const push = (kind: string, days: number, ref: string, href: string, who?: string) => out.push({ id: `${kind}:${ref}`, kind, level: days < 0 ? "late" : "soon", days, ref, who, href });
+  // amount: what is at stake (ranks the line in the ledger); hold: why 芒果 did not approve it itself (guard codes, src/lib/agent.ts)
+  const push = (kind: string, days: number, ref: string, href: string, who?: string, x?: { amount?: number | null; hold?: string[] }) => out.push({ id: `${kind}:${ref}`, kind, level: days < 0 ? "late" : "soon", days, ref, who, href, ...(x?.amount ? { amount: Number(x.amount) } : {}), ...(x?.hold?.length ? { hold: x.hold } : {}) });
 
   const [orders, milestones, pm, contacts, invoices, payables, staff, creds] = await Promise.all([
     prisma.serviceOrder.findMany({ where: { status: { in: [...OPEN] }, ...mine }, select: { no: true, status: true, mode: true, project: true, requestLines: true, quoteSentAt: true, reportedAt: true, assigneeId: true, marginApproval: true, priceHint: true, total: true, _count: { select: { lines: true } }, customer: { select: { name: true } } }, take: 400 }),
     prisma.projectMilestone.findMany({ where: { doneAt: null, plannedOn: { lt: soon(3) }, serviceOrder: { status: { in: [...OPEN] }, ...mine } }, select: { phase: true, plannedOn: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 100 }),
     hasRole(me, "HR") || hasRole(me, "FINANCE") ? [] : prisma.repairJob.findMany({ where: { nextDueAt: { gte: soon(-60), lte: soon(14) }, ...(team ? { engineerId: { in: team } } : {}) }, orderBy: { nextDueAt: "desc" }, select: { no: true, assetId: true, nextDueAt: true, finishedAt: true, asset: { select: { code: true, customer: { select: { name: true } } } } }, take: 200 }),
     !can.customers(me) || hasRole(me, "FINANCE") ? [] : prisma.contact.findMany({ where: { birthday: { not: null }, customer: hasRole(me, "MD") ? {} : { salesId: me.id } /* a birthday is for the customer's own Sales person */ }, select: { id: true, name: true, birthday: true, customer: { select: { code: true, name: true } } } }),
-    money ? prisma.invoice.findMany({ where: { paidAt: null, cancelledAt: null, dueAt: { lte: soon(3) } }, select: { no: true, dueAt: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 200 }) : [],
+    money ? prisma.invoice.findMany({ where: { paidAt: null, cancelledAt: null, dueAt: { lte: soon(3) } }, select: { no: true, dueAt: true, amountDue: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 200 }) : [],
     money ? prisma.supplierInvoice.findMany({ where: { status: "OPEN" }, select: { id: true, invoiceNo: true, invoiceDate: true, dueDate: true, accrued: true, mdApprovedAt: true, currency: true, payable: true, subtotal: true, matchDiff: true, supplier: { select: { name: true } }, purchaseOrder: { select: { no: true } } }, take: 300 }) : [],
     can.staff(me) ? prisma.employee.findMany({ where: { active: true, birthDate: { not: null } }, select: { code: true, name: true, birthDate: true } }) : [],
     can.staff(me) ? prisma.employeeCredential.findMany({ where: { expiresAt: { not: null, lte: soon(180) }, employee: { active: true } }, select: { kind: true, expiresAt: true, remindDays: true, employee: { select: { code: true, name: true } } } }) : [],
@@ -47,7 +49,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   for (const o of orders) {
     const who = o.customer.name;
     const due = orderDue(o);
-    if (due && daysUntil(due, today) <= 7) push("delivery", daysUntil(due, today), o.no, `/service-orders/${o.no}`, who);
+    if (due && daysUntil(due, today) <= 7) push("delivery", daysUntil(due, today), o.no, `/service-orders/${o.no}`, who, { amount: Number(o.total ?? 0) });
     if (o.status === "QUOTE_PENDING" && o.quoteSentAt && daysUntil(o.quoteSentAt, today) <= -3) push("quoteWaiting", daysUntil(o.quoteSentAt, today), o.no, `/service-orders/${o.no}`, who);
     if (o.status === "RECEIVED" && !o.assigneeId && o.mode !== "DOMESTIC_TRADE" && o.mode !== "INTERNATIONAL_TRADE" && daysUntil(o.reportedAt, today) <= -1) push("unassigned", daysUntil(o.reportedAt, today), o.no, `/service-orders/${o.no}`, who);
     // 定价是销售和 MD 的事: items saved by the shop floor wait for a price; a word about the price waits to be read
@@ -57,7 +59,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
       // v5 P0-2: the MD is told which line is under its 最低售价 and by how much
       const ls = await prisma.quoteLine.findMany({ where: { serviceOrder: { no: o.no } }, orderBy: { lineNo: "asc" }, select: { qty: true, unitPrice: true, unitCost: true } });
       const low = belowMinLines(ls.map((l) => ({ qty: Number(l.qty), unitPrice: Number(l.unitPrice), unitCost: l.unitCost != null ? Number(l.unitCost) : null })), await marginFloor(o.mode));
-      push("marginApproval", 0, o.no, `/service-orders/${o.no}/quote`, low.length ? `${who} · ${low.map((x) => `#${x.n} ${x.price.toFixed(2)} < ${x.min.toFixed(2)}`).join("、")}` : who);
+      push("marginApproval", 0, o.no, `/service-orders/${o.no}#margin`, low.length ? `${who} · ${low.map((x) => `#${x.n} ${x.price.toFixed(2)} < ${x.min.toFixed(2)}`).join("、")}` : who, { amount: Number(o.total ?? 0) });
     }
   }
   for (const m of milestones) push(`milestone`, daysUntil(m.plannedOn!, today), `${m.serviceOrder.no} ${m.phase}`, `/service-orders/${m.serviceOrder.no}/project`, m.serviceOrder.customer.name);
@@ -65,12 +67,12 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   const seen = new Set<string>();
   for (const j of pm) { if (seen.has(j.assetId)) continue; seen.add(j.assetId); push("maintenanceDue", daysUntil(j.nextDueAt!, today), j.asset.code, `/assets/${j.asset.code}`, j.asset.customer?.name); }
   for (const c of contacts) { const d = daysToBirthday(c.birthday, today); if (d != null && d <= 7) push("contactBirthday", d, maskName(c.name), `/customers/${c.customer.code}`, c.customer.name); }
-  for (const i of invoices) push("receivable", daysUntil(i.dueAt!, today), i.no, `/service-orders/${i.serviceOrder.no}/payment`, i.serviceOrder.customer.name);
+  for (const i of invoices) push("receivable", daysUntil(i.dueAt!, today), i.no, `/service-orders/${i.serviceOrder.no}/payment`, i.serviceOrder.customer.name, { amount: Number(i.amountDue ?? 0) });
   // 应付提醒分三类 (需求清单 v3 P1-23): 票未到 — chase the supplier for the invoice; 待 MD 复批 — the MD's, not finance's;
   // 该付款了 — only what may be paid and falls due within 3 days.
   for (const p of payables) {
     if (p.accrued) { const waited = -daysUntil(p.invoiceDate, today); if (hasRole(me, "FINANCE") && waited >= 7) push("payableNoInvoice", -waited, p.purchaseOrder.no, `/purchasing/orders/${p.purchaseOrder.no}`, p.supplier.name); continue; }
-    if (hasRole(me, "FINANCE") && daysUntil(p.dueDate, today) <= 3) push("payable", daysUntil(p.dueDate, today), p.invoiceNo, `/finance/payables#inv-${p.id}`, p.supplier.name); // straight to that invoice
+    if (hasRole(me, "FINANCE") && daysUntil(p.dueDate, today) <= 3) push("payable", daysUntil(p.dueDate, today), p.invoiceNo, `/finance/payables#inv-${p.id}`, p.supplier.name, { amount: Number(p.payable ?? 0) }); // straight to that invoice
   }
   for (const e of staff) { const d = daysToBirthday(e.birthDate, today); if (d != null && d <= 7) push("staffBirthday", d, e.name, `/people/${e.code}`); }
   for (const c of creds) { const d = daysUntil(c.expiresAt!, today); if (d <= c.remindDays) push("credential", d, `${c.employee.name} ${c.kind}`, `/people/${c.employee.code}`); }
@@ -89,9 +91,9 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   }
   // 收款三步 (2026-11-18): the MD is told what waits for approval, finance what waits for its slip
   if (hasRole(me, "MD", "FINANCE"))
-    for (const q of await prisma.receiptRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] } }, select: { status: true, invoice: { select: { no: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } } } }, take: 50 })) {
-      if (q.status === "REQUESTED" && hasRole(me, "MD")) push("rcApprove", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name);
-      if (q.status === "APPROVED" && hasRole(me, "FINANCE")) push("rcConfirm", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name);
+    for (const q of await prisma.receiptRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] } }, select: { id: true, status: true, cashAmount: true, invoice: { select: { no: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } } } }, take: 50 })) {
+      if (q.status === "REQUESTED" && hasRole(me, "MD")) push("rcApprove", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount), hold: await receiptGuardFor(q.id) });
+      if (q.status === "APPROVED" && hasRole(me, "FINANCE")) push("rcConfirm", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount) });
     }
   // 手动汇率超过 2 % (派修单 v5 P1-2): the MD is told, with the way to the order or the receipt
   if (hasRole(me, "MD")) {
@@ -138,12 +140,18 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   // 付款两人 (MD 2026-11-17): what finance has asked waits for the MD; what the MD approved waits for finance's bank slip
   if (hasRole(me, "MD", "FINANCE")) for (const p of await prisma.supplierPayment.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] } }, select: { id: true, no: true, status: true, amount: true, requestedBy: true, supplierInvoice: { select: { currency: true, supplier: { select: { name: true } } } } }, take: 80 })) {
     const who = `${p.supplierInvoice.supplier.name} · ${p.supplierInvoice.currency} ${Number(p.amount).toFixed(2)}`;
-    if (p.status === "REQUESTED" && hasRole(me, "MD")) push("payApprove", 0, p.no, `/finance/payables#${p.no}`, who); // straight to this payment, lit up
-    if (p.status === "APPROVED" && hasRole(me, "FINANCE")) push("payConfirm", 0, p.no, `/finance/payables/pay/${p.id}`, who);
+    if (p.status === "REQUESTED" && hasRole(me, "MD")) push("payApprove", 0, p.no, `/finance/payables#${p.no}`, who, { amount: Number(p.amount), hold: await payGuardFor(p.id, today) }); // straight to this payment, lit up
+    if (p.status === "APPROVED" && hasRole(me, "FINANCE")) push("payConfirm", 0, p.no, `/finance/payables/pay/${p.id}`, who, { amount: Number(p.amount) });
   }
   // PO 审批 (MD 2026-11-17): every draft POTH purchasing has handed over waits in the MD's list
   if (hasRole(me, "MD")) for (const po of await prisma.purchaseOrder.findMany({ where: { status: "DRAFT", approvalAskedAt: { not: null }, approvedAt: null }, select: { no: true, total: true, currency: true, supplier: { select: { name: true } } }, take: 60 }))
-    push("poApprove", 0, po.no, `/purchasing/orders/${po.no}`, `${po.supplier.name} · ${po.currency} ${Number(po.total).toFixed(2)}`);
+    push("poApprove", 0, po.no, `/purchasing/orders/${po.no}`, `${po.supplier.name} · ${po.currency} ${Number(po.total).toFixed(2)}`, { amount: Number(po.total), hold: await poGuardFor(po.no) });
+  // 付款方式 (朱总 2026-12-12): a quote whose terms are longer than the customer's, or a customer more than 30 days late —
+  // its signature and stamp wait for the MD to let the terms go (the margin is fine, or it would be a margin approval)
+  if (hasRole(me, "MD")) for (const o of await prisma.serviceOrder.findMany({ where: { status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"] }, termsReleasedAt: null, marginApproval: { in: ["NOT_NEEDED", "APPROVED"] }, lines: { some: {} } }, select: { id: true, no: true, total: true, customer: { select: { name: true } } }, take: 60 })) {
+    const off = await termsGuardFor(o.id, today);
+    if (off.length) push("termsRelease", 0, o.no, `/service-orders/${o.no}#terms`, o.customer.name, { amount: Number(o.total ?? 0), hold: off });
+  }
   // 询价申请 (朱总 2026-11-27): a PRTH nobody has put a supplier quote on yet stands in purchasing's list until one is entered
   if (hasRole(me, "PURCHASING")) for (const q of await prisma.purchaseInquiry.findMany({ where: { status: "OPEN", quotes: { none: {} } }, select: { no: true, neededBy: true, createdAt: true, requestedBy: { select: { name: true } }, serviceOrder: { select: { no: true } } }, orderBy: { createdAt: "asc" }, take: 60 }))
     push("prthOpen", q.neededBy && q.neededBy < today ? -Math.max(1, Math.floor((today.getTime() - q.neededBy.getTime()) / 86400000)) : 0, q.no, `/purchasing/inquiries/${q.no}`, [q.requestedBy.name, q.serviceOrder?.no].filter(Boolean).join(" · "));
@@ -154,7 +162,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     for (const o of waiting) {
       if (invoiceBar(o, await acceptEvidence(o))) continue; // the same rule as the candidates: no evidence, no reminder to invoice
       const hours = o.acceptance?.acceptedAt ? (Date.now() - o.acceptance.acceptedAt.getTime()) / 3600000 : 0;
-      if (hasRole(me, "FINANCE")) push(o.invoiceNudgedAt ? "toInvoiceUrgent" : hours > 48 ? "toInvoiceLate" : "toInvoice", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}/invoice`, `${o.customer.name} · ${o.currency} ${Number(o.total).toFixed(2)}`);
+      if (hasRole(me, "FINANCE")) push(o.invoiceNudgedAt ? "toInvoiceUrgent" : hours > 48 ? "toInvoiceLate" : "toInvoice", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}/invoice`, `${o.customer.name} · ${o.currency} ${Number(o.total).toFixed(2)}`, { amount: Number(o.total ?? 0) });
       else if (hours > 48 && !hasRole(me, "MD")) push("invoiceWaiting", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}`, o.customer.name);
     }
   }
@@ -217,7 +225,8 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   const first = (n: Notice) => n.kind.startsWith("portal") || n.kind === "quoteReady" || n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
   const sorted = sortNotices(out);
   // the bell shows how many are open, not how many fit in the list (2026-11-19: a capped list stayed at 60 after an approval)
-  return Object.assign([...sorted.filter(first), ...sorted.filter((n) => !first(n))].slice(0, 60), { total: out.length });
+  // 芒果's ledger takes every line (opts.all); the bell of old showed sixty
+  return Object.assign([...sorted.filter(first), ...sorted.filter((n) => !first(n))].slice(0, opts?.all ? 1000 : 60), { total: out.length });
 }
 
 /**

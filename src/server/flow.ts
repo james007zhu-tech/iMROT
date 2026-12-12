@@ -22,7 +22,7 @@ const max = (ds: (Date | null | undefined)[]) => { const xs = ds.filter((d): d i
 const person = { select: { id: true, name: true, nameLocal: true, managerId: true } } as const;
 
 const ORDER = {
-  id: true, no: true, mode: true, status: true, reportedAt: true, assigneeId: true, quoteSentAt: true, quoteConfirmedAt: true, closedAt: true,
+  id: true, no: true, mode: true, status: true, total: true, reportedAt: true, assigneeId: true, quoteSentAt: true, quoteConfirmedAt: true, closedAt: true,
   customer: { select: { name: true } }, assignee: person, sales: person, createdBy: person,
   acceptance: { select: { acceptedAt: true } },
   inspections: { where: { draft: false }, select: { inspectedAt: true } },
@@ -107,6 +107,8 @@ export interface FlowRow {
   /** who of ours has to move it or chase it */
   ownerId: string | null; ownerName: string; leadId: string | null;
   since: Date; daysIn: number; usual: number; n?: number; late: 0 | 1 | 2 | 3; href: string;
+  /** the order's total — the money waiting behind the step (ranks it in the ledger) */
+  total: number;
 }
 
 const PAGE: Record<string, string> = { receive: "receive", handover: "partner", partnerQuote: "partner", poth: "partner", partnerRepair: "partner", retest: "partner", quote: "quote", customerPo: "confirm", assign: "assign", inspect: "inspect", repair: "repair", maintain: "maintain", deliver: "deliver", accept: "accept", invoice: "invoice", collect: "payment" };
@@ -130,7 +132,7 @@ function rowOf(o: Order, st: Record<string, Date> | undefined, books: Record<Pla
   const s = pos.step, mine = owner(o, s.chaser ?? s.holder, staff);
   const outside = s.holder === "SUPPLIER" ? o.purchaseOrders[0]?.supplier.name ?? o.inquiries.flatMap((q) => q.quotes)[0]?.supplier.name ?? (o.inquiries[0]?.handover as { supplierName?: string } | null)?.supplierName ?? "" : s.holder === "CUSTOMER" ? o.customer.name : "";
   return { no: o.no, customer: o.customer.name, mode: o.mode, playbook: key, step: s.key, cat: s.cat, holder: s.holder, holderName: outside || mine.name, ownerId: mine.id, ownerName: mine.name, leadId: mine.leadId,
-    since: pos.since, daysIn: pos.daysIn, usual: s.days, n: s.n, late: s.holder === "SYSTEM" ? 0 : lateness(pos.daysIn, s.days), href: flowHref(o.no, s.key) };
+    since: pos.since, daysIn: pos.daysIn, usual: s.days, n: s.n, late: s.holder === "SYSTEM" ? 0 : lateness(pos.daysIn, s.days), href: flowHref(o.no, s.key), total: Number(o.total ?? 0) };
 }
 
 async function staffList(): Promise<Staff[]> {
@@ -151,6 +153,8 @@ async function allRows(now = new Date()): Promise<FlowRow[]> {
   return rows;
 }
 export function forgetFlow() { kept = null; }
+/** Every open order with the step it stands at — for 芒果's ledger (src/server/agent.ts), not limited to what one person may see. */
+export const openSteps = (now = new Date()) => allRows(now);
 
 /** The open orders the person may see: where each stands. Longest overdue first. */
 export async function flowBoard(me: { id: string; role: string; extraRoles?: string[] | null }, now = new Date()): Promise<FlowRow[]> {

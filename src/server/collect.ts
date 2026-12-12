@@ -7,6 +7,8 @@
  * No account → no request; no slip → not received. Part receipts are possible; the page shows received and open. A
  * receipt entered by mistake is voided the way it always was (asked with a reason, decided by the MD).
  */
+import { isMango } from "@/lib/agent";
+import { mangoActor } from "@/server/mango";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
@@ -59,8 +61,10 @@ export async function requestReceipt(input: { invoiceNo: string; actorCode: stri
 
 /** Step 2 — the MD decides. A refusal needs a reason. */
 export async function decideReceipt(input: { id: string; actorCode: string; approve: boolean; note?: string }) {
-  const actor = await person(input.actorCode);
-  if (!hasRole(actor, "MD")) throw new Error("MD_ONLY");
+  // 护栏 (2026-12-12): 芒果 approves money received unless finance set its own rate beyond 2 % (`receiptGuard`); the bank slip still comes from finance
+  if (isMango(input.actorCode) && !input.approve) throw new Error("AGENT_APPROVES_ONLY");
+  const actor = isMango(input.actorCode) ? await mangoActor() : await person(input.actorCode);
+  if (!hasRole(actor, "MD") && !isMango(actor.code)) throw new Error("MD_ONLY");
   const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id: input.id }, include: { invoice: { select: { no: true } } } });
   if (rq.status !== "REQUESTED") throw new Error(`RC_NOT_WAITING:${rq.status}`);
   if (rq.requestedBy === actor.code) throw new Error("PAY_TWO_PEOPLE");

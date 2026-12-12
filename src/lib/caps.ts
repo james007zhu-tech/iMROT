@@ -123,6 +123,7 @@ export const menuOwners = (key: string): Role[] => ROLES6.filter((r) => r !== "M
 
 /** Pages that are not menu entries of their own but belong to a capability. First match decides. */
 const PATH_RULES: [RegExp, (who: Who) => boolean][] = [
+  [/^\/agent(\/|$)/, (w) => hasRole(w, "MD")], // 芒果工作台 (2026-12-12): the MD checks what 芒果 did
   [/^\/fault-codes\/import/, (w) => hasRole(w, "MD")], // 导入只开放给 MD (N-18)
   [/^\/customers\/new/, can.customers],
   [/^\/suppliers\/(new|import)/, can.purchase],

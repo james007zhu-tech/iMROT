@@ -19,6 +19,15 @@ export async function register() {
     setTimeout(flow, 75_000);
     setInterval(flow, 60 * 60 * 1000);
   }
+  // 芒果 (2026-12-12): the guardrails and everyone's ledger every three minutes — dates pass, papers arrive through the
+  // portal and the assistant; every save nudges a pass of its own (AGENT=off to switch it off)
+  // the runtime test stands beside the import itself, so the edge bundle leaves this (and sharp, deep below it) out
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.AGENT !== "off") {
+    const { sweep } = await import("./server/agent");
+    const pass = () => sweep().catch((e) => console.error("[agent] sweep failed", e));
+    setTimeout(pass, 20_000);
+    setInterval(pass, 3 * 60 * 1000);
+  }
   if (process.env.OT_AUTO_CLOSE === "off") return;
   const { autoCloseOvertime } = await import("./server/overtime");
   const run = () => autoCloseOvertime().then((c) => { if (c.length) console.log(`[overtime] closed ${c.join(", ")}`); }).catch((e) => console.error("[overtime] auto close failed", e));

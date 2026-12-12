@@ -3,6 +3,8 @@
  * into the QTTH (margin) → customer signs → POTH → goods arrive on an IBTH against the POTH.
  * PRTH and POTH can also be raised on their own (stock replenishment, parts sale) — serviceOrderNo is optional.
  */
+import { isMango } from "@/lib/agent";
+import { mangoActor } from "@/server/mango";
 import { assertNotSettled } from "./job-cost";
 import { fxFields, rateForNew } from "@/server/fx";
 import { actorWith } from "@/server/guard";
@@ -420,9 +422,14 @@ export async function askPoApproval(input: { no: string; actorCode: string }) {
   await audit(actor.id, "PO_APPROVAL_ASKED", po.no, { total: Number(po.total), currency: po.currency });
   return prisma.purchaseOrder.update({ where: { id: po.id }, data: { approvalAskedAt: new Date(), approvalAskedBy: actor.code, approvalNote: null } });
 }
-/** The MD's decision. A refusal sends the draft back to purchasing with the reason. */
+/**
+ * The MD's decision. A refusal sends the draft back to purchasing with the reason.
+ * 护栏 (朱总 2026-12-12 "在符合规则的情况下就往前走"): 芒果 (ESTH26000) approves a PO that keeps to the chosen supplier quote
+ * on an order whose margin stands (`poGuard`, src/server/guardrails.ts) — approve only, the rule in the note.
+ */
 export async function decidePurchaseOrder(input: { no: string; actorCode: string; approve: boolean; note?: string }) {
-  const actor = await actorWith(input.actorCode, (w) => hasRole(w, "MD"), "MD_ONLY");
+  if (isMango(input.actorCode) && !input.approve) throw new Error("AGENT_APPROVES_ONLY");
+  const actor = isMango(input.actorCode) ? await mangoActor() : await actorWith(input.actorCode, (w) => hasRole(w, "MD"), "MD_ONLY");
   const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { no: input.no } });
   if (po.status !== "DRAFT" || !po.approvalAskedAt) throw new Error(`PO_NOT_WAITING:${po.no}`);
   if (!input.approve && !input.note?.trim()) throw new Error("REASON_REQUIRED");

@@ -3,7 +3,7 @@
  * the queries are in src/server/notify.ts. Every message carries the record it is about and a link to act on it.
  */
 export type NoticeLevel = "late" | "soon";
-export interface Notice { id: string; kind: string; level: NoticeLevel; days: number; ref: string; who?: string; href: string }
+export interface Notice { id: string; kind: string; level: NoticeLevel; days: number; ref: string; who?: string; href: string; amount?: number; hold?: string[] }
 
 const DAY = 86_400_000;
 const utcDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());

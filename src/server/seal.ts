@@ -92,12 +92,12 @@ export type SealState =
 /**
  * May this paper be exported with signatures and the stamp, and with whose? The answer is the same whoever asks — a
  * sealed version depends on the paper, not on the person pressing the button. `reason` (the page shows it in words):
- *  SEAL_NOT_THIS_PAPER (invoices, and the papers of step 2) · SEAL_VOID · SEAL_NO_LINES · SEAL_WAITS_MARGIN (below the
+ *  SEAL_NOT_THIS_PAPER (invoices, and the papers of step 2) · SEAL_VOID · SEAL_NO_LINES · SEAL_WAITS_TERMS (who = the guard codes) · SEAL_WAITS_MARGIN (below the
  *  floor, the MD has not approved) · SEAL_MARGIN_REJECTED · SEAL_NO_COST · SEAL_WAITS_PO_APPROVAL · SEAL_NO_STAMP ·
  *  SEAL_NO_SIGNATURE (who = the person who made the paper) · SEAL_NO_MD_SIGNATURE.
  */
 export async function sealState(no: string, template?: string): Promise<SealState> {
-  const doc = await prisma.document.findUnique({ where: { no }, include: { entity: true, createdBy: { select: { code: true, name: true, signatureFile: true } }, serviceOrder: { select: { marginApproval: true, _count: { select: { lines: true } } } } } });
+  const doc = await prisma.document.findUnique({ where: { no }, include: { entity: true, createdBy: { select: { code: true, name: true, signatureFile: true } }, serviceOrder: { select: { id: true, termsReleasedAt: true, marginApproval: true, _count: { select: { lines: true } } } } } });
   if (!doc) return { ok: false, reason: "SEAL_NOT_THIS_PAPER" };
   const code = template ?? doc.templateCode ?? "";
   if (!SEALABLE[doc.type]?.includes(code)) return { ok: false, reason: "SEAL_NOT_THIS_PAPER" };
@@ -114,6 +114,13 @@ export async function sealState(no: string, template?: string): Promise<SealStat
     if (o.marginApproval === "REJECTED") return { ok: false, reason: "SEAL_MARGIN_REJECTED" };
     if (o.marginApproval === "NO_COST") return { ok: false, reason: "SEAL_NO_COST" };
     basis = o.marginApproval === "APPROVED" ? "MARGIN_APPROVED" : "MARGIN_OK";
+    // 付款方式 (朱总 2026-12-12 "符合毛利、符合付款方式的…系统直接带出来"): terms longer than the customer's, or a customer more
+    // than 30 days late, wait for the MD to let them go (`releaseTerms`) — the margin alone is not enough then
+    if (!o.termsReleasedAt) {
+      const { termsGuardFor } = await import("@/server/guardrails");
+      const off = await termsGuardFor(o.id);
+      if (off.length) return { ok: false, reason: "SEAL_WAITS_TERMS", who: off.join(" ") };
+    }
   }
   if (!doc.entity.stampFile) return { ok: false, reason: "SEAL_NO_STAMP" };
   if (!doc.createdBy.signatureFile) return { ok: false, reason: "SEAL_NO_SIGNATURE", who: doc.createdBy.name };

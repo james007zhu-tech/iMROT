@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { SEALABLE, sealState } from "@/server/seal";
+import { holdWords } from "@/server/hold-words";
 import { prisma } from "@/lib/db";
 
 /**
@@ -13,7 +14,9 @@ export async function SealMenu({ reports, button }: { reports: { no: string; key
   const rows = (await Promise.all(reports.map(async (r) => {
     const d = docs.get(r.no); const tpl = r.template ?? d?.templateCode ?? "";
     if (!d || !SEALABLE[d.type]?.includes(tpl)) return null;
-    return { ...r, tpl, st: await sealState(r.no, tpl) };
+    const st = await sealState(r.no, tpl);
+    // 付款方式 waits: the guard codes in words
+    return { ...r, tpl, st: !st.ok && st.reason === "SEAL_WAITS_TERMS" ? { ...st, who: (await holdWords((st.who ?? "").split(" "))).join("；") } : st };
   }))).filter((x): x is NonNullable<typeof x> => !!x && (x.st.ok || (x.st.reason !== "SEAL_NOT_THIS_PAPER" && x.st.reason !== "SEAL_VOID")));
   if (!rows.length) return null;
   return (

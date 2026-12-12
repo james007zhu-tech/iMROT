@@ -32,6 +32,8 @@ import { invoiceDue, nextMilestone, type ProjectInfo } from "@/lib/project";
 import { declineCloseBlockers, feeTotal, undoDeclineBlocker, type DeclineFee } from "@/lib/decline";
 import { closeDeclinedAction, exportDocAction, reopenAsPartnerAction, undoDeclineAction } from "./actions";
 import { approveMargin } from "@/server/slm";
+import { releaseTerms, termsGuardFor } from "@/server/guardrails";
+import { holdWords } from "@/server/hold-words";
 import { loadOrder } from "./_shell";
 import { OrderChain } from "@/components/OrderChain";
 import { setOrderSales } from "@/server/payroll";
@@ -152,6 +154,15 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await approveMargin({ no, actorCode: me.code, decision: form.get("decision") as "APPROVED" | "REJECTED", note: String(form.get("note") || "") || undefined }); }, `/service-orders/${no}`);
   }
+  async function letTermsGo(form: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await releaseTerms({ no, actorCode: me.code, note: String(form.get("note") || "") || undefined }); }, `/service-orders/${no}`);
+  }
+  // 批复要看得见 (朱总 2026-12-12): what was decided on this order's price and terms, by whom and when — stays on the page
+  const decided = await prisma.serviceOrder.findUnique({ where: { id: order.id }, select: { marginApprovedAt: true, marginApprovedBy: { select: { name: true, nameLocal: true } }, termsReleasedAt: true, termsReleasedBy: true, termsNote: true } });
+  const termsBy = decided?.termsReleasedBy ? await prisma.employee.findUnique({ where: { code: decided.termsReleasedBy }, select: { name: true, nameLocal: true } }) : null;
+  // 付款方式 (2026-12-12): terms longer than the customer's, or a customer far behind on paying, wait for the MD to let them go
+  const termsOff = order.lines.length && !order.termsReleasedAt && !["CLOSED", "CANCELLED"].includes(order.status) ? await holdWords(await termsGuardFor(order.id)) : [];
   const canSetSales = (hasRole(me, "MD", "SALES") || isApprover(me));
   const floor = await marginFloor(order.mode);
   const marginLow = order.marginPct != null && Number(order.marginPct) < floor;
@@ -319,6 +330,18 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
               </form>)}
             {!seeCost && order.marginApproval === "PENDING" && <p className="mt-2 rounded-lg border border-[#C0392B] bg-[#FDECEC] p-2 text-sm font-semibold text-[#C0392B]">{u("priceWaitingMd")}</p>}
             {seeCost && order.marginApproval === "PENDING" && !hasRole(me, "MD") && <p className="mt-2 rounded-lg border border-alert bg-alert/10 p-2 text-sm text-alert-ink">{u("marginWaitingMd")}</p>}
+            {termsOff.length > 0 && (hasRole(me, "MD")
+              ? <form id="terms" action={letTermsGo} className="mt-2 flex scroll-mt-24 flex-wrap items-center gap-2 rounded-lg border border-alert bg-alert/10 p-2">
+                  <span className="text-sm font-semibold text-alert-ink">{u("termsDecision", { why: termsOff.join("；") })}</span>
+                  <input name="note" placeholder={u("marginNotePh")} className={`${inputCls} max-w-xs`} />
+                  <button className={btnBlue}>{u("termsRelease")}</button>
+                </form>
+              : seePrice && <p id="terms" className="mt-2 rounded-lg border border-alert bg-alert/10 p-2 text-sm text-alert-ink">{u("termsWaitingMd", { why: termsOff.join("；") })}</p>)}
+            {(order.marginApproval === "APPROVED" || order.marginApproval === "REJECTED" || decided?.termsReleasedAt) && (
+              <div data-decided className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]">
+                {order.marginApproval !== "NOT_NEEDED" && order.marginApproval !== "PENDING" && order.marginApproval !== "NO_COST" && <span className={order.marginApproval === "APPROVED" ? "text-[#1E7A44]" : "text-alert-ink"}>{order.marginApproval === "APPROVED" ? "✓" : "✕"} {u(order.marginApproval === "APPROVED" ? "stampMarginOk" : "stampMarginNo", { by: decided?.marginApprovedBy ? decided.marginApprovedBy.nameLocal || decided.marginApprovedBy.name : "", at: decided?.marginApprovedAt ? (localIso(decided.marginApprovedAt) ?? "").slice(0, 16).replace("T", " ") : "" })}</span>}
+                {decided?.termsReleasedAt && <span className="text-[#1E7A44]">✓ {u("stampTerms", { by: termsBy ? termsBy.nameLocal || termsBy.name : decided.termsReleasedBy ?? "", at: (localIso(decided.termsReleasedAt) ?? "").slice(0, 16).replace("T", " ") })}{decided.termsNote ? ` · ${decided.termsNote}` : ""}</span>}
+              </div>)}
           </Card>}
         </div>
 

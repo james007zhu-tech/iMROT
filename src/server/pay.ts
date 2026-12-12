@@ -10,6 +10,8 @@
  * Only finance asks and confirms; only the MD decides; nobody else has an entrance. A payment entered by mistake is
  * reversed (冲回) by finance or the MD with a reason: the invoice gets its amount back, the PVTH stays on file as VOID.
  */
+import { isMango } from "@/lib/agent";
+import { mangoActor } from "@/server/mango";
 import { rateFor } from "@/server/fx";
 import { WHT_TYPES, isTaxId13, taxIdChecks } from "@/lib/wht";
 import type { Prisma } from "@prisma/client";
@@ -116,8 +118,10 @@ export async function requestPayment(input: { invoiceId: string; actorCode: stri
 
 /** Step 2 — the MD decides. Every payment, whatever the amount. */
 export async function decidePayment(input: { id: string; actorCode: string; approve: boolean; note?: string }) {
-  const actor = await person(input.actorCode);
-  if (!hasRole(actor, "MD")) throw new Error("MD_ONLY");
+  // 护栏 (2026-12-12): 芒果 approves a payment that is due under the agreed terms and matches the PO and what was received (`payGuard`)
+  if (isMango(input.actorCode) && !input.approve) throw new Error("AGENT_APPROVES_ONLY");
+  const actor = isMango(input.actorCode) ? await mangoActor() : await person(input.actorCode);
+  if (!hasRole(actor, "MD") && !isMango(actor.code)) throw new Error("MD_ONLY");
   const p = await prisma.supplierPayment.findUniqueOrThrow({ where: { id: input.id } });
   if (p.status !== "REQUESTED") throw new Error(`PAY_NOT_WAITING:${p.no}`);
   if (p.requestedBy === actor.code) throw new Error("PAY_TWO_PEOPLE"); // 两人核对: never the person who asked
