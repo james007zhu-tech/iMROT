@@ -27,7 +27,7 @@ const assert = (c: unknown, m: string) => { if (!c) throw new Error(`SMOKE FAIL:
 
 async function ensureSeed() {
   const entity = await prisma.legalEntity.upsert({ where: { countryCode: "TH" }, update: {}, create: { countryCode: "TH", code: "DCiT", nameEn: "DUCHENG INDUSTRIAL (THAILAND) CO., LTD.", nameLocal: "บริษัท ตูเฉิง อินดัสเทรียล (ไทยแลนด์) จำกัด", taxId: "0205568072149", branchCode: "00000", localCurrency: "THB", bookCurrency: "CNY", vatRate: 0.07, signatoryName: "Zhu Dongsheng", phone: "+66 (0) 88 660 6999", email: "dongsheng.zhu@ducheng-industrial.com", website: "www.ducheng-industrial.com" } });
-  await prisma.employee.upsert({ where: { code: "ETH2611001" }, update: {}, create: { code: "ETH2611001", entityId: entity.id, name: "Zhu Dongsheng", role: "MD", email: "dongsheng.zhu@ducheng-industrial.com", locale: "zh" } });
+  await prisma.employee.upsert({ where: { code: "ECTH26001" }, update: {}, create: { code: "ECTH26001", entityId: entity.id, name: "Zhu Dongsheng", role: "MD", email: "dongsheng.zhu@ducheng-industrial.com", locale: "zh" } });
   const sie = await prisma.brand.upsert({ where: { code: "SIE" }, update: {}, create: { code: "SIE", name: "SIEMENS" } });
   const s120 = await prisma.series.upsert({ where: { brandId_code: { brandId: sie.id, code: "S120" } }, update: {}, create: { brandId: sie.id, code: "S120", name: "SINAMICS S120" } });
   await prisma.model.upsert({ where: { seriesId_code: { seriesId: s120.id, code: "6SL3120-2TE41-0AA1" } }, update: {}, create: { seriesId: s120.id, code: "6SL3120-2TE41-0AA1" } });
@@ -37,7 +37,7 @@ const assertJobEvents = (n: number) => n === 1;
 
 async function main() {
   await ensureSeed();
-  const admin = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const admin = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   await prisma.fxRate.upsert({ where: { rateDate_currency_source: { rateDate: new Date(new Date().toISOString().slice(0, 10)), currency: "THB", source: "BOC" } }, update: {}, create: { rateDate: new Date(new Date().toISOString().slice(0, 10)), currency: "THB", rateToCny: 0.2051, source: "BOC" } });
 

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { addSalaryRecord } from "@/server/opd";
 import { computePayroll, lateOvertime, carryOvertime, recountPayroll, submitPayroll } from "@/server/payroll";
 
-const MD = "ETH2611001", M1 = "2012-05", M2 = "2012-06";
+const MD = "ECTH26001", M1 = "2012-05", M2 = "2012-06";
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? "✓" : "✗"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed++; };
 

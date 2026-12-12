@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "../../src/lib/db";
 import { hashPassword } from "../../src/lib/password";
 
-const MD = "ETH2611001";
+const MD = "ECTH26001";
 const KEEP = new Set(["Brand", "Series", "ProductCategory", "LegalEntity", "DictItem", "FxRate", "Holiday", "RoleMenu", "ModeRule", "Employee", "Dashboard", "EmployeeCredential", "EmployeeCareer", "_prisma_migrations"]);
 const PEOPLE: { code: string; name: string; nameLocal?: string; email: string; role: "SALES" | "ENGINEER" | "PURCHASING" | "FINANCE" }[] = [
   { code: "ETH26002", name: "Tukta", email: "rojjana.jun@ducheng-industrial.com", role: "SALES" },

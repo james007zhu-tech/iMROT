@@ -13,7 +13,7 @@ import { runAction } from "@/server/ai-actions";
 import { hiddenFor, menuKeyOf, setRoleMenu } from "@/server/perm";
 import { financeReport } from "@/server/fin-report";
 
-const MD = process.env.PROBE_ACTOR ?? "ETH2611001";
+const MD = process.env.PROBE_ACTOR ?? "ECTH26001";
 const MONTH = "2019-03";
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? "✓" : "✗"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed++; };

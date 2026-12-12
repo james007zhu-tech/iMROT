@@ -23,7 +23,7 @@ const assert = (c: unknown, m: string) => { if (!c) throw new Error(`TI VOID FAI
 const refused = async (fn: () => Promise<unknown>, re: RegExp, m: string) => { try { await fn(); assert(false, m); } catch (e) { assert(re.test((e as Error).message), `${m} (${(e as Error).message.split("\n")[0]})`); } };
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const stamp = Date.now().toString().slice(-6);
   const eng = await createEmployee({ actorCode: md.code, entityCode: "DCiT", name: `Void Probe Eng ${stamp}`, role: "FINANCE", email: `void${stamp}@dcit.test`, password: "probe123" });

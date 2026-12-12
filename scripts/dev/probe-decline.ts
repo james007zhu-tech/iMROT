@@ -24,7 +24,7 @@ const refused = async (fn: () => Promise<unknown>, re: RegExp, m: string) => { t
 const reply = [{ name: "line-reply.png", url: "/uploads/decline/line-reply.png" }];
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const stamp = Date.now().toString().slice(-6);
   const customer = await prisma.$transaction(async (tx) => {

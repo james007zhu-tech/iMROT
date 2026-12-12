@@ -56,7 +56,7 @@ const q = <T = unknown>(sql: string, ...a: unknown[]) => prisma.$queryRawUnsafe<
   console.log(`backup: ${dir} — ${tables.length} tables, ${rows} rows`);
   if (mode === "backup") process.exit(0);
 
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   await prisma.$transaction(async (tx) => {
     const x = (sql: string) => tx.$executeRawUnsafe(sql);
     for (const f of dangling) await x(`UPDATE "${f.t}" SET "${f.c}" = NULL WHERE "${f.c}" IS NOT NULL`);

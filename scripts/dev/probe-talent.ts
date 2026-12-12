@@ -13,7 +13,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 async function main() {
   const hr = await prisma.employee.findFirstOrThrow({ where: { role: "HR", active: true } });
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const eng = await prisma.employee.findFirstOrThrow({ where: { role: "ENGINEER", active: true, extraRoles: { isEmpty: true } } });
   const stamp = Date.now().toString().slice(-8), phone = `+66 8${stamp}`;
   const day = (n: number) => iso(new Date(Date.now() + n * 86_400_000));

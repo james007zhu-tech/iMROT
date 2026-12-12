@@ -13,7 +13,7 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
 const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message));
 
 (async () => {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const tag = Date.now().toString().slice(-6);
   const fin = await prisma.employee.create({ data: { code: `ETH15${tag.slice(-5)}`, entityId: md.entityId, name: `Accrual Probe Finance ${tag}`, role: "FINANCE", managerId: md.id, joinedAt: new Date("2030-01-01") } });
   const sup = await createSupplier({ actorCode: md.code, name: `TEST Accrual Supplier ${tag}` });

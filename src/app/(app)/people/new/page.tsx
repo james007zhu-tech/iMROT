@@ -17,8 +17,9 @@ export const dynamic = "force-dynamic";
 const plain = (v: string | null | undefined) => v ?? "";
 
 /** New ETH: the upload box reads a CV / passport / work permit into the form; one save creates the file. */
-export default async function NewEmployee({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default async function NewEmployee({ searchParams }: { searchParams: Promise<{ error?: string; kind?: string }> }) {
+  const { error, kind: k } = await searchParams;
+  const silicon = k === "silicon";
   const me = await currentEmployee();
   if (!can.staff(me)) redirect("/no-access?roles=MD%20/%20HR");
   const [t, c, r] = await Promise.all([getTranslations("ui"), getTranslations("common"), getTranslations("role")]);
@@ -28,7 +29,7 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
     await guarded(async () => {
       const me = await currentEmployee();
       const { profile, careers, quick, attachments } = readEmployeeForm(f);
-      const e = await createEmployee({ ...profile, actorCode: me.code, entityCode: String(f.get("entityCode")), name: profile.name ?? "", role: f.get("role") as "ENGINEER", ...(hasRole(me, "MD") ? { extraRoles: f.getAll("extraRoles").map(String) as "ENGINEER"[], approver: f.get("approver") === "on" } : {}), email: String(f.get("email")), locale: f.get("locale") as "th", attachments });
+      const e = await createEmployee({ ...profile, actorCode: me.code, entityCode: String(f.get("entityCode")), name: profile.name ?? "", role: f.get("role") as "ENGINEER", ...(hasRole(me, "MD") ? { extraRoles: f.getAll("extraRoles").map(String) as "ENGINEER"[], approver: f.get("approver") === "on" } : {}), email: String(f.get("email") ?? "").trim() || undefined, kind: f.get("kind") === "SILICON" ? "SILICON" : "CARBON", locale: f.get("locale") as "th", attachments });
       if (careers.length) await setCareers(me.code, e.code, careers);
       await addQuickCredentials(me.code, e.code, quick);
       return { ok: e.code, to: `/people/${e.code}` };
@@ -40,15 +41,19 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
         actions={<><Link href="/people" className={btnGhost}>{c("cancel")}</Link><button form="f" className={btnPrimary}>{c("save")}</button></>} />
       <Flash error={error} />
       <FormMemory formId="f" />
+      {silicon ? <p className="text-xs text-slate">{t("kindSiliconHint")}</p> : null}
       <UploadRecognize kind="employee" formId="f" title={t("upEmployeeTitle")} hint={t("upEmployeeHint")} lineFields={{ fromYm: "cf", toYm: "ct", company: "cc", title: "cj", summary: "cs" }} />
       <form id="f" action={save} className="space-y-4">
         <Card title={t("empAccount")} accent>
           <Grid>
+            {/* 碳基 ECTH / 硅基 ESTH (朱总 2026-12-12): decides the number the file gets */}
+            <Field label={t("empKind")}><div className="flex flex-wrap gap-2"><input type="hidden" name="kind" value={silicon ? "SILICON" : "CARBON"} />{([["CARBON", "/people/new"], ["SILICON", "/people/new?kind=silicon"]] as const).map(([x, href]) => <Link key={x} href={href} aria-current={(x === "SILICON") === silicon ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-semibold ${(x === "SILICON") === silicon ? "border-navy bg-navy text-white" : "border-navy/30 bg-white text-navy"}`}>{t(x === "CARBON" ? "kindCarbon" : "kindSilicon")} <span className="font-mono text-xs opacity-80">{x === "CARBON" ? "ECTH" : "ESTH"}</span></Link>)}</div></Field>
             <Field label={t("legalEntity")} required><select name="entityCode" className={inputCls} defaultValue={entities.find((e) => e.id === me.entityId)?.code ?? entities[0]?.code}>{entities.map((e) => <option key={e.id} value={e.code}>{entityLabel(e, t)}</option>)}</select></Field>
             <Field label={c("role")} required><select name="role" className={inputCls} defaultValue="ENGINEER">{STAFF_ROLES.filter((x) => x !== "MD" || hasRole(me, "MD")).map((x) => <option key={x} value={x}>{r(x)}</option>)}</select></Field>
             {hasRole(me, "MD") && <Field label={t("extraRolesLabel")}><div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">{STAFF_ROLES.filter((x) => x !== "MD").map((x) => <label key={x} className="flex items-center gap-1.5"><input type="checkbox" name="extraRoles" value={x} />{r(x)}</label>)}<label className="flex items-center gap-1.5 font-semibold"><input type="checkbox" name="approver" />{t("approverTag")}</label></div></Field>}
             <Field label={t("uiLanguage")}><select name="locale" className={inputCls} defaultValue="th"><option value="th">ไทย</option><option value="zh">中文</option><option value="en">English</option></select></Field>
-            <Field label={t("emailLogin")} required><input name="email" type="email" required className={inputCls} /></Field>
+            {/* an AI has no mailbox of its own unless it is given one: only a person's file needs the sign-in address */}
+            <Field label={t("emailLogin")} required={!silicon}><input name="email" type="email" required={!silicon} className={inputCls} /></Field>
             <div className="self-end text-xs text-navy/70 md:col-span-2">{t("noInitialPassword")}</div>
           </Grid>
         </Card>

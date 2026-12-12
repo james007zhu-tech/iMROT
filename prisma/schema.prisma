@@ -95,10 +95,17 @@ enum EmployeeRole {
   PURCHASING /// PUR 采购和供应链 (六角色, 朱总 2026-11-16). ADMIN, MANAGER, WAREHOUSE above are no longer given to anyone.
 }
 
+enum EmployeeKind {
+  CARBON /// 碳基员工: a person
+  SILICON /// 硅基员工: an AI that does work here — no pay, no leave, no overtime
+}
+
 model Employee {
   passwordResets    PasswordReset[]
   id                String          @id @default(cuid())
   code              String          @unique /// ETH2610001 — the first letter+country of this code decides the country of everything this person creates
+  kind              EmployeeKind    @default(CARBON) /// 碳基员工 (a person) / 硅基员工 (an AI) — 朱总 2026-12-12; decides the number: ECTH… / ESTH…
+  formerCode        String? /// the number this file had before it was renumbered (ETH26002 → ECTH26002); found by the search, shown on the file
   entityId          String
   entity            LegalEntity     @relation(fields: [entityId], references: [id])
   name              String

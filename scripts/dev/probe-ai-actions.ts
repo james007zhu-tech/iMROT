@@ -6,7 +6,7 @@
 import { prisma } from "@/lib/db";
 import { decideAction, documentChain, runAction } from "@/server/ai-actions";
 
-const ctx = { employeeCode: process.env.PROBE_ACTOR ?? "ETH2611001" };
+const ctx = { employeeCode: process.env.PROBE_ACTOR ?? "ECTH26001" };
 let failed = 0;
 const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? "✓" : "✗"} ${name}${detail ? ` — ${detail}` : ""}`); if (!ok) failed++; };
 

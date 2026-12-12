@@ -17,23 +17,31 @@ const day = (v: Date | null | undefined) => (v ? localIso(v)!.slice(0, 10) : "�
 import { sortOf } from "@/lib/sort";
 import type { Prisma } from "@prisma/client";
 import { NavTitle } from "@/components/NavTitle";
-export default async function People({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; all?: string; sort?: string }> }) {
-  const { ok, error, all, sort } = await searchParams;
-  const so = sortOf<Prisma.EmployeeOrderByWithRelationInput>(sort, { code: (d) => ({ code: d }), name: (d) => ({ name: d }), role: (d) => ({ role: d }), joined: (d) => ({ joinedAt: { sort: d, nulls: "last" } }) }, "code", { all });
+export default async function People({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; all?: string; sort?: string; kind?: string }> }) {
+  const { ok, error, all, sort, kind: k } = await searchParams;
+  // 碳基员工 ECTH / 硅基员工 ESTH (朱总 2026-12-12): two lists under one menu entry
+  const kind = k === "silicon" ? "SILICON" as const : "CARBON" as const;
+  const qs = (x: { kind?: string; all?: boolean }) => { const q = new URLSearchParams(); if ((x.kind ?? kind) === "SILICON") q.set("kind", "silicon"); if (x.all ?? !!all) q.set("all", "1"); const s = q.toString(); return s ? `/people?${s}` : "/people"; };
+  const so = sortOf<Prisma.EmployeeOrderByWithRelationInput>(sort, { code: (d) => ({ code: d }), name: (d) => ({ name: d }), role: (d) => ({ role: d }), joined: (d) => ({ joinedAt: { sort: d, nulls: "last" } }) }, "code", { all, kind: kind === "SILICON" ? "silicon" : undefined });
   const me = await currentEmployee();
   if (!can.staff(me)) redirect(`/people/${me.code}`);
   const [t, c, r] = await Promise.all([getTranslations("ui"), getTranslations("common"), getTranslations("role")]);
   const employees = await prisma.employee.findMany({
-    where: all ? {} : { active: true }, orderBy: so.orderBy,
+    where: { kind, ...(all ? {} : { active: true }) }, orderBy: so.orderBy,
     include: { entity: true, credentials: { where: { expiresAt: { not: null } } }, reviews: { orderBy: { reviewedAt: "desc" }, take: 1 } },
   });
+  const counts = Object.fromEntries((await prisma.employee.groupBy({ by: ["kind"], where: { active: true }, _count: true })).map((g) => [g.kind, g._count])) as Record<string, number>;
   const now = new Date();
   const status = (e: (typeof employees)[number]) => e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   return (
     <div className="space-y-4">
-      <PageHeader title={<NavTitle k="talent" />} badge={<><Tag>{employees.filter((e) => e.active).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref="/people/new" newLabel={t("newEmployee")}
-        actions={<><Link href="/people/overtime" className="text-sm text-blue hover:underline">{t("overtime")}</Link><Link href={all ? "/people" : "/people?all=1"} className="text-sm text-blue hover:underline">{all ? t("empShowActive") : t("empShowAll")}</Link></>} />
+      <PageHeader title={<NavTitle k="talent" />} badge={<><Tag>{employees.filter((e) => e.active).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref={kind === "SILICON" ? "/people/new?kind=silicon" : "/people/new"} newLabel={t(kind === "SILICON" ? "newSilicon" : "newEmployee")}
+        actions={<><Link href="/people/overtime" className="text-sm text-blue hover:underline">{t("overtime")}</Link><Link href={qs({ all: !all })} className="text-sm text-blue hover:underline">{all ? t("empShowActive") : t("empShowAll")}</Link></>} />
       <Flash ok={ok} error={error} />
+      <div className="flex flex-wrap gap-2" data-kind-tabs>
+        {(["CARBON", "SILICON"] as const).map((x) => <Link key={x} href={qs({ kind: x })} aria-current={x === kind ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-4 text-sm font-semibold ${x === kind ? "border-navy bg-navy text-white" : "border-navy/30 bg-white text-navy hover:bg-tint"}`}>{t(x === "CARBON" ? "kindCarbon" : "kindSilicon")} <span className="font-mono text-xs opacity-80">{x === "CARBON" ? "ECTH" : "ESTH"}</span> <span className="text-xs opacity-80">{counts[x] ?? 0}</span></Link>)}
+      </div>
+      {kind === "SILICON" ? <p className="text-xs text-slate">{t("kindSiliconHint")}</p> : null}
       <div className="rounded-xl border bg-white p-2">
         <Table head={[so.th("code", c("code")), so.th("name", c("name")), so.th("role", c("role")), t("legalEntity"), so.th("joined", t("joinedAt")), t("empContactsShort"), t("empCredentialExpiry"), t("empLatestReview"), c("status")]}>
           {employees.map((e) => {

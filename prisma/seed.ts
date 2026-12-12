@@ -51,11 +51,11 @@ async function main() {
     await prisma.legalEntity.upsert({ where: { countryCode: e.countryCode }, update: {}, create: { ...e, brand: "DCiT", bookCurrency: "CNY" } });
   }
   await prisma.employee.upsert({
-    where: { code: "ETH2611001" },
+    where: { code: "ECTH26001" },
     update: { passwordHash: hashPassword(process.env.SEED_ADMIN_PASSWORD ?? "dcit2026"), role: "MD" },
     create: {
       passwordHash: hashPassword(process.env.SEED_ADMIN_PASSWORD ?? "dcit2026"),
-      code: "ETH2611001",
+      code: "ECTH26001",
       entityId: th.id,
       name: "Zhu Dongsheng",
       role: "MD",
@@ -64,9 +64,9 @@ async function main() {
     },
   });
   await prisma.docSequence.upsert({
-    where: { entityId_prefix_period: { entityId: th.id, prefix: "E", period: "2611" } },
+    where: { entityId_prefix_period: { entityId: th.id, prefix: "EC", period: "26" } },
     update: {},
-    create: { entityId: th.id, prefix: "E", period: "2611", last: 1 },
+    create: { entityId: th.id, prefix: "EC", period: "26", last: 1 },
   });
 
   const sie = await prisma.brand.upsert({ where: { code: "SIE" }, update: {}, create: { code: "SIE", name: "SIEMENS" } });
@@ -87,7 +87,7 @@ async function main() {
     await prisma.$transaction(async (tx) => tx.supplier.update({ where: { id: s.id }, data: { code: await allocateNumber(tx, { prefix: "S", createdByEmployeeCode: numberer.code, entityId: s.entityId ?? numberer.entityId, date: s.createdAt }) } }));
   }
 
-  console.log("seeded: LegalEntity TH, ETH2611001 (password: SEED_ADMIN_PASSWORD or dcit2026), SIE / S120 / 6SL3120-2TE41-0AA1");
+  console.log("seeded: LegalEntity TH, ECTH26001 (password: SEED_ADMIN_PASSWORD or dcit2026), SIE / S120 / 6SL3120-2TE41-0AA1");
 }
 
 main().finally(() => prisma.$disconnect());

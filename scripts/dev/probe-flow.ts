@@ -21,7 +21,7 @@ const gap = (p: string, n: string) => out.push({ probe: p, result: "GAP", note: 
 const errMsg = (e: unknown) => (e as Error).message.split("\n")[0].slice(0, 160);
 
 async function main() {
-  const admin = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const admin = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const customer = await prisma.$transaction(async (tx) => {
     const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: admin.code, entityId: entity.id });

@@ -1,5 +1,6 @@
 "use server";
 /** Server actions of the ETH file page. Kept in their own module so nothing but `code` is bound (rule: actions never close over translators or helpers). */
+import { setEmployeeKind } from "@/server/employee-renumber";
 import { hasRole } from "@/lib/caps";
 import { currentEmployee, grantReveal } from "@/server/auth";
 import { saveLetterDetails } from "@/server/salary-letter";
@@ -75,4 +76,13 @@ export async function resetLink(code: string) {
     to = `${back(code)}?reset=${r.token}#account`;
   } catch (e) { to = `${back(code)}?error=${encodeURIComponent((e as Error).message.split("\n")[0])}`; }
   redirect(to);
+}
+
+/** 碳基 ↔ 硅基 (朱总 2026-12-12; the MD only): the file's kind changes and with it its number — ECTH… ↔ ESTH…. */
+export async function changeKind(code: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee();
+    const r = await setEmployeeKind({ code, kind: f.get("kind") === "SILICON" ? "SILICON" : "CARBON", actorCode: me.code });
+    return { ok: "kindChanged", to: `/people/${r.code}` };
+  }, back(code));
 }

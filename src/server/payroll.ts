@@ -50,7 +50,7 @@ export async function computePayroll(input: { entityId: string; month: string; a
   const bands = ((existing?.policy as { bands?: PerfBand[] } | null)?.bands) ?? DEFAULT_BANDS;
 
   const staff = await prisma.employee.findMany({
-    where: { entityId: input.entityId, OR: [{ joinedAt: null }, { joinedAt: { lt: to } }], AND: [{ OR: [{ leftAt: null, active: true }, { leftAt: { gte: from } }] }] },
+    where: { entityId: input.entityId, kind: "CARBON" /* 硅基员工 draw no pay (朱总 2026-12-12) */, OR: [{ joinedAt: null }, { joinedAt: { lt: to } }], AND: [{ OR: [{ leftAt: null, active: true }, { leftAt: { gte: from } }] }] },
     orderBy: { code: "asc" },
   });
   const ids = staff.map((e) => e.id);
@@ -212,7 +212,7 @@ export async function markPayrollPaid(input: { entityId: string; month: string; 
 /** 月度绩效: who may score whom — the MD everyone, a manager the people who report to them; nobody scores themselves. */
 export async function scorable(actorCode: string) {
   const a = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } });
-  return prisma.employee.findMany({ where: { active: true, entityId: a.entityId, id: { not: a.id }, ...(hasRole(a, "MD") ? {} : { managerId: a.id }) }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, position: true, managerId: true } });
+  return prisma.employee.findMany({ where: { active: true, kind: "CARBON", entityId: a.entityId, id: { not: a.id }, ...(hasRole(a, "MD") ? {} : { managerId: a.id }) }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, position: true, managerId: true } });
 }
 
 export async function saveScores(input: { actorCode: string; month: string; scores: { code: string; score: number; conclusion?: string }[] }) {

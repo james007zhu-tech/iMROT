@@ -43,7 +43,7 @@ type Rec = { data_id: string; kind: "asset" | "ledger"; uaid: string | null; fil
   if (mode !== "run") { console.log("DRY RUN"); process.exit(0); }
   for (let i = 0; i < todoA.length; i += 200) await prisma.$transaction(todoA.slice(i, i + 200).map((x) => prisma.asset.update({ where: { id: x.id }, data: { photos: x.photos, ...(x.nameplate ? { nameplatePhoto: x.nameplate } : {}) } })));
   for (let i = 0; i < todoL.length; i += 200) await prisma.$transaction(todoL.slice(i, i + 200).map((x) => prisma.legacyDoc.update({ where: { id: x.id }, data: { files: x.files } })));
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   await prisma.auditLog.create({ data: { actorId: md.id, action: "DATA_IMPORTED", target: "LEGACY_PHOTOS", detail: { by: "朱总 2026-11-25 方案 A", machines: assets, pictures: pics, cashBookLines: ledger, receipts: lpics, notOnDisk: absent, noMachine: noAsset.length } } });
   console.log("written"); process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

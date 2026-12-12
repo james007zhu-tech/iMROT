@@ -385,10 +385,10 @@ await step("non-md-sees-only-own-file", async () => {
   await p2.goto(`${BASE}/login`); await p2.fill("[name=email]", `eng-${stamp.toLowerCase()}@ducheng-industrial.com`); await p2.fill("[name=password]", "engineer1"); await p2.click("form button[type=submit]"); await p2.waitForURL(/\/(dashboard|assets)/); await p2.click("text=EN"); await p2.waitForTimeout(800);
   if ((await p2.locator("aside a[href='/people']").count()) > 0) throw new Error("employee list link visible to an engineer");
   await p2.goto(`${BASE}/people`); await p2.waitForURL(new RegExp(`/people/${engCode}`)); let b = await p2.locator("body").innerText();
-  if (b.includes("ETH2611001") && !b.includes(engCode)) throw new Error("engineer can read the employee list");
+  if (b.includes("ECTH26001") && !b.includes(engCode)) throw new Error("engineer can read the employee list");
   if (/Add salary record|26,500|\*\*,\*\*\*/.test(b)) throw new Error("salary visible to the person"); if (!b.includes("good start")) throw new Error("visible review conclusion missing on own file");
   await p2.fill("[name=wechatId]", "eng_wx"); await p2.click("button:has-text('Save contact details')"); await p2.waitForTimeout(900); await p2.waitForLoadState("networkidle"); if ((await p2.inputValue("[name=wechatId]")) !== "eng_wx") throw new Error("own contact change not saved");
-  await p2.goto(`${BASE}/people/ETH2611001`); b = await p2.locator("body").innerText(); if (!/permission|Forbidden|403|无权|ไม่มีสิทธิ์/i.test(b)) throw new Error("engineer can open the MD's file"); await c2.close();
+  await p2.goto(`${BASE}/people/ECTH26001`); b = await p2.locator("body").innerText(); if (!/permission|Forbidden|403|无权|ไม่มีสิทธิ์/i.test(b)) throw new Error("engineer can open the MD's file"); await c2.close();
 });
 // ── 加班 (2026-11-09): engineer applies → MD approves → actual hours → month preview, closed month ──
 await step("overtime-request-approve-month", async () => {

@@ -13,7 +13,7 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
 const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return ""; } catch (e) { return (e as Error).message.split("\n")[0]; } };
 
 (async () => {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: process.env.PROBE_ACTOR ?? "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: process.env.PROBE_ACTOR ?? "ECTH26001" } });
   const stamp = Date.now().toString().slice(-6);
   const email = `forgot.${stamp}@probe.test`;
   const e = await createEmployee({ actorCode: md.code, entityCode: "DCiT", name: `Forgot Probe ${stamp}`, email, role: "ENGINEER", password: `old-${stamp}-pw`, joinedAt: new Date() } as never);

@@ -15,7 +15,7 @@ type In = { customers: any[]; plants: Record<string, Record<string, string>>; mo
 (async () => {
   const mode = process.env.MODE ?? "dry";
   const d = JSON.parse(await readFile(process.env.FILE ?? ".dev-ops/import-1119.json", "utf8")) as In;
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const th = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const [nc, na] = [await prisma.customer.count(), await prisma.asset.count()];
   if ((nc || na) && process.env.FORCE !== "1") throw new Error(`not empty: ${nc} customers, ${na} assets`);

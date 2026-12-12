@@ -4,6 +4,7 @@
  * own contacts). Every change is audited; every salary view is audited.
  * The ETH/EVN/ECN number follows the legal entity chosen, so the MD can create the first staff of a new country.
  */
+import { employeePrefix } from "@/lib/numbering";
 import { localIso } from "@/lib/dates";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -81,7 +82,8 @@ export const EmployeeInput = z.object({
   role: z.enum(STAFF_ROLES),
   extraRoles: z.array(z.enum(STAFF_ROLES)).optional(), /// further roles: the person may do what any of their roles may
   approver: z.boolean().optional(), /// 本组审批人 (主管)
-  email: z.string().email(),
+  email: z.string().email().optional(), /// a person's sign-in address — required for 碳基员工 (checked in createEmployee), optional for an AI
+  kind: z.enum(["CARBON", "SILICON"]).default("CARBON"), /// 碳基员工 ECTH / 硅基员工 ESTH (朱总 2026-12-12)
   locale: z.enum(["th", "zh", "en"]).default("th"),
   password: z.string().min(6).optional(), /// none: the person sets it through a reset link — nobody else ever knows it
   attachments: Attachments,
@@ -101,13 +103,15 @@ export async function createEmployee(input: z.input<typeof EmployeeInput>) {
   assertStaff(actor);
   // HR keeps the files but hands out neither the MD role nor passwords
   if (!hasRole(actor, "MD") && (d.role === "MD" || d.password || d.extraRoles?.length || d.approver)) throw new Error("MD_ONLY");
+  if (d.kind === "CARBON" && !d.email) throw new Error("INVALID_INPUT:email");
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { code: d.entityCode } });
   return prisma.$transaction(async (tx) => {
-    const code = await allocateNumber(tx, { prefix: "E", createdByEmployeeCode: actor.code, entityId: entity.id, country: entity.countryCode as CountryCode, date: d.joinedAt });
+    // 碳基 ECTH / 硅基 ESTH, numbered by the year of joining: ECTH26011 (朱总 2026-12-12 "年度加上三位数字，不需要月份")
+    const code = await allocateNumber(tx, { prefix: employeePrefix(d.kind), createdByEmployeeCode: actor.code, entityId: entity.id, country: entity.countryCode as CountryCode, date: d.joinedAt });
     const { actorCode: _a, entityCode: _e, password, managerCode, attachments, extraRoles, ...rest } = d;
     void _a; void _e;
     const e = await tx.employee.create({ data: { ...rest, extraRoles: (extraRoles ?? []).filter((x) => x !== d.role && x !== "MD"), code, entityId: entity.id, passwordHash: hashPassword(password ?? randomBytes(24).toString("base64url")), managerId: await managerId(tx, managerCode), attachments: attachments as Prisma.InputJsonValue | undefined } });
-    await audit(actor.id, "EMPLOYEE_CREATE", code, { role: d.role, extraRoles, approver: d.approver, entity: entity.code }, tx);
+    await audit(actor.id, "EMPLOYEE_CREATE", code, { kind: d.kind, role: d.role, extraRoles, approver: d.approver, entity: entity.code }, tx);
     return e;
   });
 }

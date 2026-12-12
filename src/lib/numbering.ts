@@ -19,7 +19,10 @@
 export const MASTER_PREFIXES = {
   A: { name: "asset", digits: 4 },
   C: { name: "customer", digits: 3 },
-  E: { name: "employee", digits: 3 },
+  E: { name: "employee (numbers issued before 2026-12-12)", digits: 3 },
+  // 碳基员工 / 硅基员工 (朱总 2026-12-12): people are ECTH, AI staff are ESTH; the number is the year and three digits — ECTH26002
+  EC: { name: "employee — carbon-based (a person)", digits: 3 },
+  ES: { name: "employee — silicon-based (an AI)", digits: 3 },
   S: { name: "supplier", digits: 3 }, // STH2611001 — decided 2026-11-08, same tier as customers
 } as const;
 
@@ -71,6 +74,7 @@ export function isDocPrefix(p: string): p is DocPrefix {
 
 /** Period key for the DocSequence row: "2611" for master data, "261102" for documents. */
 export function periodKey(prefix: Prefix, date: Date): string {
+  if (prefix === "EC" || prefix === "ES") return yy(date); // employees count by the year: "不需要月份"
   return isMasterPrefix(prefix) ? `${yy(date)}${mm(date)}` : `${yy(date)}${mm(date)}${dd(date)}`;
 }
 
@@ -79,14 +83,27 @@ export function serialDigits(prefix: Prefix): number {
 }
 
 /**
+ * An employee number: ECTH26002 (a person) / ESTH26001 (an AI) since 2026-12-12 — E, C or S, the country, the year, three
+ * digits. The numbers issued before then (ETH2611001, ETH26002) are still read, so nothing that names one breaks.
+ */
+export const EMPLOYEE_CODE = /^E([CS]?)(TH|VN|CN)(\d{5,7})$/;
+export type EmployeeKindCode = "CARBON" | "SILICON";
+/** 碳基 / 硅基 as the number says it; an old ETH number says nothing (null). */
+export function kindOfEmployeeCode(code: string): EmployeeKindCode | null {
+  const k = EMPLOYEE_CODE.exec(code)?.[1];
+  return k === "C" ? "CARBON" : k === "S" ? "SILICON" : null;
+}
+export const employeePrefix = (kind: EmployeeKindCode): "EC" | "ES" => (kind === "SILICON" ? "ES" : "EC");
+
+/**
  * Country of everything an employee creates comes from their own code: ETH2610001 → TH. The accounts created for the
  * last test round carry the short form the MD gave them, ETH26002 … ETH26010 (2026-11-19 P0: every one of them failed
  * here with "Not a valid employee code"), so 5 to 7 digits are accepted.
  */
 export function countryFromEmployeeCode(employeeCode: string): CountryCode {
-  const m = /^E(TH|VN|CN)\d{5,7}$/.exec(employeeCode);
+  const m = EMPLOYEE_CODE.exec(employeeCode);
   if (!m) throw new Error(`Not a valid employee code: ${employeeCode}`);
-  return m[1] as CountryCode;
+  return m[2] as CountryCode;
 }
 
 /**
@@ -123,6 +140,8 @@ export interface ParsedNumber {
 /** Parse any DCiT number back into its parts; returns null when it does not match the rules. */
 export function parseNumber(raw: string): ParsedNumber | null {
   const no = raw.replace(/^TEST-/, ""); // TEST 号段 parses as the number behind the mark
+  const emp = /^(EC|ES)(TH|VN|CN)(\d{2})(\d{3})$/.exec(no);
+  if (emp) return { prefix: emp[1] as MasterPrefix, country: emp[2] as CountryCode, period: emp[3], serial: Number(emp[4]), tier: "master" };
   const master = /^([ACES])(TH|VN|CN)(\d{4})(\d{3,4})$/.exec(no);
   if (master) {
     const prefix = master[1] as MasterPrefix;
@@ -154,7 +173,7 @@ export function keepCustomerRef(ref: string | null | undefined): string | null {
  * No counter: a person has one payslip a month, so the number follows from the month and the employee code.
  */
 export function payslipNo(month: string, employeeCode: string): string {
-  const m = /^E(TH|VN|CN)\d{2,4}(\d{3})$/.exec(employeeCode); // ETH2611002 → E002, ETH26002 → E002
+  const m = /^E[CS]?(TH|VN|CN)\d{2,4}(\d{3})$/.exec(employeeCode); // ECTH26002 → E002; before 2026-12-12: ETH2611002 → E002, ETH26002 → E002
   if (!m || !/^\d{4}-\d{2}$/.test(month)) throw new Error(`Cannot number a payslip for ${employeeCode} ${month}`);
   return `ES${m[1]}${month.slice(2, 4)}${month.slice(5, 7)}E${m[2]}`;
 }

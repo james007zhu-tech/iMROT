@@ -15,7 +15,7 @@ import { parseNumber } from "../../src/lib/numbering";
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(`INTH NEEDS FAIL: ${m}`); console.log("  ok  " + m); };
 
 async function main() {
-  const admin = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const admin = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const stamp = Date.now().toString().slice(-6);
   const customer = await prisma.$transaction(async (tx) => {

@@ -14,7 +14,7 @@ const assert = (c: unknown, m: string) => { if (!c) throw new Error(`SERIAL FAIL
 const err = async (f: () => Promise<unknown>) => { try { await f(); return ""; } catch (e) { return (e as Error).message; } };
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const eng = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611002" } });
   const buyer = await prisma.employee.findFirst({ where: { role: "PURCHASING", active: true } });
   const stamp = Date.now().toString().slice(-7);

@@ -10,7 +10,7 @@ import { buildCashPlan, learnCashHabits, saveRecurring, stopRecurring } from "..
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(`CASH LEARN FAIL: ${m}`); console.log("  ok  " + m); };
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const tag = `probe-cash-${Date.now()}`;
   const clean = async () => { await prisma.legacyDoc.deleteMany({ where: { legacyId: { startsWith: "probe-cash-" } } }); await prisma.recurringPayment.deleteMany({ where: { entityId: entity.id, startMonth: { lt: "2020-01" } } }); await prisma.flowEvent.deleteMany({ where: { kind: "CASH", detail: { path: ["month"], string_starts_with: "2019" } } }); };

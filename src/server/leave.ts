@@ -83,7 +83,7 @@ export async function leaveToApprove(actorId: string, isMd: boolean) {
 /** 月考勤表 for HR and the MD: every active person, the leave days of the month by kind, unpaid days, what still waits. */
 export async function leaveSheet(entityId: string, month: string) {
   const year = Number(month.slice(0, 4));
-  const staff = await prisma.employee.findMany({ where: { entityId, active: true }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, joinedAt: true } });
+  const staff = await prisma.employee.findMany({ where: { entityId, active: true, kind: "CARBON" /* leave is for people */ }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, joinedAt: true } });
   const ids = staff.map((e) => e.id);
   const [bal, rows] = await Promise.all([leaveBalances(ids, year), prisma.leaveRequest.findMany({ where: { employeeId: { in: ids }, status: { in: ["APPROVED", "PENDING"] }, fromDate: { lte: new Date(Date.UTC(year, Number(month.slice(5)), 0)) }, toDate: { gte: new Date(`${month}-01T00:00:00Z`) } } })]);
   return staff.map((e) => {

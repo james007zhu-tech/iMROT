@@ -22,7 +22,7 @@ type R = { seriesId: string; code: string; title: string; kind: "FAULT" | "WARNI
   const keys = new Set<string>(); for (const r of rows) { const k = `${r.seriesId}|${r.code.toUpperCase()}`; if (keys.has(k)) throw new Error(`duplicate ${k}`); keys.add(k); }
   console.log(`codes ${rows.length} in ${new Set(rows.map((r) => r.seriesId)).size} series · existing ${n}`);
   if (mode !== "run") { console.log("DRY RUN"); process.exit(0); }
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const imp = await prisma.faultCodeImport.create({ data: { fileName: "fault_codes_os_import_20261119.xlsx", format: "WIDE", actorId: md.id, counts: {} } });
   const search = (r: R) => [r.code, r.title, r.appliesTo, ...Object.values(r.publicText ?? {}).flatMap((e: any) => [e.title, e.meaning, ...(e.causes ?? []), ...(e.checks ?? [])]), r.manualText?.zh?.meaning, r.manualText?.zh?.actions, r.internalNotes, r.commonParts].filter(Boolean).join(" ").toLowerCase().slice(0, 8000);
   const data: Prisma.FaultCodeCreateManyInput[] = rows.map((r) => ({ seriesId: r.seriesId, code: r.code, title: r.title, kind: r.kind, mustStop: r.mustStop, appliesTo: r.appliesTo, publicText: r.publicText, manualText: r.manualText, source: r.source,

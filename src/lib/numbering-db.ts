@@ -14,7 +14,7 @@ export async function allocateNumber(
   const ahead = process.env.NODE_ENV !== "production" ? Number(process.env.PROBE_DAYS_AHEAD ?? 0) || 0 : 0;
   const date = new Date((opts.date ?? new Date()).getTime() + ahead * 86400000);
   // `country` is only for the first employees of a new entity (EVN created by an ETH MD); everything else follows the creator.
-  if (opts.country && opts.prefix !== "E") throw new Error("country override is only allowed for employee numbers");
+  if (opts.country && opts.prefix !== "E" && opts.prefix !== "EC" && opts.prefix !== "ES") throw new Error("country override is only allowed for employee numbers");
   const country = opts.country ?? countryFromEmployeeCode(opts.createdByEmployeeCode);
   const period = periodKey(opts.prefix, date);
 
@@ -55,6 +55,9 @@ export async function allocateNumber(
 type Tx = PrismaClient | Prisma.TransactionClient;
 const TAKEN = {
   E: async (tx: Tx, code: string) => !!(await tx.employee.findUnique({ where: { code }, select: { id: true } })),
+  // 碳基 / 硅基 (2026-12-12): a number that is somebody's now, or was somebody's before a change of kind, is never handed out again
+  EC: async (tx: Tx, code: string) => !!(await tx.employee.findFirst({ where: { OR: [{ code }, { formerCode: code }] }, select: { id: true } })),
+  ES: async (tx: Tx, code: string) => !!(await tx.employee.findFirst({ where: { OR: [{ code }, { formerCode: code }] }, select: { id: true } })),
   C: async (tx: Tx, code: string) => !!(await tx.customer.findUnique({ where: { code }, select: { id: true } })),
   A: async (tx: Tx, code: string) => !!(await tx.asset.findUnique({ where: { code }, select: { id: true } })),
   S: async (tx: Tx, code: string) => !!(await tx.supplier.findUnique({ where: { code }, select: { id: true } })),

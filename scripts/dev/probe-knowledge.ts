@@ -12,7 +12,7 @@ import { prisma } from "../../src/lib/db";
 import { importFaultCodes, publicCode, publicCodes, publicSearch, publishKnowledge, reviewCodes, saveFaultCode } from "../../src/server/knowledge";
 import type { PublicText } from "../../src/lib/knowledge";
 
-const MD = "ETH2611001";
+const MD = "ECTH26001";
 const stamp = Date.now().toString(36).toUpperCase();
 const BRAND = `PRB${stamp}`, SERIES = `KX${stamp}`;
 const SECRET = `MANUAL-TEXT-${stamp}`, NOTE = `INTERNAL-${stamp}`, SHA = "f".repeat(64);

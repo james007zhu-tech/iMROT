@@ -21,7 +21,7 @@ type N = { uaid: string; sn: string; brand: string | null; model: string | null;
 (async () => {
   const mode = process.env.MODE ?? "dry";
   const d = JSON.parse(await readFile(process.env.FILE ?? ".dev-ops/legacy-1123.json", "utf8")) as { exported: string; docs: D[]; contacts: C[]; newAssets: N[]; taxInvoiceLast: number };
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const cust = new Map((await prisma.customer.findMany({ select: { id: true, code: true } })).map((c) => [c.code, c.id]));
   const asset = new Map((await prisma.asset.findMany({ select: { id: true, code: true } })).map((a) => [a.code, a.id]));

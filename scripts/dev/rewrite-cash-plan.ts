@@ -1,6 +1,6 @@
 /**
  * Write a month's cash plan "as the month began" again with the program as it is now. One-off, run by hand:
- *   npx tsx scripts/dev/rewrite-cash-plan.ts 2026-12 ETH2611001
+ *   npx tsx scripts/dev/rewrite-cash-plan.ts 2026-12 ECTH26001
  * Why it exists (2026-12-01): a server process left over from 2026-11-27 wrote December's plan at 00:11 on the code of
  * that day, before the current program did — the learned payments carried no mark and the figures were the ones from
  * before midnight. 朱总 approved writing it again (2026-12-01 07:41). The opening balance finance typed and the time

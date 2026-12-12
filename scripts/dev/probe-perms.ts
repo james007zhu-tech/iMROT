@@ -26,7 +26,7 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
 const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message).split("\n")[0]);
 
 (async () => {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { id: md.entityId } });
   const tag = Date.now().toString().slice(-6);
   let n = 0;

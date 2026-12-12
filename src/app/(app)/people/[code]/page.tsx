@@ -16,7 +16,7 @@ import { UploadRecognize } from "@/components/UploadRecognize";
 import { RevealRows } from "@/components/RevealRows";
 import { ALLOWANCE_ROWS, DEDUCTION_ROWS, EmployeeFormFields } from "@/components/EmployeeFormFields";
 import { overtimeLinesOf } from "@/server/overtime";
-import { credential, dropCredential, letter, reveal, review, salary, save, saveOwn, resetLink } from "./actions";
+import { credential, dropCredential, letter, reveal, review, salary, save, saveOwn, resetLink, changeKind } from "./actions";
 import { salaryChange, type LetterDetails } from "@/lib/salary-letter";
 import { Alert, Card, Field, Grid, PageHeader, Table, Tag, Value, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 
@@ -29,6 +29,8 @@ const pct = (v: unknown) => (v === null || v === undefined ? "—" : `${(Number(
 export default async function EmployeeFile({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ ok?: string; error?: string; reset?: string }> }) {
   const [{ code }, { ok, error, reset }] = await Promise.all([params, searchParams]);
   const me = await currentEmployee();
+  // 2026-12-12 renumbering (ETH… → ECTH… / ESTH…): a link, a bookmark or a note that still says the old number opens the file
+  if (!(await prisma.employee.findUnique({ where: { code }, select: { id: true } }))) { const moved = await prisma.employee.findFirst({ where: { formerCode: code }, select: { code: true } }); if (moved) redirect(`/people/${moved.code}`); }
   if (!mayViewEmployee(me, code)) redirect("/no-access?roles=MD%20/%20HR");
   const md = can.staff(me), isMd = hasRole(me, "MD");
   const self = me.code === code;
@@ -52,9 +54,11 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
   return (
     <div className="space-y-4">
       <PageHeader back={md ? { href: "/people", label: t("backToEmployees") } : undefined} title={<><span className="font-mono">{e.code}</span> <span className="font-normal">· {e.name}{e.nameLocal ? ` ${e.nameLocal}` : ""}</span></>}
-        badge={<>{[e.role, ...e.extraRoles].map((x) => <Tag key={x}>{r(x)}</Tag>)}{e.approver && <Tag>{t("approverTag")}</Tag>}<Tag>{e.entity.code}</Tag>{status}</>}
+        badge={<><Tag hot={e.kind === "SILICON"}>{t(e.kind === "SILICON" ? "kindSilicon" : "kindCarbon")}</Tag>{[e.role, ...e.extraRoles].map((x) => <Tag key={x}>{r(x)}</Tag>)}{e.approver && <Tag>{t("approverTag")}</Tag>}<Tag>{e.entity.code}</Tag>{status}</>}
         actions={<>{(self || md) && <Link href="/people/overtime" className={btnGhost}>{t("overtime")}</Link>}{revealForm}{md ? <button form="f" className={btnPrimary}>{c("save")}</button> : <button form="own" className={btnPrimary}>{t("empSaveContacts")}</button>}</>} />
-      <Flash ok={ok === "revealed" ? t("revealedFor5") : ok === "saved" ? c("saved") : ok} error={error} />
+      <Flash ok={ok === "revealed" ? t("revealedFor5") : ok === "saved" ? c("saved") : ok === "kindChanged" ? t("kindChanged", { code: e.code }) : ok} error={error} />
+      {e.formerCode ? <p className="text-xs text-slate" data-former-code>{t("empFormerCode", { code: e.formerCode })}</p> : null}
+      {isMd && !self ? <details className="rounded-lg border border-navy/15 bg-white px-3 py-2 text-sm" data-kind-change><summary className="cursor-pointer text-navy/80">{t("kindChange")}</summary><form action={changeKind.bind(null, e.code)} className="mt-2 flex flex-wrap items-center gap-2"><input type="hidden" name="kind" value={e.kind === "SILICON" ? "CARBON" : "SILICON"} /><span className="text-xs text-slate">{t(e.kind === "SILICON" ? "kindToCarbonHint" : "kindToSiliconHint")}</span><button className={btnGhost}>{t(e.kind === "SILICON" ? "kindToCarbon" : "kindToSilicon")}</button></form></details> : null}
       {(alerts.length > 0 || due) && (
         <Alert>
           {alerts.map((a) => <span key={a.id} className="mr-3">{t(`cred_${a.kind}`)}{a.number ? ` ${show(a.number, "login")}` : ""} {a.days! < 0 ? t("empExpired") : t("empExpiresInDays", { n: a.days! })} ({day(a.expiresAt)})</span>)}

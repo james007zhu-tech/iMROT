@@ -33,11 +33,11 @@ type L = { sku: string; qty: number; priceCny: number | null; date: string; bin:
   const out: string[] = [];
   for (const [day, ls] of [...byDate].sort()) {
     const r = rates.get(day)!;
-    const doc = await recordStockDoc({ actorCode: "ETH2611001", direction: "IN", movedAt: new Date(`${day}T09:00:00+07:00`), costCurrency: "THB", supplierRef: "期初库存 · 原系统 + 2026-11-18 盘点",
+    const doc = await recordStockDoc({ actorCode: "ECTH26001", direction: "IN", movedAt: new Date(`${day}T09:00:00+07:00`), costCurrency: "THB", supplierRef: "期初库存 · 原系统 + 2026-11-18 盘点",
       lines: ls.map((l) => ({ partSku: l.sku, qty: l.qty, unitCost: l.priceCny ? Math.round((l.priceCny / r.cnyPerThb) * 100) / 100 : undefined, batch: l.bin ?? undefined })) });
     out.push(`${doc.no}(${ls.length})`);
   }
-  await prisma.auditLog.create({ data: { actorId: (await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } })).id, action: "DATA_IMPORTED", target: "STOCK", detail: { by: "朱总 2026-11-19 10:58 · Y = 真实库存", parts: d.parts.length, receipts: out, qty: d.lines.reduce((s, l) => s + l.qty, 0), valueThb: Math.round(value * 100) / 100 } } });
+  await prisma.auditLog.create({ data: { actorId: (await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } })).id, action: "DATA_IMPORTED", target: "STOCK", detail: { by: "朱总 2026-11-19 10:58 · Y = 真实库存", parts: d.parts.length, receipts: out, qty: d.lines.reduce((s, l) => s + l.qty, 0), valueThb: Math.round(value * 100) / 100 } } });
   console.log(`done: ${out.join(" ")} · parts ${await prisma.part.count()} · movements ${await prisma.stockMovement.count()}`);
   process.exit(0);
 })();

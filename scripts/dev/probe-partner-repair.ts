@@ -28,7 +28,7 @@ const refused = async (fn: () => Promise<unknown>, re: RegExp, m: string) => { t
 const noCustomer = (values: Record<string, unknown>, words: string[], what: string) => { const all = JSON.stringify(values); const hit = words.filter((w) => w && all.includes(w)); assert(!hit.length, `${what} carries no customer data${hit.length ? ` — found ${hit.join(", ")}` : ""}`); };
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const stamp = Date.now().toString().slice(-6);
   const eng = await createEmployee({ actorCode: md.code, entityCode: "DCiT", name: `Partner Probe Eng ${stamp}`, role: "ENGINEER", email: `pp${stamp}@dcit.test`, password: "probe123" });

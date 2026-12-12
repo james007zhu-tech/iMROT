@@ -27,7 +27,7 @@ const press = (p: Proposal, label: string) => p.buttons.find((b) => b.label === 
 const codes = (p: Proposal) => p.checks.map((c) => `${c.level}:${c.code}`).join(" ");
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const eng = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611002" } });
   const entity = await prisma.legalEntity.findUniqueOrThrow({ where: { countryCode: "TH" } });
   const stamp = Date.now().toString().slice(-6);

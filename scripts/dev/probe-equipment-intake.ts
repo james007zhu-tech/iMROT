@@ -20,7 +20,7 @@ const has = (p: Proposal, code: string, level?: string) => p.checks.some((c) => 
 const press = (p: Proposal, label: string) => p.buttons.find((b) => b.label.startsWith(label) && b.id)?.id;
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const hr = await prisma.employee.findFirst({ where: { role: "HR", active: true } });
   const stamp = Date.now().toString().slice(-7);
   const mk = (name: string) => prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: md.entityId }), entityId: md.entityId, name: `Probe Equipment ${name} ${stamp} Co., Ltd.`, branchCode: "00000", paymentTermDays: 30 } }));

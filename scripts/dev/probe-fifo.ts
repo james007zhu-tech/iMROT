@@ -11,7 +11,7 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
 const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message));
 
 (async () => {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const tag = Date.now().toString().slice(-6);
   const customer = await prisma.customer.findFirstOrThrow({ orderBy: { code: "asc" } });
   const part = await prisma.part.create({ data: { sku: `GEN-TEST-FIFO-${tag}`, vendorPartNo: `TEST-FIFO-${tag}`, name: "TEST fifo fan" } });

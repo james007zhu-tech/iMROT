@@ -8,7 +8,7 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
 const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message));
 
 (async () => {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const tag = Date.now().toString().slice(-5);
   const mk = (n: string, role: "FINANCE" | "ENGINEER" | "MANAGER", managerId = md.id) => prisma.employee.create({ data: { code: `ETH16${n}${tag.slice(-3)}`, entityId: md.entityId, name: `Money Probe ${role} ${tag}`, role, managerId, joinedAt: new Date("2030-01-01") } });
   const fin = await mk("11", "FINANCE"), fin2 = await mk("12", "FINANCE"), mgr = await mk("13", "MANAGER"), eng = await mk("14", "ENGINEER", mgr.id);

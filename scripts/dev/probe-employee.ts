@@ -14,7 +14,7 @@ const refused = async (fn: () => Promise<unknown>, re: RegExp, m: string) => { t
 const plus = (days: number) => new Date(Date.now() + days * 86_400_000);
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611001" } });
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const stamp = Date.now().toString().slice(-6);
 
   console.log("1. MD creates the file in one save");
