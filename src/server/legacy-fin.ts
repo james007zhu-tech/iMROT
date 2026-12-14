@@ -18,7 +18,8 @@ import { prisma } from "@/lib/db";
  */
 export type OldLine = "collected" | "purchases" | "payroll" | "expenses";
 export interface OldInvoice { id: string; no: string; day: string; customer: string; mode: string; subtotal: number; vat: number; total: number }
-export interface OldCash { id: string; no: string; day: string; dir: "in" | "out"; currency: string; amount: number; account: string; category: string; sub: string; detail: string; payee: string; line: OldLine | null; signed: number }
+export interface OldCash { id: string; no: string; day: string; dir: "in" | "out"; currency: string; amount: number; account: string; category: string; sub: string; detail: string; payee: string; line: OldLine | null; signed: number;
+  /** a line of the new book (帐目明细, 2026-12-14): our own account id, and where the line opens */ accountId?: string; href?: string }
 const MODE: [RegExp, string][] = [[/国际贸易/, "INTERNATIONAL_TRADE"], [/国内贸易/, "DOMESTIC_TRADE"], [/维护/, "MAINTENANCE"], [/电机维修/, "PARTNER_REPAIR"], [/维修/, "REPAIR"]];
 const CCY: Record<string, string> = { 泰铢: "THB", 人民币: "CNY", 美元: "USD" };
 const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "")); return Number.isFinite(n) ? n : 0; };
@@ -30,7 +31,25 @@ const lineOf = (dir: "in" | "out", category: string, sub: string): [OldLine | nu
 };
 let thId: string | null | undefined;
 /** from / to: YYYY-MM-DD, both days included; `to` null = no upper bound, `from` null = from the beginning. */
-export async function legacyFinance(entityId: string, from: string | null, to: string | null): Promise<{ invoices: OldInvoice[]; cash: OldCash[] }> {
+/**
+ * The book goes on (帐目明细, 朱总 2026-12-14): the lines finance writes in the new book (`LedgerEntry`, not voided) follow
+ * the old book's lines and count exactly as they do — same categories, same result lines, the account they name.
+ * `oldOnly`: just the old system's lines.
+ */
+export async function legacyFinance(entityId: string, from: string | null, to: string | null, opts: { oldOnly?: boolean } = {}): Promise<{ invoices: OldInvoice[]; cash: OldCash[] }> {
+  const out = await oldFinance(entityId, from, to);
+  if (opts.oldOnly) return out;
+  const day = { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) };
+  const book = await prisma.ledgerEntry.findMany({ where: { entityId, voidedAt: null, day }, orderBy: [{ day: "asc" }, { createdAt: "asc" }] });
+  for (const b of book) {
+    const dir = b.direction === "IN" ? "in" as const : "out" as const, sub = b.sub || "（未分类）", amount = Number(b.amount), [line, sign] = lineOf(dir, b.category, sub);
+    out.cash.push({ id: b.id, no: b.voucherNo ?? "", day: b.day.toISOString().slice(0, 10), dir, currency: b.currency, amount, account: b.account, accountId: b.account, href: `/finance/ledger/${b.id}`,
+      category: b.category, sub, detail: b.detail ?? "", payee: b.payee ?? "", line: b.currency === "THB" ? line : null, signed: sign * amount });
+  }
+  out.cash.sort((a, b) => a.day.localeCompare(b.day));
+  return out;
+}
+async function oldFinance(entityId: string, from: string | null, to: string | null): Promise<{ invoices: OldInvoice[]; cash: OldCash[] }> {
   if (thId === undefined) thId = (await prisma.legalEntity.findUnique({ where: { countryCode: "TH" }, select: { id: true } }))?.id ?? null;
   if (entityId !== thId) return { invoices: [], cash: [] }; // the old system was the Thai company's
   const docDate = { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) };

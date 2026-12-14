@@ -50,7 +50,8 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const who = o.customer.name;
     const due = orderDue(o);
     if (due && daysUntil(due, today) <= 7) push("delivery", daysUntil(due, today), o.no, `/service-orders/${o.no}`, who, { amount: Number(o.total ?? 0) });
-    if (o.status === "QUOTE_PENDING" && o.quoteSentAt && daysUntil(o.quoteSentAt, today) <= -3) push("quoteWaiting", daysUntil(o.quoteSentAt, today), o.no, `/service-orders/${o.no}`, who);
+    // a quote whose margin waits for the MD (or was refused) has not gone to the customer: nobody waits on the customer (朱总 2026-12-14)
+    if (o.status === "QUOTE_PENDING" && o.quoteSentAt && o.marginApproval !== "PENDING" && o.marginApproval !== "REJECTED" && daysUntil(o.quoteSentAt, today) <= -3) push("quoteWaiting", daysUntil(o.quoteSentAt, today), o.no, `/service-orders/${o.no}`, who);
     if (o.status === "RECEIVED" && !o.assigneeId && o.mode !== "DOMESTIC_TRADE" && o.mode !== "INTERNATIONAL_TRADE" && daysUntil(o.reportedAt, today) <= -1) push("unassigned", daysUntil(o.reportedAt, today), o.no, `/service-orders/${o.no}`, who);
     // 定价是销售和 MD 的事: items saved by the shop floor wait for a price; a word about the price waits to be read
     if (can.editPrice(me) && ["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(o.status) && o._count.lines > 0 && Number(o.total ?? 0) === 0) push("needsPrice", 0, o.no, `/service-orders/${o.no}/quote`, who);

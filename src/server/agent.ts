@@ -58,7 +58,28 @@ async function itemsFor(p: Person, steps: Awaited<ReturnType<typeof import("@/se
     out.push({ id: `step_${r.step}:${r.no}`, kind: `step_${r.step}`, level: days < 0 ? "late" : "soon", days, ref: r.no, who: outside ? `${r.customer} · ${r.holderName}` : r.customer, href: r.href, amount: r.total || undefined,
       source: outside && days >= 0 ? "WATCH" : "STEP", extraWhy: [{ k: outside ? "waitsOn" : "stepIn", n: Math.round(r.daysIn * 10) / 10, v: outside ? r.holderName : String(r.usual) }] });
   }
-  return out;
+  return oneLinePerOrder(out);
+}
+
+/**
+ * 一张单子一行 (朱总 2026-12-14: the same order stood two or three times on the MD's list — margin to approve, stuck at a
+ * step, waiting for the customer). The lines about one order become one: the one that asks most of this person stands
+ * (an approval before work, work before what is only to know, then the latest), the others go into its reasons.
+ */
+const WEIGHT = (n: Item) => (n.kind === "marginApproval" || n.kind === "termsRelease" ? 0 : n.source === "WATCH" ? 2 : 1);
+export function oneLinePerOrder(items: Item[]): Item[] {
+  const byOrder = new Map<string, Item[]>(), rest: Item[] = [];
+  for (const n of items) {
+    const o = orderOf(n.href) ?? (/^[A-Z]{2,5}\d{9,}$/.test(n.ref) && n.href.startsWith("/service-orders/") ? n.ref : null);
+    if (!o) { rest.push(n); continue; }
+    byOrder.set(o, [...(byOrder.get(o) ?? []), n]);
+  }
+  for (const list of byOrder.values()) {
+    const sorted = [...list].sort((a, b) => WEIGHT(a) - WEIGHT(b) || a.days - b.days);
+    const [head, ...others] = sorted;
+    rest.push(others.length ? { ...head, days: Math.min(...list.map((x) => x.days)), extraWhy: [...others.map((x) => ({ k: "also", v: x.kind })), ...(head.extraWhy ?? [])] } : head);
+  }
+  return rest;
 }
 
 const locks = new Map<string, Promise<unknown>>();

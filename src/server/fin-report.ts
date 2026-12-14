@@ -123,7 +123,7 @@ async function cashMoves(entityId: string, from: Date, to: Date, opts: { withPay
   const dayOf = (d: Date) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
   const lastDay = new Date(to.getTime() - 1);
   const accts = [...known].map((id) => ({ id, label: labelOf.get(id) ?? id }));
-  const oldCash: CashRow[] = (await legacyFinance(entityId, from.getTime() <= 0 ? null : dayOf(from), dayOf(lastDay))).cash.map((x) => ({ date: dayAt(x.day), no: x.no || "原系统", who: x.payee || x.detail.slice(0, 40), account: /现金/.test(x.account) ? "CASH" : guessAccount(x.account, x.currency, accts), currency: x.currency, inAmt: x.dir === "in" ? x.amount : 0, outAmt: x.dir === "out" ? x.amount : 0, ref: `${x.category} · ${x.sub}`, href: oldHref(x.id) }));
+  const oldCash: CashRow[] = (await legacyFinance(entityId, from.getTime() <= 0 ? null : dayOf(from), dayOf(lastDay))).cash.map((x) => ({ date: dayAt(x.day), no: x.no || (x.accountId ? "帐目" : "原系统"), who: x.payee || x.detail.slice(0, 40), account: x.accountId ?? (/现金/.test(x.account) ? "CASH" : guessAccount(x.account, x.currency, accts)), currency: x.currency, inAmt: x.dir === "in" ? x.amount : 0, outAmt: x.dir === "out" ? x.amount : 0, ref: `${x.category} · ${x.sub}`, href: x.href ?? oldHref(x.id) }));
   return [
     ...rcs.filter((x) => opts.includeTest || !isTest(x.no)).map((x) => ({ date: x.receivedAt, no: x.no, who: x.invoice.serviceOrder.customer.name, account: acc(x.account), currency: x.currency, inAmt: Number(x.cashAmount), outAmt: 0, ref: x.bankRef ?? "", href: pdfOf(x.no), rcNo: acc(x.account) ? undefined : x.no, hint: acc(x.account) ? undefined : x.account ?? "" })),
     ...pays.filter((x) => opts.includeTest || !isTest(x.supplierInvoice.invoiceNo, x.supplierInvoice.supplier.name)).map((x) => ({ date: x.paidAt!, no: x.no, who: x.supplierInvoice.supplier.name, account: acc(x.account), currency: x.supplierInvoice.currency, inAmt: 0, outAmt: Number(x.amount), ref: x.paymentRef ?? "", href: pvOf(x.no) })),
@@ -142,7 +142,7 @@ export async function cashJournal(entityId: string, range: Range, opts: { withPa
   const { payAccounts } = await import("@/server/pay");
   const list = await payAccounts(entityId), labels = new Map(list.map((a) => [a.id, a.label])), known = new Set(list.map((a) => a.id));
   const [rows, before] = await Promise.all([cashMoves(entityId, from, to, opts, known, labels), cashMoves(entityId, new Date(0), from, opts, known, labels)]);
-  const ccyOf = (a: { id: string; label: string }) => /\b([A-Z]{3})\b/.exec(a.label.replace(/^[A-Za-z]+\s/, ""))?.[1] ?? "THB";
+  const ccyOf = (a: { id: string; label: string }) => { const c = /\b([A-Z]{3})\b/.exec(a.label.replace(/^[A-Za-z]+\s/, ""))?.[1] ?? "THB"; return c === "RMB" ? "CNY" : c; }; // the bank details say RMB
   const keys = [...new Set([...list.map((a) => `${a.id}|${ccyOf(a)}`), ...[...rows, ...before].map((x) => `${x.account}|${x.currency}`)])];
   const accounts = keys.map((k) => { const [account, currency] = k.split("|"); const mine = rows.filter((x) => x.account === account && x.currency === currency), old = before.filter((x) => x.account === account && x.currency === currency);
     const opening = r2(old.reduce((a, x) => a + x.inAmt - x.outAmt, 0)), inAmt = r2(mine.reduce((a, x) => a + x.inAmt, 0)), outAmt = r2(mine.reduce((a, x) => a + x.outAmt, 0));
@@ -279,7 +279,7 @@ export async function reportDetail(entityId: string, range: Range, kind: DetailK
   if (["revenue", "vatOut", "collected", "purchases", "paidSuppliers", "expenses", "payroll"].includes(kind)) {
     const old = await legacyFinance(entityId, range.from, range.to);
     if (kind === "revenue" || kind === "vatOut") rows.push(...old.invoices.filter((x) => (!opts.mode || x.mode === opts.mode) && (!opts.customer || x.customer === opts.customer) && (kind === "revenue" || x.vat)).map((x) => ({ date: dayAt(x.day), no: x.no, who: x.customer, note: "原系统", amount: kind === "revenue" ? x.subtotal : x.vat, href: oldHref(x.id) })));
-    else if (!opts.mode && !opts.customer) { const line = kind === "paidSuppliers" ? "purchases" : kind; rows.push(...old.cash.filter((x) => x.line === line && (!opts.category || x.sub === opts.category)).map((x) => ({ date: dayAt(x.day), no: x.no || "原系统", who: x.payee || x.detail.slice(0, 40), note: `${x.sub} · ${x.detail}`.slice(0, 80), amount: x.signed, href: oldHref(x.id) }))); }
+    else if (!opts.mode && !opts.customer) { const line = kind === "paidSuppliers" ? "purchases" : kind; rows.push(...old.cash.filter((x) => x.line === line && (!opts.category || x.sub === opts.category)).map((x) => ({ date: dayAt(x.day), no: x.no || (x.accountId ? "帐目" : "原系统"), who: x.payee || x.detail.slice(0, 40), note: `${x.sub} · ${x.detail}`.slice(0, 80), amount: x.signed, href: x.href ?? oldHref(x.id) }))); }
     rows.sort((a, b) => (a.date?.getTime() ?? 0) - (b.date?.getTime() ?? 0));
   }
   return { rows, total: r2(rows.reduce((a, x) => a + x.amount, 0)) };

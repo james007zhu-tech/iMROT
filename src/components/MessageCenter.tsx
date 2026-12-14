@@ -23,6 +23,7 @@ export async function MessageCenter({ open, done, mangoCount, md }: { open: Bell
     return t.has(`k_${d.kind}`) ? t(`k_${d.kind}`, p) : `${d.kind} ${d.ref}`;
   };
   const why = (d: BellDuty) => ((Array.isArray(d.why) ? d.why : []) as Why[]).map((w) => {
+    if (w.k === "also") { const k = (w.v ?? "").startsWith("step_") ? "step" : w.v ?? ""; return t.has(`also_${k}`) ? t(`also_${k}`) : t("also_other"); }
     if (w.k === "hold") { const g = guardWord(w.v ?? ""); return t.has(`hold_${g.k}`) ? t(`hold_${g.k}`, { v: g.v }) : g.k; }
     return t.has(`why_${w.k}`) ? t(`why_${w.k}`, { n: w.n ?? 0, v: w.v ?? "" }) : w.k;
   });

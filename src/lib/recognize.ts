@@ -14,7 +14,7 @@
  */
 export type RecognizeKind =
   | "asset" | "customer" | "service" | "inspection" | "receive" | "repair" | "maintenance"
-  | "delivery" | "acceptance" | "payment" | "stock" | "employee" | "quote" | "purchase" | "entity" | "decline" | "shipment" | "project" | "faultcode" | "series" | "expense" | "training" | "leave" | "candidate";
+  | "delivery" | "acceptance" | "payment" | "stock" | "employee" | "quote" | "purchase" | "entity" | "decline" | "shipment" | "project" | "faultcode" | "series" | "expense" | "training" | "leave" | "candidate" | "ledger";
 
 /** `strict`: a document outside `accept` is refused (customer onboarding, HR papers). Without it `accept` only names the attachment; whatever the person uploads is read. */
 export interface RecognizeSpec { fields: Record<string, string>; lines?: Record<string, string>; accept?: string[]; strict?: boolean; attachKind: string }
@@ -22,10 +22,10 @@ export interface RecognizeSpec { fields: Record<string, string>; lines?: Record<
 export const CONFIDENCE_FLOOR = 0.8;
 
 /** Fields that must appear verbatim in the document (no paraphrase, no guessing). */
-export const VERBATIM_FIELDS = new Set(["receiptNo", "vendorTaxId", "certificateNo", "serialNumber", "modelCode", "customerRef", "taxId", "quoteNo", "poNo", "whtCertRef", "bankRef", "vendorPartNo", "reportedAlarm", "customerAssetNo", "passportNo", "idCardNo", "workPermitNo", "swift", "blNo", "exportEntryNo", "acc_THB", "acc_USD", "acc_CNY", "acc_EUR"]);
-const DATE_FIELDS = new Set(["spentOn", "startedOn", "endedOn", "expiresAt", "reportedAt", "neededBy", "projectDue", "shippedAt", "etd", "eta", "toldAt", "signedAt", "paidAt", "quoteDate", "validUntil", "receivedAt", "poDate", "birthDate", "passportExpiresAt", "visaExpiresAt", "workPermitExpiresAt", "joinedAt", "contractEndsAt"]);
+export const VERBATIM_FIELDS = new Set(["voucherNo", "receiptNo", "vendorTaxId", "certificateNo", "serialNumber", "modelCode", "customerRef", "taxId", "quoteNo", "poNo", "whtCertRef", "bankRef", "vendorPartNo", "reportedAlarm", "customerAssetNo", "passportNo", "idCardNo", "workPermitNo", "swift", "blNo", "exportEntryNo", "acc_THB", "acc_USD", "acc_CNY", "acc_EUR"]);
+const DATE_FIELDS = new Set(["day", "spentOn", "startedOn", "endedOn", "expiresAt", "reportedAt", "neededBy", "projectDue", "shippedAt", "etd", "eta", "toldAt", "signedAt", "paidAt", "quoteDate", "validUntil", "receivedAt", "poDate", "birthDate", "passportExpiresAt", "visaExpiresAt", "workPermitExpiresAt", "joinedAt", "contractEndsAt"]);
 const NUMBER_FIELDS = new Set(["hours", "score", "tPaymentDays", "ratedPowerKw", "ratedVoltageV", "ratedCurrentA", "laborHours", "runHours", "paidAmount", "whtAmount", "qty", "unitPrice", "amount", "total", "vatRate", "vatAmount", "subtotal"]);
-const ENUM_FIELDS: Record<string, string[]> = { productionImpact: ["STOPPED", "DEGRADED", "NONE"], status: ["ACCEPTED", "CONDITIONAL", "REJECTED"], currency: ["THB", "USD", "CNY", "EUR", "JPY"], tCurrency: ["THB", "USD", "CNY", "EUR", "JPY"],
+const ENUM_FIELDS: Record<string, string[]> = { direction: ["IN", "OUT"], productionImpact: ["STOPPED", "DEGRADED", "NONE"], status: ["ACCEPTED", "CONDITIONAL", "REJECTED"], currency: ["THB", "USD", "CNY", "EUR", "JPY"], tCurrency: ["THB", "USD", "CNY", "EUR", "JPY"],
   tIncoterm: ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"], tShipMode: ["SEA", "AIR", "ROAD", "COURIER"] };
 
 export const RECOGNIZE: Record<RecognizeKind, RecognizeSpec> = {
@@ -71,6 +71,8 @@ export const RECOGNIZE: Record<RecognizeKind, RecognizeSpec> = {
   /** 产品系列: a catalogue or manual cover — series name and code. */
   series: { attachKind: "KNOWLEDGE", fields: { name: "product series name as the manufacturer writes it", code: "short series code", codeRule: "how the series' fault codes look, if the document says" } },
   expense: { attachKind: "RECEIPT", fields: { spentOn: "date on the receipt YYYY-MM-DD", vendor: "seller's name as printed", vendorTaxId: "seller's 13-digit tax ID, only if printed", receiptNo: "receipt or tax invoice number exactly as printed", amount: "total paid including VAT, number only", vatAmount: "VAT amount, only when the paper is a full tax invoice showing it", category: "what kind of cost this is — choose from the form's options", description: "what was bought and why, one short line", serviceOrderNo: "the QTTH order number the cost belongs to, only if the person says it" } },
+  /** 帐目明细 (2026-12-14): a bank slip, transfer confirmation, statement line or receipt → one line of the book. */
+  ledger: { attachKind: "VOUCHER", fields: { day: "date the money moved YYYY-MM-DD", direction: "IN if money came into our company's account, OUT if it went out of it", amount: "amount moved, number only", currency: "THB, CNY, USD, EUR or JPY", payee: "the other party's name as printed (who paid us or whom we paid)", voucherNo: "invoice, receipt or transfer reference number exactly as printed", detail: "what the money was for, in a few words" } },
   training: { attachKind: "CERTIFICATE", fields: { title: "course or training title", provider: "who gave the training", startedOn: "first day YYYY-MM-DD", endedOn: "last day YYYY-MM-DD", hours: "training hours, number only", certificateNo: "certificate number exactly as printed", expiresAt: "certificate expiry YYYY-MM-DD", score: "score out of 100 if stated", note: "what was covered, one or two lines" } },
   leave: { attachKind: "MEDICAL_CERT", fields: { reason: "what the certificate says the person needs (e.g. rest for 3 days), in a few words" } },
   decline: { attachKind: "DECLINE", fields: { declineNote: "why the customer does not go ahead, in their words", toldAt: "date of the reply YYYY-MM-DD" } },

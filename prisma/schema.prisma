@@ -48,6 +48,7 @@ model LegalEntity {
   sequences     DocSequence[]
   serviceOrders ServiceOrder[]
   documents     Document[]
+  ledgerEntries     LedgerEntry[]
 }
 
 /// Daily Bank of China exchange rates. One row per currency per publish date; `rateToCny` = 中行折算价 per 1 unit.
@@ -2529,4 +2530,43 @@ model AgentKey {
   revokeNote  String?
 
   @@index([employeeId, revokedAt])
+}
+
+/// 帐目明细 (朱总 2026-12-14 "做"): the company's cash and bank book, one line a movement of money, on the columns of the
+/// old system's 泰国公司明细账 (1,401 lines until 2026-11-20, still read from LegacyDoc). Only what no paper of the
+/// system already books is written here — customer receipts, supplier payments, expense claims and payroll appear in
+/// the book from their own papers. Never deleted: a wrong line is corrected (every change kept in `history`) or voided
+/// with a reason. A line written by one person is checked (复核) by another.
+model LedgerEntry {
+  id          String      @id @default(cuid())
+  entityId    String
+  entity      LegalEntity @relation(fields: [entityId], references: [id])
+  day         DateTime    @db.Date
+  direction   String /// IN | OUT
+  account     String /// one of payAccounts(): BOC-THB-1234, KBank-THB-5678, CASH, PETTY_CASH
+  currency    String      @default("THB")
+  amount      Decimal     @db.Decimal(18, 2)
+  category    String /// 类别: 主营业务收入 其他收入 内部资金流转 固定资产 实收资本 税金 财务费用 运营成本 运营费用
+  sub         String? /// 子类别
+  item        String? /// 孙类别
+  payee       String? /// 对方单位
+  detail      String? /// 明细
+  voucherNo   String? /// 发票/凭证号码
+  handledBy   String? /// 经办人, as written
+  reimburse   String      @default("NO") /// NO 非报销 | NEEDED 需要报销 | DONE 已报销
+  note        String?
+  attachments Json? /// [{ name, url }] — the bank slip, the invoice
+  source      String      @default("MANUAL") /// MANUAL | IMPORT
+  createdBy   String
+  createdAt   DateTime    @default(now())
+  updatedBy   String?
+  updatedAt   DateTime    @updatedAt
+  history     Json? /// [{ at, by, changes: { field: [before, after] } }]
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  voidedAt    DateTime?
+  voidedBy    String?
+  voidReason  String?
+
+  @@index([entityId, day])
 }
