@@ -4368,7 +4368,9 @@
     "repBsCashHand": "Cash / petty cash",
     "repBsCashBank": "Bank deposits",
     "det_bsCashHand": "Cash / petty cash: every movement",
-    "det_bsCashBank": "Bank deposits: every movement"
+    "det_bsCashBank": "Bank deposits: every movement",
+    "permFixedNo": "This role can never open this entry (the fixed rules of the page); it cannot be switched here",
+    "permLegend": "Box: can be switched, works after saving · ✓: always on for everyone · ×: never for this role (fixed rule) · —: the MD only"
   },
   "legacy": {
     "title": "History (old system)",

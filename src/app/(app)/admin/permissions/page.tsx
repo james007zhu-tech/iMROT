@@ -6,10 +6,10 @@ import { prisma } from "@/lib/db";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { NAV } from "@/lib/nav";
-import { ALWAYS_ON, MD_ONLY, ROLES, setRole, setRoleMenu } from "@/server/perm";
+import { ALWAYS_ON, MD_ONLY, MONEY_ONLY, ROLES, setRole, setRoleMenu } from "@/server/perm";
 import { Flash } from "@/components/Flash";
 import { Card, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
-import { hasRole } from "@/lib/caps";
+import { hasRole, menuAllows } from "@/lib/caps";
 
 export const dynamic = "force-dynamic";
 const BACK = "/admin/permissions";
@@ -54,6 +54,7 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
       </Card>
       <Card title={t("permMenu")}>
         <p className="mb-2 text-xs text-navy/70">{t("permMenuHint")}</p>
+        <p className="mb-2 text-xs text-navy/70">{t("permLegend")}</p>
         <form action={saveMenu} className="space-y-3">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
@@ -67,6 +68,9 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
                       {roles.map((x) => <td key={x} className="px-2 py-1 text-center">
                         {MD_ONLY.has(i.key) ? <span className="text-navy/30" title={t("permMdOnly")}>—</span>
                           : ALWAYS_ON.has(i.key) ? <span className="text-navy/50" title={t("permAlways")}>✓</span>
+                          // 朱总 2026-12-14 "权限管理模块不能起作用": 98 of the boxes stood ticked for entries the role can never open
+                          // (the fixed rules in src/lib/caps.ts), and unticking or ticking them changed nothing. Those cells say so.
+                          : !menuAllows(x, i.key) || (MONEY_ONLY[i.key] && !MONEY_ONLY[i.key].includes(x)) ? <span data-fixed-no className="text-navy/25" title={t("permFixedNo")}>×</span>
                           : <input type="checkbox" name={`m_${x}`} value={i.key} defaultChecked={!off.has(`${x}|${i.key}`)} aria-label={`${r(x)} · ${n(i.key)}`} className="h-4 w-4" />}
                       </td>)}
                     </tr>

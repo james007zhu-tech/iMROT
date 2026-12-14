@@ -4368,7 +4368,9 @@
     "repBsCashHand": "现金 / 备用金",
     "repBsCashBank": "银行存款",
     "det_bsCashHand": "现金 / 备用金：全部收付",
-    "det_bsCashBank": "银行存款：全部收付"
+    "det_bsCashBank": "银行存款：全部收付",
+    "permFixedNo": "这个角色按固定规则不能打开这一项（页面里的规则不允许），在这里开关不起作用",
+    "permLegend": "方框：可以开关，保存后生效 · ✓：所有角色一直开着 · ×：这个角色按固定规则不能用 · —：只有朱总"
   },
   "legacy": {
     "title": "历史单据（原系统）",
