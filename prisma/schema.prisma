@@ -103,6 +103,7 @@ enum EmployeeKind {
 model Employee {
   passwordResets    PasswordReset[]
   duties            Duty[]
+  agentKeys         AgentKey[] @relation("AgentKeyOwner")
   id                String          @id @default(cuid())
   code              String          @unique /// ETH2610001 — the first letter+country of this code decides the country of everything this person creates
   kind              EmployeeKind    @default(CARBON) /// 碳基员工 (a person) / 硅基员工 (an AI) — 朱总 2026-12-12; decides the number: ECTH… / ESTH…
@@ -2507,4 +2508,25 @@ model Duty {
 
   @@index([employeeId, closedAt])
   @@index([key])
+}
+
+/// 工作钥匙 (朱总 2026-12-14: "这几个 KAM 是 Grok bot，不同的 bot。你给他们各自生成钥匙"): how a 硅基员工 that runs outside
+/// the system — a Grok bot — works in it: /api/agent/v1 with `Authorization: Bearer <key>`, as that employee, with that
+/// employee's role. Only the SHA-256 of the key is kept; the key itself is shown once, to the MD who made it. One key in
+/// force per employee: a new one ends the one before. Never deleted — an ended key keeps who ended it and why.
+model AgentKey {
+  id          String    @id @default(cuid())
+  employeeId  String
+  employee    Employee  @relation("AgentKeyOwner", fields: [employeeId], references: [id])
+  hash        String    @unique
+  prefix      String    /// the first characters, to tell keys apart on the page (dk_ESTH26001_ab12…)
+  createdBy   String    /// employee code of the MD
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  useCount    Int       @default(0)
+  revokedAt   DateTime?
+  revokedBy   String?
+  revokeNote  String?
+
+  @@index([employeeId, revokedAt])
 }

@@ -197,6 +197,16 @@ const CASH_TOOL: Tool = { name: "cash_plan", description: "The cash plan of a mo
 export const PORTAL_TOOLS = new Set(["get_asset", "search_assets", "get_order", "list_orders"]);
 
 /**
+ * 工作钥匙 (2026-12-14): the look-ups a 硅基员工 outside the system (a Grok bot, /api/agent/v1) may use — the assistant's own
+ * read tools, which scope and mask by the caller's role. Not draft_inspection or build_dashboard: the bot is a model
+ * itself, and a dashboard is the MD's page, not a bot's.
+ */
+const AGENT_READ = new Set(["get_asset", "search_assets", "get_order", "list_orders", "similar_cases", "metric", "lookup_fault_code", "order_chain", "cash_plan"]);
+export function agentReadTools() {
+  return [...TOOLS, FAULT_TOOL, CHAIN_TOOL, CASH_TOOL].filter((t) => AGENT_READ.has(t.name));
+}
+
+/**
  * 表单助手 (朱总 2026-11-10): opened on a page with a form, the assistant works on THAT form — fills it from what
  * the person says, attaches or photographs, and tightens what is already written. It answers with the values; the
  * app writes them into the form and marks them for the person to confirm. Saving stays the person's act.

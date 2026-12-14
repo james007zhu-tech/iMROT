@@ -3658,7 +3658,9 @@
     "stampMarginNo": "Margin refused by {by} · {at}",
     "stampTerms": "Payment terms let go by {by} · {at}",
     "sealWhy_SEAL_WAITS_TERMS": "Payment terms outside the rule ({who}) — waits for the MD",
-    "empAgent": "At work · AI dispatcher (no sign-in)"
+    "empAgent": "At work · AI dispatcher (no sign-in)",
+    "err_AGENT_KEY_SILICON_ONLY": "Only silicon-based staff (not Mango) can have a work key",
+    "err_AGENT_KEY_INACTIVE": "This file is closed"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4895,6 +4897,23 @@
     "rule_receipt": "Customer receipt: matches the open invoice, rate within 2% of the Bank of China → Mango approves",
     "rule_seal": "Quotes and other papers: margin clears the floor, terms no longer than the customer's and no invoice more than 30 days overdue → your signature and the stamp go on by themselves",
     "rule_never": "Mango never: changes whose a machine is, files with the government, voids tax invoices or receipts, issues tax invoices, gives customer details to suppliers",
-    "rule_off": "Anything outside the rules is left for you with the reason; to stop Mango, set AGENT=off on the server"
+    "rule_off": "Anything outside the rules is left for you with the reason; to stop Mango, set AGENT=off on the server",
+    "keysTitle": "Work keys of the silicon-based staff · {n}",
+    "keysIntro": "AI that runs outside the system (Grok bots) works in it with its own key: only what its role allows, every step in its name; nothing that needs a person's confirmation. API: {api}",
+    "keyOnce": "Key of {code} (shown this once — copy it into that bot's settings now; nobody can see it again):",
+    "copy": "Copy",
+    "copied": "Copied",
+    "keyDone": "Saved — close",
+    "keyWho": "Silicon-based staff",
+    "keyRole": "Role",
+    "keyState": "Key",
+    "keyUsed": "Last used · calls",
+    "keyNone": "None yet",
+    "keyClosed": "File closed",
+    "keyIssue": "Make key",
+    "keyRenew": "New key",
+    "keyRevoke": "End",
+    "keyReplaceAsk": "A new key ends the old one at once; the bot works again only with the new key. Go on?",
+    "keyRevokeAsk": "After this the bot can no longer work in the system. Go on?"
   }
 }

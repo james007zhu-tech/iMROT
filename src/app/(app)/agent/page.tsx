@@ -5,6 +5,8 @@ import { hasRole } from "@/lib/caps";
 import { localIso } from "@/lib/dates";
 import { guardWord, MANGO_CODE, type Why } from "@/lib/agent";
 import { ledgerFor, mangoToday } from "@/server/agent";
+import { agentKeyList } from "@/server/agent-keys";
+import { AgentKeys } from "@/components/AgentKeys";
 import { Card, PageHeader, Table } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +20,8 @@ export default async function AgentDesk() {
   const me = await currentEmployee();
   if (!hasRole(me, "MD")) redirect("/no-access?roles=MD");
   const [t, m] = await Promise.all([getTranslations("agent"), getTranslations("msg")]);
-  const [done, ledger] = await Promise.all([mangoToday(), ledgerFor(me)]);
+  const [done, ledger, keys] = await Promise.all([mangoToday(), ledgerFor(me), agentKeyList()]);
+  const api = `${process.env.PUBLIC_BASE_URL?.replace(/\/$/, "") || "https://opth.ducheng-industrial.com"}/api/agent/v1`;
   const left = ledger.open.filter((d) => ((d.why as Why[] | null) ?? []).some((w) => w.k === "hold"));
   const holdText = (w: Why) => { const g = guardWord(w.v ?? ""); return m.has(`hold_${g.k}`) ? m(`hold_${g.k}`, { v: g.v }) : g.k; };
   const hhmm = (d: Date) => (localIso(d) ?? "").slice(11, 16);
@@ -37,6 +40,9 @@ export default async function AgentDesk() {
           <Table head={[t("ref"), t("who"), t("why"), ""]}>
             {left.map((d) => <tr key={d.id} data-left={d.kind}><td className="font-mono">{d.ref}</td><td>{d.who}</td><td className="text-sm text-alert-ink">{((d.why as Why[] | null) ?? []).filter((w) => w.k === "hold").map(holdText).join("；")}</td><td><a href={`/go/${d.id}`} className="text-blue underline-offset-2 hover:underline">{t("open")}</a></td></tr>)}
           </Table>)}
+      </Card>
+      <Card title={t("keysTitle", { n: keys.length })}>
+        <div id="keys" className="scroll-mt-24"><AgentKeys api={api} rows={keys.map((k) => ({ ...k, key: k.key ? { ...k.key, createdAt: k.key.createdAt.toISOString(), lastUsedAt: k.key.lastUsedAt?.toISOString() ?? null } : null }))} /></div>
       </Card>
       <Card title={t("rulesTitle")}>
         <ul className="list-disc space-y-1.5 pl-5 text-sm text-navy/85">

@@ -3658,7 +3658,9 @@
     "stampMarginNo": "毛利被 {by} 退回 · {at}",
     "stampTerms": "付款方式由 {by} 放行 · {at}",
     "sealWhy_SEAL_WAITS_TERMS": "付款方式超出规则（{who}），等朱总放行后才带签名和章",
-    "empAgent": "在岗 · AI 调度（不登录）"
+    "empAgent": "在岗 · AI 调度（不登录）",
+    "err_AGENT_KEY_SILICON_ONLY": "只有硅基员工（芒果除外）可以有工作钥匙",
+    "err_AGENT_KEY_INACTIVE": "这份档案已停用"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -4895,6 +4897,23 @@
     "rule_receipt": "客户收款：金额与未收发票一致，汇率与中国银行相差不超过 2% → 芒果批准",
     "rule_seal": "报价等文件：毛利达标、付款方式不长于客户档案账期且客户没有超过 30 天的逾期 → 直接带你的签名和公司章",
     "rule_never": "芒果从不办：设备归属变更、政府申报、作废税务发票或收据、开税务发票、把客户信息给供应商",
-    "rule_off": "不符合规则的一律留给你，并写明原因；需要停掉芒果时，服务器上设 AGENT=off"
+    "rule_off": "不符合规则的一律留给你，并写明原因；需要停掉芒果时，服务器上设 AGENT=off",
+    "keysTitle": "硅基员工的工作钥匙 · {n}",
+    "keysIntro": "在系统外面跑的 AI（Grok bot）用自己的钥匙进系统：只能做它角色允许的事，每一步记在它名下；要人确认的事它不能做。接口地址：{api}",
+    "keyOnce": "{code} 的钥匙（只显示这一次，关掉以后谁也看不到；请现在复制到这个 bot 的设置里）：",
+    "copy": "复制",
+    "copied": "已复制",
+    "keyDone": "我已经存好了，关掉",
+    "keyWho": "硅基员工",
+    "keyRole": "角色",
+    "keyState": "钥匙",
+    "keyUsed": "最近使用 · 次数",
+    "keyNone": "还没有",
+    "keyClosed": "档案已停用",
+    "keyIssue": "生成钥匙",
+    "keyRenew": "换一把",
+    "keyRevoke": "作废",
+    "keyReplaceAsk": "换一把新钥匙，旧钥匙立刻失效，这个 bot 要换上新钥匙才能继续工作。继续？",
+    "keyRevokeAsk": "作废以后这个 bot 立刻不能再进系统。继续？"
   }
 }
