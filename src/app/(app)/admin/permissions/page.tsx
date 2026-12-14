@@ -28,6 +28,11 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
   ]);
   const off = new Set(hidden.map((h) => `${h.role}|${h.key}`));
   const roles = ROLES.filter((x) => x !== "MD");
+  // what a person can open with the roles saved now — the same rule as hiddenFor: an entry is closed only when every
+  // one of their roles closes it (朱总 2026-12-14: the card has to say plainly what ENG + PUR means)
+  const keys = NAV.flatMap((g) => g.items.map((i) => i.key));
+  const closed = (role: string, key: string) => !menuAllows(role, key) || (!ALWAYS_ON.has(key) && off.has(`${role}|${key}`)) || MD_ONLY.has(key) || (MONEY_ONLY[key] && !MONEY_ONLY[key].includes(role as EmployeeRole));
+  const opens = (s: { role: string; extraRoles: string[] }) => { const rs = [s.role, ...s.extraRoles]; return rs.includes("MD") ? keys.length : keys.filter((k) => !rs.every((x) => closed(x, k))).length; };
 
   async function saveMenu(f: FormData) {
     "use server";
@@ -43,19 +48,21 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
       <Flash ok={ok} error={error} />
       <Card title={t("permRoles")}>
         <ul className="grid gap-2 md:grid-cols-2">
-          {staff.map((s) => <li key={s.code}><form action={saveRole.bind(null, s.code)} className="flex flex-wrap items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
+          {staff.map((s) => <li key={s.code}><form id={`role-${s.code}`} data-nodraft action={saveRole.bind(null, s.code)} className="flex flex-wrap items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
             <span className="min-w-0 flex-1"><span className="font-semibold text-navy">{s.name}</span> <span className="font-mono text-xs text-navy/60">{s.code}</span>{s.position ? <span className="block text-xs text-navy/60">{s.position}</span> : null}</span>
             <select name="role" defaultValue={ROLES.includes(s.role) ? s.role : "ENGINEER"} aria-label={`${t("permRole")} ${s.name}`} className={`${inputCls} w-48`}>{ROLES.map((x) => <option key={x} value={x}>{r(x)}</option>)}</select>
             <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy/80"><span>{t("extraRolesLabel")}:</span>{ROLES.filter((x) => x !== "MD").map((x) => <label key={x} className="flex items-center gap-1"><input type="checkbox" name="extra" value={x} defaultChecked={s.extraRoles.includes(x)} />{r(x).split(" ")[0]}</label>)}
               <label className="flex items-center gap-1 font-semibold"><input type="checkbox" name="approver" defaultChecked={s.approver} />{t("approverTag")}</label></span>
             <button className={btnGhost}>{t("save")}</button>
+            <span data-can-open className="w-full text-xs text-navy/60">{t("permCanOpen", { n: opens(s), total: keys.length })}</span>
           </form></li>)}
         </ul>
       </Card>
       <Card title={t("permMenu")}>
         <p className="mb-2 text-xs text-navy/70">{t("permMenuHint")}</p>
         <p className="mb-2 text-xs text-navy/70">{t("permLegend")}</p>
-        <form action={saveMenu} className="space-y-3">
+        {/* who may do what is set and saved at once, never brought back from a draft (2026-12-14) */}
+        <form id="role-menu" data-nodraft action={saveMenu} className="space-y-3">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] border-separate border-spacing-0 text-sm">
               <thead><tr><th className="sticky left-0 bg-white py-1 text-left font-semibold text-navy">{t("permEntry")}</th>{roles.map((x) => <th key={x} className="px-2 py-1 text-center text-xs font-semibold text-navy">{r(x)}</th>)}</tr></thead>

@@ -15,7 +15,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-type Values = Record<string, string | boolean>;
+type Values = Record<string, string | boolean | string[]>;
 type Draft = { at: number; values: Values; /** the server holds this very draft too (so: gone there = saved or dropped on another device) */ up?: boolean };
 const PREFIX = "dcit-draft:", PENDING = "dcit-draft-pending", RESTORE = "dcit-draft-restore", FAILED = "dcit-draft-failed"; // FAILED: set by the failure screens
 const MAX_AGE = 7 * 86400000;
@@ -55,11 +55,18 @@ const keyOf = (path: string, form: HTMLFormElement, i: number) => `${PREFIX}${pa
 /** A form that carries money is never filled in by itself: the person is shown the draft and decides (v5 P0-5). */
 const MONEY = /amount|gross|paid|cash|price|total|wht/i;
 const isMoney = (form: HTMLFormElement) => form.dataset.money != null || fields(form).some((el) => ((el as HTMLInputElement).type === "number" || (el as HTMLInputElement).inputMode === "decimal") && MONEY.test(el.name));
+/**
+ * Boxes that share a name (附加角色 extra = HR, FIN, PUR …; one column of the menu table) are a group: the draft keeps
+ * WHICH of them are ticked. 2026-12-14 (朱总: saved as ENG + PUR, the card still showed every role): the group used to be kept as one true/false
+ * — the last box's — and putting the draft back ticked every box of the group; pressing 保存 then would have given all.
+ */
+const groups = (form: HTMLFormElement) => { const n = new Map<string, number>(); for (const el of fields(form)) if ((el as HTMLInputElement).type === "checkbox") n.set(el.name, (n.get(el.name) ?? 0) + 1); return new Set([...n].filter(([, c]) => c > 1).map(([k]) => k)); };
 function read(form: HTMLFormElement): Values {
-  const v: Values = {};
+  const v: Values = {}, group = groups(form);
   for (const el of fields(form)) {
     const t = (el as HTMLInputElement).type;
     if (t === "radio") { if ((el as HTMLInputElement).checked) v[el.name] = el.value; continue; }
+    if (t === "checkbox" && group.has(el.name)) { const a = (v[el.name] as string[] | undefined) ?? []; if ((el as HTMLInputElement).checked) a.push(el.value); v[el.name] = a; continue; }
     v[el.name] = t === "checkbox" ? (el as HTMLInputElement).checked : el.value;
   }
   return v;
@@ -74,7 +81,9 @@ function write(form: HTMLFormElement, values: Values, again = true) {
     if (!(el.name in values)) continue;
     const t = (el as HTMLInputElement).type, want = values[el.name];
     if (t === "checkbox" || t === "radio") {
-      const on = t === "checkbox" ? want === true : el.value === want;
+      // a group comes back box by box; a group kept the old way (one true/false for all) is not put back at all
+      if (t === "checkbox" && Array.isArray(want) === false && groups(form).has(el.name)) continue;
+      const on = Array.isArray(want) ? want.includes(el.value) : t === "checkbox" ? want === true : el.value === want;
       if ((el as HTMLInputElement).checked !== on) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set?.call(el, on); el.dispatchEvent(new Event("click", { bubbles: true })); }
       continue;
     }

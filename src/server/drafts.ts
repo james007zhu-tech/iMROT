@@ -18,8 +18,13 @@ const OPEN_WORK = ["ASSIGNED", "DIAGNOSING", "IN_PROGRESS"] as const;
 export async function saveFormDraft(employeeId: string, d: { key: string; path: string; title?: string; values: unknown }) {
   if (!d.key?.startsWith(PREFIX) || d.key.length > 500 || !d.path?.startsWith("/") || d.path.length > 600) throw new Error("DRAFT_BAD");
   if (!d.values || typeof d.values !== "object" || Array.isArray(d.values)) throw new Error("DRAFT_BAD");
-  const values: Record<string, string | boolean> = {};
-  for (const [k, v] of Object.entries(d.values as Record<string, unknown>).slice(0, 400)) if ((typeof v === "string" || typeof v === "boolean") && !/pass(word)?|secret|token/i.test(k)) values[k.slice(0, 120)] = typeof v === "string" ? v.slice(0, 20_000) : v;
+  const values: Record<string, string | boolean | string[]> = {};
+  for (const [k, v] of Object.entries(d.values as Record<string, unknown>).slice(0, 400)) {
+    if (/pass(word)?|secret|token/i.test(k)) continue;
+    if (typeof v === "string" || typeof v === "boolean") values[k.slice(0, 120)] = typeof v === "string" ? v.slice(0, 20_000) : v;
+    // a group of boxes sharing one name: which of them are ticked (2026-12-14)
+    else if (Array.isArray(v) && v.every((x) => typeof x === "string")) values[k.slice(0, 120)] = (v as string[]).slice(0, 200).map((x) => x.slice(0, 200));
+  }
   if (JSON.stringify(values).length > 300_000) throw new Error("DRAFT_TOO_LARGE");
   const title = (d.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120) || d.path;
   await prisma.formDraft.upsert({ where: { employeeId_key: { employeeId, key: d.key } }, create: { employeeId, key: d.key, path: d.path, title, values }, update: { path: d.path, title, values } });

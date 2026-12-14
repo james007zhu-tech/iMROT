@@ -4369,6 +4369,7 @@
     "repBsCashBank": "Bank deposits",
     "det_bsCashHand": "Cash / petty cash: every movement",
     "det_bsCashBank": "Bank deposits: every movement",
+    "permCanOpen": "With these roles: opens {n} of {total} menu entries (all roles together)",
     "permFixedNo": "This role can never open this entry (the fixed rules of the page); it cannot be switched here",
     "permLegend": "Box: can be switched, works after saving · ✓: always on for everyone · ×: never for this role (fixed rule) · —: the MD only"
   },
