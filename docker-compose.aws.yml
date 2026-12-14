@@ -1,4 +1,6 @@
 # Production stack on the AWS server (Lightsail, Ubuntu 24.04): `docker compose -f docker-compose.aws.yml up -d --build`
+# Sized for the 4 GB / 2 CPU machine of 2026-12-14 (52.220.140.78; the 1 GB one before it ran shared_buffers 96MB):
+# the uploaded files live on the separate disk mounted at /data (UPLOADS_HOST in .env, default ./uploads).
 # - db    : PostgreSQL 16, reachable only from the app container; sized for a small machine
 # - app   : the same container as on the Mac mini (scripts/dev/container-entry.sh, .dev-ops/mode = prod), on 127.0.0.1:3000
 # - caddy : the public door on 80/443; with SITE_ADDRESS set to the host name it obtains and renews the certificate itself
@@ -8,7 +10,7 @@ services:
     image: postgres:16
     restart: unless-stopped
     environment: { POSTGRES_USER: dcit, POSTGRES_PASSWORD: "${DB_PASSWORD:?set in .env}", POSTGRES_DB: dcit_os }
-    command: postgres -c shared_buffers=96MB -c max_connections=30 -c work_mem=4MB -c maintenance_work_mem=48MB -c effective_cache_size=256MB
+    command: postgres -c shared_buffers=512MB -c max_connections=40 -c work_mem=8MB -c maintenance_work_mem=128MB -c effective_cache_size=1536MB
     volumes: [ "dbdata:/var/lib/postgresql/data" ]
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U dcit -d dcit_os" ]
@@ -21,11 +23,12 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://dcit:${DB_PASSWORD}@db:5432/dcit_os?schema=public
-      NODE_OPTIONS: --max-old-space-size=1400
+      NODE_OPTIONS: --max-old-space-size=2048
       BUILD_SKIP_TYPECHECK: "1"
     ports: [ "127.0.0.1:3000:3000" ]
     volumes:
       - ".:/app"
+      - "${UPLOADS_HOST:-./uploads}:/app/uploads"
       - "node_modules:/app/node_modules"
       - "next:/app/.next"
     depends_on:
