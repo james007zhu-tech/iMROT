@@ -18,7 +18,7 @@ export default async function LedgerLine({ params, searchParams }: { params: Pro
   const [me, t, c] = await Promise.all([currentEmployee(), getTranslations("ledger"), getTranslations("nav")]);
   const e = await prisma.ledgerEntry.findUnique({ where: { id } });
   if (!e || e.entityId !== me.entityId) notFound();
-  const [accounts, hints, people] = await Promise.all([payAccounts(me.entityId), ledgerHints(me.entityId), prisma.employee.findMany({ select: { code: true, name: true, nameLocal: true } })]);
+  const [accounts, hints, people] = await Promise.all([payAccounts(me.entityId), ledgerHints(me.entityId).catch((e) => { console.error("[ledger] hints", e); return { subs: {}, payees: [], hands: [] }; }), prisma.employee.findMany({ select: { code: true, name: true, nameLocal: true } })]);
   const who = (code?: string | null) => { const p = code ? people.find((x) => x.code === code) : null; return p ? p.nameLocal || p.name : code ?? ""; };
   const when = (d?: Date | string | null) => (d ? new Date(new Date(d).getTime() + 7 * 3600_000).toISOString().slice(0, 16).replace("T", " ") : "");
   const dupOf = error?.startsWith("LEDGER_MAYBE_DUPLICATE:") ? error.split(":").slice(1).join(":") : undefined;

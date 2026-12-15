@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function NewLine({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const { error, ok } = await searchParams;
   const [me, t, c] = await Promise.all([currentEmployee(), getTranslations("ledger"), getTranslations("nav")]);
-  const [accounts, hints] = await Promise.all([payAccounts(me.entityId), ledgerHints(me.entityId)]);
+  const [accounts, hints] = await Promise.all([payAccounts(me.entityId), ledgerHints(me.entityId).catch((e) => { console.error("[ledger] hints", e); return { subs: {}, payees: [], hands: [] }; })]);
   const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
   const dupOf = error?.startsWith("LEDGER_MAYBE_DUPLICATE:") ? error.split(":").slice(1).join(":") : undefined;
   return (

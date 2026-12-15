@@ -52,12 +52,13 @@ export async function legacyFinance(entityId: string, from: string | null, to: s
 async function oldFinance(entityId: string, from: string | null, to: string | null): Promise<{ invoices: OldInvoice[]; cash: OldCash[] }> {
   if (thId === undefined) thId = (await prisma.legalEntity.findUnique({ where: { countryCode: "TH" }, select: { id: true } }))?.id ?? null;
   if (entityId !== thId) return { invoices: [], cash: [] }; // the old system was the Thai company's
-  const docDate = { ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) };
+  const docDate = { not: null, ...(from ? { gte: new Date(`${from}T00:00:00Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00Z`) } : {}) };
   const docs = await prisma.legacyDoc.findMany({ where: { kind: { in: ["TAX_INVOICE", "LEDGER"] }, docDate }, select: { id: true, kind: true, no: true, docDate: true, amount: true, data: true, customer: { select: { name: true } } }, orderBy: { docDate: "asc" } });
   const invoices: OldInvoice[] = [], cash: OldCash[] = [];
   for (const d of docs) {
     const fields = (d.data as { fields?: [string, string][] }).fields ?? [], f = (s: string) => fields.find(([k]) => k.startsWith(s))?.[1] ?? "";
-    const day = d.docDate!.toISOString().slice(0, 10);
+    if (!d.docDate) continue; // an old record with no day cannot stand in a day book
+    const day = d.docDate.toISOString().slice(0, 10);
     if (d.kind === "TAX_INVOICE") {
       const total = num(f("总金额")) || Number(d.amount ?? 0), vat = num(f("增值税（VAT）")), subtotal = num(f("小计")) || total - vat;
       invoices.push({ id: d.id, no: d.no ?? "", day, customer: d.customer?.name ?? f("Customer"), mode: MODE.find(([re]) => re.test(f("业务类型")))?.[1] ?? "REPAIR", subtotal, vat, total });
