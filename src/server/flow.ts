@@ -117,10 +117,14 @@ export const flowHref = (no: string, step: string) => (step === "paySupplier" ? 
 type Staff = { id: string; name: string; nameLocal: string | null; managerId: string | null; role: string; extraRoles: string[] };
 const nameOf = (p: { name: string; nameLocal: string | null } | null | undefined) => (p ? p.nameLocal || p.name : "");
 
-function owner(o: Order, h: Holder, staff: Staff[]): { id: string | null; name: string; leadId: string | null } {
+function owner(o: Order, h: Holder | "L2C", staff: Staff[]): { id: string | null; name: string; leadId: string | null } {
   const of = (p: { id: string; name: string; nameLocal: string | null; managerId: string | null } | null | undefined) => (p ? { id: p.id, name: nameOf(p), leadId: p.managerId } : null);
   const byRole = (r: string) => of(staff.find((s) => s.role === r) ?? staff.find((s) => s.extraRoles.includes(r)));
   const sales = of(o.sales) ?? of(o.createdBy);
+  // L2C (朱总 2026-12-15): invoicing and collecting are the order's Sales person's — the one on the order, else whoever
+  // opened it when that is a Sales person; an order with nobody in Sales on it stays with finance
+  const inSales = (p: { id: string } | null | undefined) => !!p && staff.some((x) => x.id === p.id && (x.role === "SALES" || x.extraRoles.includes("SALES")));
+  if (h === "L2C") return (inSales(o.sales) ? of(o.sales) : inSales(o.createdBy) ? of(o.createdBy) : null) ?? byRole("FINANCE") ?? byRole("MD") ?? { id: null, name: "", leadId: null };
   const got = h === "ENGINEER" ? of(o.assignee) ?? sales : h === "SALES" ? sales : h === "PURCHASING" || h === "LOGISTICS" ? byRole("PURCHASING") ?? sales : h === "FINANCE" ? byRole("FINANCE") : h === "MD" ? byRole("MD") : null;
   return got ?? byRole("MD") ?? { id: null, name: "", leadId: null };
 }
@@ -129,7 +133,10 @@ function rowOf(o: Order, st: Record<string, Date> | undefined, books: Record<Pla
   const key = playbookFor(o.mode), steps = books[key].steps;
   const pos = position(steps, factsOf(o, st), now);
   if (!pos) return null;
-  const s = pos.step, mine = owner(o, s.chaser ?? s.holder, staff);
+  // 开票、收款 belong to L2C, whatever an older playbook version still says (FINANCE): the order's Sales person owns them
+  const l2c = pos.step.key === "invoice" || pos.step.key === "collect";
+  const s0 = pos.step, mine = owner(o, l2c ? "L2C" : s0.chaser ?? s0.holder, staff);
+  const s = l2c ? { ...s0, ...(s0.key === "invoice" ? { holder: "SALES" as Holder } : { chaser: "SALES" as Holder }) } : s0;
   const outside = s.holder === "SUPPLIER" ? o.purchaseOrders[0]?.supplier.name ?? o.inquiries.flatMap((q) => q.quotes)[0]?.supplier.name ?? (o.inquiries[0]?.handover as { supplierName?: string } | null)?.supplierName ?? "" : s.holder === "CUSTOMER" ? o.customer.name : "";
   return { no: o.no, customer: o.customer.name, mode: o.mode, playbook: key, step: s.key, cat: s.cat, holder: s.holder, holderName: outside || mine.name, ownerId: mine.id, ownerName: mine.name, leadId: mine.leadId,
     since: pos.since, daysIn: pos.daysIn, usual: s.days, n: s.n, late: s.holder === "SYSTEM" ? 0 : lateness(pos.daysIn, s.days), href: flowHref(o.no, s.key), total: Number(o.total ?? 0) };

@@ -58,6 +58,9 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
     }
     const id = (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).id;
     check("the assigned engineer opens the order; another engineer does not; the supervisor of the first does", (await mayOpenOrder(e1, id)) && !(await mayOpenOrder(e2, id)) && (await mayOpenOrder(mgr, id)));
+    { const kam = await prisma.employee.create({ data: { code: `ESTH97${String(Date.now()).slice(-4)}`, name: "TEST probe KAM bot", role: "SALES", kind: "SILICON", entityId: entity.id, joinedAt: new Date("2030-01-01") } });
+      check("L2C (2026-12-15): every 碳基 Sales person sees every order; a 硅基 KAM keeps to its own customers' orders", (await mayOpenOrder(sales, id)) && Object.keys(await orderScope(sales)).length === 0 && !(await mayOpenOrder(kam, id)));
+      await prisma.employee.delete({ where: { id: kam.id } }); }
     check("Sales, PUR, FIN see all orders; HR none", (await mayOpenOrder(sales, id)) && (await mayOpenOrder(wh, id)) && (await mayOpenOrder(fin, id)) && !(await mayOpenOrder(hr, id)));
     check("the other engineer's list does not contain it", (await prisma.serviceOrder.count({ where: { AND: [await orderScope(e2)], no: o.no } })) === 0);
 
@@ -78,8 +81,11 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
     check("the engineer cannot confirm the customer's PO; Sales can", /NO_PERMISSION/.test(c1) && c2 === "ok", `${c1} / ${c2}`.slice(0, 200));
 
     console.log("3. 开票、收款、关闭、建客户、采购");
-    for (const [who, e] of [["engineer", e1], ["supervisor", mgr], ["sales", sales], ["Sales+PUR", adm], ["HR", hr], ["PUR", wh]] as const)
+    for (const [who, e] of [["engineer", e1], ["supervisor", mgr], ["HR", hr], ["PUR", wh]] as const)
       check(`${who} cannot issue a tax invoice`, /NO_PERMISSION/.test(await msg(issueTaxInvoice({ serviceOrderNo: o.no, actorCode: e.code }))));
+    // L2C (朱总 2026-12-15): Sales owns lead to cash — the permission passes, the order's own state decides
+    for (const [who, e] of [["sales", sales], ["Sales+PUR", adm]] as const) { const m = await msg(issueTaxInvoice({ serviceOrderNo: o.no, actorCode: e.code })); check(`L2C: ${who} may issue a tax invoice (refused here only by the order's state)`, !/NO_PERMISSION/.test(m), m.slice(0, 100)); }
+    { const m = await msg((await import("../../src/server/collect")).requestReceipt({ invoiceNo: "TEST-IVTH00000000", actorCode: sales.code, account: "CASH", cashAmount: 1, receivedOn: new Date() })); check("L2C: Sales may ask for a receipt (refused here only because the invoice does not exist)", !/FINANCE_COLLECTS|NO_PERMISSION/.test(m), m.slice(0, 100)); }
     check("the engineer cannot record a payment", /FINANCE_COLLECTS/.test(await msg((await import("../../src/server/collect")).requestReceipt({ invoiceNo: "TEST-IVTH00000000", actorCode: e1.code, account: "CASH", cashAmount: 1, receivedOn: new Date() }))));
     check("the engineer and the supervisor cannot close the order", /NO_PERMISSION/.test(await msg(advanceServiceOrder(o.no, "CLOSED", e1.code))) && /NO_PERMISSION/.test(await msg(advanceServiceOrder(o.no, "CLOSED", mgr.code))));
     const cc = await msg(createCustomer({ actorCode: e1.code, entityCode: entity.code, name: "TEST x" } as never));

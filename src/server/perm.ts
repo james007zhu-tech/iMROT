@@ -22,8 +22,8 @@ const ALL_KEYS = NAV.flatMap((g) => g.items.map((i) => i.key));
 export async function hiddenFor(who: Who): Promise<Set<string>> {
   const roles = rolesOf(who);
   if (roles.includes("MD")) return new Set();
-  const rows = await prisma.roleMenu.findMany({ where: { role: { in: roles as EmployeeRole[] } } });
-  const off = (role: string, key: string) => !menuAllows(role, key) || (!ALWAYS_ON.has(key) && rows.some((r) => r.role === role && r.key === key)) || MD_ONLY.has(key) || (MONEY_ONLY[key] && !MONEY_ONLY[key].includes(role as EmployeeRole));
+  // 一个角色 = 一条流程 (2026-12-15): the menu is the role's process — the old per-role hiding table is no longer read
+  const off = (role: string, key: string) => !menuAllows(role, key) || MD_ONLY.has(key) || (MONEY_ONLY[key] && !MONEY_ONLY[key].includes(role as EmployeeRole));
   return new Set(ALL_KEYS.filter((k) => roles.every((r) => off(r, k))));
 }
 

@@ -103,7 +103,7 @@ export async function completeMilestone(input: z.input<typeof MilestoneInput>) {
 
 /** TITH + IVTH for one done instalment. Order currency must be the entity's (THB in Thailand). */
 export async function invoiceMilestone(input: { no: string; actorCode: string; seq: number; issuedAt?: Date }) {
-  await actorWith(input.actorCode, can.invoice); // 统一角色权限表
+  await actorWith(input.actorCode, can.bill); // 统一角色权限表
   assertBusinessClosure("TI");
   const o = await projectOrder(input.no);
   const m = o.milestones.find((x) => x.seq === input.seq);

@@ -43,7 +43,7 @@ export const TaxInvoiceInput = z.object({
 /** Issue TITH from the accepted order. Order must be ACCEPTED. Lines default to the quote lines.
  *  A declined order (客户拒绝报价) is invoiced from DECLINED for its inspection fee — one line per charged machine. */
 export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
-  await actorWith(input.actorCode, can.invoice); // 统一角色权限表
+  await actorWith(input.actorCode, can.bill); // 统一角色权限表
   assertBusinessClosure("TI");
   const d = TaxInvoiceInput.parse(input);
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: d.serviceOrderNo }, include: { entity: true, customer: true, lines: true, assets: true, taxInvoices: true, decline: true } });
@@ -171,7 +171,7 @@ export const invoiceState = (i: { amountDue: unknown; paidAmount?: unknown; whtA
  * the customer's signature behind it, the real cost recognised, something to bill, the rate settled.
  */
 export async function issueInvoiceFirst(input: { serviceOrderNo: string; actorCode: string; issuedAt?: Date; dueDays?: number }) {
-  await actorWith(input.actorCode, can.invoice);
+  await actorWith(input.actorCode, can.bill);
   assertBusinessClosure("IV");
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.serviceOrderNo }, include: { entity: true, customer: true, assets: true, taxInvoices: true, invoices: true, decline: true } });
   if (order.decline || !billsBeforeTax(order.mode)) throw new Error(`IV_FIRST_NOT_FOR_MODE:${order.no}`);
@@ -220,7 +220,7 @@ export async function withdrawInvoiceFirst(input: { invoiceNo: string; actorCode
 
 /** IVTH — what the customer pays against. */
 export async function issueInvoice(input: z.input<typeof InvoiceInput>) {
-  await actorWith(input.actorCode, can.invoice); // 统一角色权限表
+  await actorWith(input.actorCode, can.bill); // 统一角色权限表
   assertBusinessClosure("IV");
   const d = InvoiceInput.parse(input);
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: d.serviceOrderNo }, include: { customer: true, taxInvoices: true } });
@@ -250,7 +250,7 @@ export const PaymentInput = z.object({
  * confirms with the bank slip. `approved` is the request that was approved; without it nothing is recorded.
  */
 export async function recordPayment(input: z.input<typeof PaymentInput>, approved?: { requestId: string }) {
-  await actorWith(input.actorCode, can.invoice); // 统一角色权限表
+  await actorWith(input.actorCode, can.bill); // 统一角色权限表
   if (!approved) throw new Error("RC_THREE_STEPS");
   { const rq = await prisma.receiptRequest.findUnique({ where: { id: approved.requestId } }); if (!rq || rq.status !== "APPROVED") throw new Error("RC_NEEDS_MD"); }
   assertBusinessClosure("PAYMENT");
@@ -300,7 +300,7 @@ const openOf = (i: { amountDue: Prisma.Decimal; paidAmount: Prisma.Decimal | nul
  * a customer who is sent a statement is one).
  */
 export async function issueMonthlyStatement(customerCode: string, period: string, actorCode: string, invoiceIds?: string[]) {
-  await actorWith(actorCode, can.invoice); // 统一角色权限表
+  await actorWith(actorCode, can.bill); // 统一角色权限表
   assertBusinessClosure("BL");
   if (!/^\d{2}(0[1-9]|1[0-2])$/.test(period)) throw new Error("BL_PERIOD");
   const customer = await prisma.customer.findUniqueOrThrow({ where: { code: customerCode } });
@@ -325,7 +325,7 @@ export async function issueMonthlyStatement(customerCode: string, period: string
 
 /** Ask to void a tax invoice. Refused when a payment was already recorded against it (then a credit note is the way, not a void). */
 export async function requestTaxInvoiceVoid(input: { taxInvoiceNo: string; actorCode: string; reason: string }) {
-  await actorWith(input.actorCode, can.invoice); // 统一角色权限表
+  await actorWith(input.actorCode, can.bill); // 统一角色权限表
   const ti = await prisma.taxInvoice.findUniqueOrThrow({ where: { no: input.taxInvoiceNo }, include: { invoices: { include: { receipts: true } }, serviceOrder: true } });
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (ti.voidedAt) throw new Error(`TI_ALREADY_VOID:${ti.no}`);
@@ -377,7 +377,7 @@ export async function decideTaxInvoiceVoid(input: { taxInvoiceNo: string; actorC
 // ── RCTH void (朱总 2026-11-15: every money document can be voided; anyone asks, the MD decides) ─────────────────
 
 export async function requestReceiptVoid(input: { receiptNo: string; actorCode: string; reason: string }) {
-  await actorWith(input.actorCode, can.invoice); // 统一角色权限表
+  await actorWith(input.actorCode, can.bill); // 统一角色权限表
   const rc = await prisma.receipt.findUniqueOrThrow({ where: { no: input.receiptNo } });
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (rc.voidedAt) throw new Error(`RC_ALREADY_VOID:${rc.no}`);
@@ -466,7 +466,7 @@ export async function withdrawVoidRequest(input: { no: string; actorCode: string
   const row = ti ?? rc;
   if (!row) throw new Error(`NOT_FOUND:${input.no}`);
   if (row.voidStatus !== "REQUESTED" || row.voidedAt) throw new Error(`VOID_NOT_PENDING:${input.no}`);
-  if (!(row.voidRequestedById === actor.id || can.invoice(actor))) throw new Error("NO_PERMISSION");
+  if (!(row.voidRequestedById === actor.id || can.bill(actor))) throw new Error("NO_PERMISSION");
   const data = { voidStatus: "NONE" as const, voidRequestedById: null, voidRequestReason: null };
   if (ti) await prisma.taxInvoice.update({ where: { id: ti.id }, data }); else await prisma.receipt.update({ where: { id: rc!.id }, data });
   await audit(actor.id, "VOID_REQUEST_WITHDRAWN", input.no, { reason: row.voidRequestReason });
@@ -477,7 +477,7 @@ export async function withdrawVoidRequest(input: { no: string; actorCode: string
  * billed another way — with a reason. It moves to the 已排除 list with who, when and why; undoing it is logged too.
  */
 export async function markNoInvoice(input: { no: string; actorCode: string; reason?: string; undo?: boolean }) {
-  const actor = await actorWith(input.actorCode, can.invoice);
+  const actor = await actorWith(input.actorCode, can.bill);
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no } });
   if (input.undo) {
     if (!o.noInvoiceAt) return o;

@@ -92,7 +92,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   // With invoicing and payments switched off (BUSINESS_CLOSURE), the order never points at those steps (trial 2026-11-05).
   const money = (k: StepKey) => k === "invoice" || k === "payment";
   // 统一角色权限表: what this person sees of the money on the order, and which steps are theirs
-  const seePrice = can.price(me), seeCost = can.margin(me), seeInv = can.invoiceStatus(me), mayClose = can.invoice(me);
+  const seePrice = can.price(me), seeCost = can.margin(me), seeInv = can.invoiceStatus(me), mayClose = can.bill(me);
   const mine = (k: StepKey) => !(money(k) && !seeInv) && !(k === "confirm" && !can.confirmPo(me));
   const steps = nextSteps(shape);
   const waitsMargin = order.marginApproval === "PENDING";
@@ -121,9 +121,9 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   if (revise && !also.includes("quote") && primary !== "quote") also.push("quote");
   if (earlyNow && seeInv && !also.includes("invoice") && primary !== "invoice") also.push("invoice");
   // 成本决算 (朱总 2026-11-28): before the invoice the real cost is settled — the step says so and opens on that card
-  const settleFirst = order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline;
+  const settleFirst = order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline && can.invoice(me); // finance's step; Sales see 开票 and the page says the cost waits
   const stepLabel = (s: StepKey) => (intlOrder && s === "quote" ? u("step_pfi") : intlOrder && s === "confirm" ? u("step_confirmPfi") : intlOrder && s === "payment" ? u(shape.advanceOpen ? "step_advance" : "step_balance") : s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && simpleFlowAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
-  const hrefOf = (s: StepKey) => (s === "buy" ? buyHref : s === "invoice" && order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline ? `${stepHref(order.no, s)}#cost` : stepHref(order.no, s));
+  const hrefOf = (s: StepKey) => (s === "buy" ? buyHref : s === "invoice" && settleFirst ? `${stepHref(order.no, s)}#cost` : stepHref(order.no, s));
   // a quote for machines is declined (its own step), not cancelled; a declined order closes from its own card
   const transitions = dec ? [] : ORDER_TRANSITIONS[order.status as OrderStatus].filter((s) => (s !== "CLOSED" || mayClose) && s === "CLOSED" || (s === "CANCELLED" && !(order.status === "QUOTE_PENDING" && !quoteJustCancels(order.mode))));
   // "项目完成" (flow step 10): the person confirms the close once the money is in; the system no longer closes by itself.

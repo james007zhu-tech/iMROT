@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { can, hasRole, noOrders, isApprover, rolesOf, type Who, menuAllows } from "@/lib/caps";
 import { DOC_PLACES } from "@/lib/doc-center";
 
-type Me = { id: string; role: string; extraRoles?: string[] | null; approver?: boolean | null };
+type Me = { id: string; role: string; extraRoles?: string[] | null; approver?: boolean | null; kind?: string | null };
 const NONE = "__none__";
 
 /** The people whose work this person sees: themselves, and for a supervisor everyone who reports to them. */
@@ -20,14 +20,28 @@ export async function teamIds(me: Me): Promise<string[]> {
 }
 
 /**
- * Prisma filter for the service orders this person may see. `{}` = all (MD, FIN, PUR).
- * ENG: assigned to them or their team. Sales: the customers they are responsible for, and the orders that are theirs.
+ * Prisma filter for the service orders this person may see. `{}` = all (MD, FIN, PUR, Sales — 2026-12-15).
+ * ENG: assigned to them or their team. 硅基 Sales (KAM bots): the customers they are responsible for, and their own orders.
  * Several roles: either. HR: none. (需求清单 v4 V4-P0-02)
  */
 export async function orderScope(me: Me): Promise<Prisma.ServiceOrderWhereInput> {
-  if (can.allOrders(me)) return {};
+  if (can.allOrders(me) || (await allOrdersAsSales(me))) return {};
   return ownOrders(me);
 }
+/**
+ * Sales own L2C (朱总 2026-12-15 13:22: "销售负责 L2C … 所有 L2C 的权限"; there is no split of customers between sales
+ * people): a person in Sales sees every order. A 硅基 KAM — a bot with its own customers — keeps to the orders of the
+ * customers it is given and the ones it opened.
+ */
+async function allOrdersAsSales(me: Me): Promise<boolean> {
+  if (!hasRole(me, "SALES")) return false;
+  const kind = me.kind ?? (await prisma.employee.findUnique({ where: { id: me.id }, select: { kind: true } }))?.kind;
+  return kind === "CARBON";
+}
+/** The orders that are this person's own as Sales or engineer — whose reminders (开票、催款) are theirs. */
+export const ownOrderScope = (me: Me) => ownOrders(me);
+/** Sees every order: MD, finance, purchasing, and Sales (碳基). */
+export const seesAllOrders = async (me: Me) => can.allOrders(me) || (await allOrdersAsSales(me));
 /** The orders that are this person's as Sales or as engineer — whatever else they may see through another role. */
 async function ownOrders(me: Me): Promise<Prisma.ServiceOrderWhereInput> {
   const or: Prisma.ServiceOrderWhereInput[] = [];
@@ -64,7 +78,7 @@ export async function assetScope(me: Me): Promise<Prisma.AssetWhereInput> {
 }
 
 export async function mayOpenOrder(me: Me, orderId: string): Promise<boolean> {
-  if (can.allOrders(me)) return true;
+  if (can.allOrders(me) || (await allOrdersAsSales(me))) return true;
   return (await prisma.serviceOrder.count({ where: { id: orderId, ...(await orderScope(me)) } })) > 0;
 }
 

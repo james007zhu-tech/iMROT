@@ -28,7 +28,7 @@ export async function ReadyOrders({ type, title }: { type: string; title: string
   const [d, ts] = await Promise.all([getTranslations("docs"), getTranslations("orderStatus")]);
   const me = await currentEmployee();
   const money = ["TI", "IV", "RC"].includes(type);
-  if ((money && !can.invoice(me)) || !docTypeAllowed(me, type)) return null; // 开票、收款的候选只给 FIN 和 MD
+  if ((money && !can.bill(me)) || !docTypeAllowed(me, type)) return null; // 开票、收款的候选: L2C — Sales, finance, the MD (2026-12-15)
   // 开票候选 — one rule for the bell, this list and the 排除 list (财神爷 2026-11-18): an accepted order worth more than
   // zero, not marked 不开票, with acceptance evidence of its kind (贸易: the delivery note the customer signed; 维修等:
   // the signed acceptance sheet or the customer's confirmation in the portal) — or a refused quote with a fee to bill.

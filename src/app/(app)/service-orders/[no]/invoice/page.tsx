@@ -31,7 +31,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   const taxInvoices = await prisma.taxInvoice.findMany({ where: { serviceOrderId: order.id }, orderBy: { issuedAt: "asc" }, include: { invoices: { select: { no: true, cancelledAt: true, paidAmount: true } }, creditNotes: { orderBy: { issuedAt: "asc" } } } });
   const mayCredit = can.invoice(me);
   const active = taxInvoices.find((x) => !x.voidedAt);
-  const mayIssue = can.invoice(me); // 开票 is finance's (and the MD's); sales and 内勤 see the state
+  const mayIssue = can.bill(me); // 开票 is L2C: Sales, finance, the MD (朱总 2026-12-15)
   // 需求清单 v4 V4-P0-06: an invoice is issued only for an accepted order worth more than zero (or the inspection fee of
   // a refused quote), and only after finance has checked it — the button is not offered otherwise, and says why.
   const reissue = order.status === "INVOICED" && taxInvoices.length > 0 && taxInvoices.every((x) => x.voidedAt);
@@ -50,7 +50,10 @@ export default async function Invoice({ params, searchParams }: { params: Promis
     : order.lines.map((l) => ({ id: l.id, lineNo: l.lineNo, descriptionLocal: l.descriptionLocal, description: l.description, qty: Number(l.qty), unitPrice: Number(l.unitPrice), amount: Number(l.amount) }));
   const sum = feeLines ? totals(feeLines, Number(entity.vatRate)) : { subtotal: Number(order.subtotal ?? 0), vatAmount: Number(order.vatAmount ?? 0), total: Number(order.total ?? 0) };
   const whyNot = !stage ? "notAccepted" : sum.total <= 0 ? "zero" : null;
-  const canIssue = canIssue0 && !whyNot; // first issue, or re-issue after every earlier TITH was voided
+  // Sales issue the invoice (L2C) but never see what we paid: until finance (or the MD) has recognised the order's real
+  // cost, the page says so instead of offering a form that would be refused (朱总 2026-12-15)
+  const costWait = mayIssue && !can.invoice(me) && !active && stage && !bare && !whyNot && !earlyWhy && !order.costConfirmedAt; // (验收前开票: no recognition before the invoice)
+  const canIssue = canIssue0 && !whyNot && !costWait; // first issue, or re-issue after every earlier TITH was voided
   const today = localIso(new Date())!.slice(0, 10);
   const due = localIso(new Date(Date.now() + order.customer.paymentTermDays * 86400000))!.slice(0, 10);
   async function save(f: FormData) {
@@ -134,7 +137,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   }
   const voidTag = (x: (typeof taxInvoices)[number]) => x.voidedAt ? <Tag hot>{u("tiVoided")}</Tag> : x.voidStatus === "REQUESTED" ? <Tag hot>{u("tiVoidRequested")}</Tag> : x.voidStatus === "REJECTED" ? <Tag>{u("tiVoidRejected")}</Tag> : <Tag>{u("tiValid")}</Tag>;
   return (
-    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue && (costOk || !!earlyWhy) ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue && (costOk || !!earlyWhy || (!seeCost && !!order.costConfirmedAt)) ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
       {taxInvoices.length > 0 && (
         <Card title={<>{u("taxInvoicesIssued")} <Tag>{taxInvoices.length}</Tag></>}>
           <Table head={["TITH", u("bookNo"), u("issueDate"), t("total"), "IVTH", t("status"), u("voidReason"), ""]}>
@@ -153,7 +156,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
                     <form action={credit} className="mt-1 flex flex-wrap gap-1"><input type="hidden" name="ti" value={x.no} /><input name="subtotal" type="number" step="0.01" min="0.01" inputMode="decimal" required placeholder={u("creditAmountPh")} className={`${inputCls} w-40`} /><input name="reason" required placeholder={u("creditReason")} className={`${inputCls} w-44`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("creditIssue")}</button></form></details>}
                   {x.voidStatus === "REQUESTED" && hasRole(me, "MD") && <form action={decideVoid} className="flex flex-wrap gap-1"><input type="hidden" name="ti" value={x.no} /><input name="note" placeholder={t("note")} className={`${inputCls} w-36`} /><button name="decision" value="APPROVED" className="min-h-10 whitespace-nowrap rounded-lg border border-alert px-3 text-sm font-semibold text-alert-ink">{u("approveVoid")}</button><button name="decision" value="REJECTED" className={`${btnGhost} whitespace-nowrap`}>{u("rejectVoid")}</button></form>}
                   {x.voidStatus === "REQUESTED" && !hasRole(me, "MD") && <span className="text-navy/60">{u("awaitingMd")}</span>}
-                  {x.voidStatus === "REQUESTED" && !x.voidedAt && (x.voidRequestedById === me.id || can.invoice(me)) && <form action={withdrawVoid}><input type="hidden" name="docNo" value={x.no} /><button className="text-xs text-blue underline">{u("voidWithdraw")}</button></form>}
+                  {x.voidStatus === "REQUESTED" && !x.voidedAt && (x.voidRequestedById === me.id || can.bill(me)) && <form action={withdrawVoid}><input type="hidden" name="docNo" value={x.no} /><button className="text-xs text-blue underline">{u("voidWithdraw")}</button></form>}
                 </td>
               </tr>
             ))}
@@ -191,6 +194,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
         <button className={btnGhost}>{u("earlyAllowBtn")}</button>
       </form>}
       {settleAfterEarly && !seeCost && <Alert>{u("earlyCostAfter")}</Alert>}
+      {costWait && <Alert>{u("invoiceCostWait")}</Alert>}
       {active && <Alert>{u("tiExistsNotice", { no: active.no })}</Alert>}
       {cost && (frozen || (!active && stage && !earlyWhy) || settleAfterEarly) && <div id="cost" className="scroll-mt-20"><Card title={<>{u("costCard")} {frozen ? <Tag>{u("costFrozenTag")}</Tag> : null} {costOk ? <Tag>{u("costOkTag", { by: order.costConfirmedBy ?? "", at: localIso(order.costConfirmedAt!)!.slice(0, 16).replace("T", " ") })}</Tag> : <Tag hot>{order.costConfirmedAt ? u("costChangedTag") : u("costWaitTag")}</Tag>}</>} accent={!costOk}>
         <p className="mb-2 text-sm">{u("costSay")}</p>

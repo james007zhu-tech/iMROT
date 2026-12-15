@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { sessionContactId, sessionEmployeeCode } from "@/server/auth";
 import { can, stripMoney, ROLES6, ROLE_SHORT } from "@/lib/caps";
-import { docTypeAllowed, mayOpenOrder } from "@/server/scope";
+import { docTypeAllowed, mayOpenOrder, seesAllOrders } from "@/server/scope";
 
 /** For API routes: a 401 response when nobody is signed in, else null. Portal contacts count as signed in when `allowPortal`. */
 export async function requireSession(allowPortal = false): Promise<NextResponse | null> {
@@ -62,9 +62,9 @@ export async function staffMayReadDocument(no: string): Promise<boolean> {
   const me = await staffMe();
   if (!me) return false;
   const doc = await prisma.document.findUnique({ where: { no }, select: { type: true, serviceOrderId: true, createdById: true } });
-  if (!doc) return can.allOrders(me); // not a registered document number (e.g. a report rendered from an order): the order pages decide
+  if (!doc) return seesAllOrders(me); // not a registered document number (e.g. a report rendered from an order): the order pages decide
   if (!docTypeAllowed(me, doc.type)) return false;
-  if (can.allOrders(me)) return true;
+  if (await seesAllOrders(me)) return true;
   return doc.serviceOrderId ? mayOpenOrder(me, doc.serviceOrderId) : doc.createdById === me.id;
 }
 

@@ -30,7 +30,7 @@ export function receivableOpen(iv: { amountDue: unknown; paidAmount: unknown; wh
 export type RcFx = { ccy: string; rate: number; boc: number | null; bocDate: string | null; diffPct: number; manual: boolean; reason?: string; by?: string; at?: string; pending?: boolean; decidedBy?: string; decidedAt?: string };
 export async function requestReceipt(input: { invoiceNo: string; actorCode: string; account: string; cashAmount: number; whtAmount?: number; whtCertRef?: string; receivedOn: Date; fxRate?: number; fxReason?: string }) {
   const actor = await person(input.actorCode);
-  if (!hasRole(actor, "FINANCE")) throw new Error("FINANCE_COLLECTS");
+  if (!hasRole(actor, "FINANCE", "SALES")) throw new Error("FINANCE_COLLECTS"); // L2C: Sales collects too (朱总 2026-12-15); the MD approves in between
   const iv = await prisma.invoice.findUniqueOrThrow({ where: { no: input.invoiceNo }, include: { receiptRequests: true, serviceOrder: { select: { entityId: true, no: true, mode: true } } } });
   if (iv.cancelledAt) throw new Error(`INVOICE_CANCELLED:${iv.no}`);
   // 请款和税票分开 (朱总 2026-11-29: IVTH → TITH → 回款底单 → RCTH): money is recorded on an IVTH that has its tax invoice
@@ -74,10 +74,10 @@ export async function decideReceipt(input: { id: string; actorCode: string; appr
   return prisma.receiptRequest.update({ where: { id: rq.id }, data: { status: input.approve ? "APPROVED" : "REJECTED", decidedBy: actor.code, decidedAt: new Date(), decisionNote: input.note?.trim() || null } });
 }
 
-/** Step 3 — finance confirms with the bank slip and the reference: the RCTH is written, the invoice counted. */
+/** Step 3 — finance or Sales (L2C) confirms with the bank slip and the reference: the RCTH is written, the invoice counted. */
 export async function confirmReceipt(input: { id: string; actorCode: string; bankRef: string; slip: Att[] }) {
   const actor = await person(input.actorCode);
-  if (!hasRole(actor, "FINANCE")) throw new Error("FINANCE_COLLECTS");
+  if (!hasRole(actor, "FINANCE", "SALES")) throw new Error("FINANCE_COLLECTS"); // L2C: Sales collects too (朱总 2026-12-15); the MD approves in between
   const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id: input.id }, include: { invoice: { select: { no: true } } } });
   if (rq.status !== "APPROVED") throw new Error(rq.status === "REQUESTED" ? "RC_NEEDS_MD" : `RC_NOT_WAITING:${rq.status}`);
   if (!input.slip?.length) throw new Error("PAY_SLIP_REQUIRED");
@@ -88,10 +88,10 @@ export async function confirmReceipt(input: { id: string; actorCode: string; ban
   return done;
 }
 
-/** Withdrawn by finance while it waits or is approved and not yet confirmed. */
+/** Withdrawn by finance, Sales or the MD while it waits or is approved and not yet confirmed. */
 export async function withdrawReceipt(input: { id: string; actorCode: string }) {
   const actor = await person(input.actorCode);
-  if (!hasRole(actor, "FINANCE", "MD")) throw new Error("NO_PERMISSION");
+  if (!hasRole(actor, "FINANCE", "MD", "SALES")) throw new Error("NO_PERMISSION");
   const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id: input.id }, include: { invoice: { select: { no: true } } } });
   if (!["REQUESTED", "APPROVED"].includes(rq.status)) throw new Error(`RC_NOT_WAITING:${rq.status}`);
   await audit(actor.id, "RECEIPT_WITHDRAWN", rq.invoice.no, { was: rq.status });

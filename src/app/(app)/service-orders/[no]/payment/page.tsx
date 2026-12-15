@@ -66,7 +66,7 @@ export default async function Payment({ params, searchParams }: { params: Promis
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawReceipt({ id: String(f.get("id")), actorCode: me.code }); return "rcWithdrawn"; }, back);
   }
   const me = await currentEmployee(); await assertOrderAccess(me, no);
-  const fin = hasRole(me, "FINANCE"), md = hasRole(me, "MD");
+  const fin = hasRole(me, "FINANCE", "SALES"), md = hasRole(me, "MD"); // who asks for and confirms a receipt: finance, and Sales who own L2C (2026-12-15)
   const rcBoc = order.currency !== "CNY" ? await bocFor(order.currency) : null;
   const live = requests.filter((q) => q.status === "REQUESTED" || q.status === "APPROVED"), toConfirm = requests.filter((q) => q.status === "APPROVED");
   async function askVoid(f: FormData) {
@@ -96,12 +96,12 @@ export default async function Payment({ params, searchParams }: { params: Promis
             <td className="space-y-1 text-xs no-underline">
               {r.voidedAt ? <Tag hot>{u("tiVoided")}</Tag> : r.voidStatus === "REQUESTED" ? <Tag hot>{u("tiVoidRequested")}</Tag> : null}
               {r.voidRequestReason ? <span className="block">{r.voidRequestReason}</span> : null}
-              {!r.voidedAt && r.voidStatus !== "REQUESTED" && can.invoice(me) && <details><summary className={`${btnGhost} inline-flex cursor-pointer items-center whitespace-nowrap`}>{u("voidBtn")}</summary>
+              {!r.voidedAt && r.voidStatus !== "REQUESTED" && can.bill(me) && <details><summary className={`${btnGhost} inline-flex cursor-pointer items-center whitespace-nowrap`}>{u("voidBtn")}</summary>
                 <form action={askVoid} className="mt-1 flex flex-wrap gap-1"><input type="hidden" name="rc" value={r.no} /><input name="reason" required placeholder={u("voidReason")} className={`${inputCls} w-44`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("requestVoid")}</button></form></details>}
               {r.voidStatus === "REQUESTED" && !r.voidedAt && (hasRole(me, "MD")
                 ? <form action={decideVoid} className="flex flex-wrap gap-1"><input type="hidden" name="rc" value={r.no} /><input name="note" placeholder={t("note")} className={`${inputCls} w-36`} /><button name="decision" value="APPROVED" className="min-h-10 whitespace-nowrap rounded-lg border border-alert px-3 text-sm font-semibold text-alert-ink">{u("approveVoid")}</button><button name="decision" value="REJECTED" className={`${btnGhost} whitespace-nowrap`}>{u("rejectVoid")}</button></form>
                 : <span className="text-navy/60">{u("awaitingMd")}</span>)}
-              {r.voidStatus === "REQUESTED" && !r.voidedAt && (r.voidRequestedById === me.id || can.invoice(me)) && <form action={withdrawVoid}><input type="hidden" name="docNo" value={r.no} /><button className="text-xs text-blue underline">{u("voidWithdraw")}</button></form>}
+              {r.voidStatus === "REQUESTED" && !r.voidedAt && (r.voidRequestedById === me.id || can.bill(me)) && <form action={withdrawVoid}><input type="hidden" name="docNo" value={r.no} /><button className="text-xs text-blue underline">{u("voidWithdraw")}</button></form>}
             </td></tr>)}
         </Table>
       </Card>}

@@ -47,8 +47,8 @@ export function playbookFor(mode: string | null | undefined): PlaybookKey {
 
 const tail: Step[] = [
   { key: "accept", done: "accepted", holder: "CUSTOMER", chaser: "SALES", days: 3 },
-  { key: "invoice", done: "invoiced", holder: "FINANCE", cat: "SIGN", days: 1 },
-  { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "FINANCE", cat: 3, days: 30 },
+  { key: "invoice", done: "invoiced", holder: "SALES", cat: "SIGN", days: 1 },
+  { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "SALES", cat: 3, days: 30 },
 ];
 
 /** Version 1 of every playbook: what we know today (流程 2026-11-08, 供应商门户 2026-11-30). Expected to be wrong in places. */
@@ -86,15 +86,15 @@ export const SEED: Record<PlaybookKey, Step[]> = {
     { key: "quote", done: "quoted", holder: "SALES", days: 1 },
     { key: "customerPo", done: "customerPo", holder: "CUSTOMER", chaser: "SALES", days: 7 },
     { key: "deliver", done: "delivered", holder: "LOGISTICS", cat: 1, days: 7 },
-    { key: "invoice", done: "invoiced", holder: "FINANCE", cat: "SIGN", days: 1 },
-    { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "FINANCE", cat: 3, days: 30 },
+    { key: "invoice", done: "invoiced", holder: "SALES", cat: "SIGN", days: 1 },
+    { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "SALES", cat: 3, days: 30 },
   ],
   GENERIC: [
     { key: "quote", done: "quoted", holder: "SALES", days: 2 },
     { key: "customerPo", done: "customerPo", holder: "CUSTOMER", chaser: "SALES", days: 10 },
     { key: "work", done: "accepted", holder: "SALES", days: 20 },
-    { key: "invoice", done: "invoiced", holder: "FINANCE", cat: "SIGN", days: 1 },
-    { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "FINANCE", cat: 3, days: 30 },
+    { key: "invoice", done: "invoiced", holder: "SALES", cat: "SIGN", days: 1 },
+    { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "SALES", cat: 3, days: 30 },
   ],
 };
 

@@ -11,7 +11,7 @@ import { belowMinLines } from "@/lib/margin";
  *  FINANCE (+MD):   customer invoices due, supplier invoices to pay
  */
 import { can, scoped, hasRole, isApprover } from "@/lib/caps";
-import { orderScope, teamIds, ownCustomers } from "@/server/scope";
+import { orderScope, ownOrderScope, teamIds, ownCustomers } from "@/server/scope";
 import { openResetRequests } from "@/server/password-reset";
 import { ensureCashPlan, mayPlan } from "@/server/cash-plan";
 import { MD_LIMIT_THB, PAYROLL_ROLES } from "@/lib/pay-rules";
@@ -27,8 +27,9 @@ const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRES
 export async function noticesFor(me: { id: string; code: string; role: string }, today = new Date(), opts?: { all?: boolean }): Promise<Notice[] & { total?: number }> {
   const lead = hasRole(me, "MD");
   const money = can.finance(me);
-  // whose orders: everything for the MD and 内勤; sales their own; the shop floor what is assigned to them (主管: their team); HR none
-  const mine = lead ? {} : !can.allOrders(me) ? await orderScope(me) : { OR: [{ createdById: me.id }, { assigneeId: me.id }, { salesId: me.id }] };
+  // whose orders: everything for the MD and 内勤; sales their own (they SEE every order since 2026-12-15, but what is
+  // theirs to do is on the orders that are theirs); the shop floor what is assigned to them (主管: their team); HR none
+  const mine = lead ? {} : !can.allOrders(me) ? await ownOrderScope(me) : { OR: [{ createdById: me.id }, { assigneeId: me.id }, { salesId: me.id }] };
   const team = scoped(me) ? await teamIds(me) : null;
   const soon = (n: number) => new Date(today.getTime() + n * 86_400_000);
   const out: Notice[] = [];
@@ -40,7 +41,8 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     prisma.projectMilestone.findMany({ where: { doneAt: null, plannedOn: { lt: soon(3) }, serviceOrder: { status: { in: [...OPEN] }, ...mine } }, select: { phase: true, plannedOn: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 100 }),
     hasRole(me, "HR") || hasRole(me, "FINANCE") ? [] : prisma.repairJob.findMany({ where: { nextDueAt: { gte: soon(-60), lte: soon(14) }, ...(team ? { engineerId: { in: team } } : {}) }, orderBy: { nextDueAt: "desc" }, select: { no: true, assetId: true, nextDueAt: true, finishedAt: true, asset: { select: { code: true, customer: { select: { name: true } } } } }, take: 200 }),
     !can.customers(me) || hasRole(me, "FINANCE") ? [] : prisma.contact.findMany({ where: { birthday: { not: null }, customer: hasRole(me, "MD") ? {} : { salesId: me.id } /* a birthday is for the customer's own Sales person */ }, select: { id: true, name: true, birthday: true, customer: { select: { code: true, name: true } } } }),
-    money ? prisma.invoice.findMany({ where: { paidAt: null, cancelledAt: null, dueAt: { lte: soon(3) } }, select: { no: true, dueAt: true, amountDue: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 200 }) : [],
+    // 回款 is L2C (2026-12-15): finance sees every invoice coming due, Sales those of their own orders
+    money || hasRole(me, "SALES") ? prisma.invoice.findMany({ where: { paidAt: null, cancelledAt: null, dueAt: { lte: soon(3) }, ...(money ? {} : { serviceOrder: mine }) }, select: { no: true, dueAt: true, amountDue: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 200 }) : [],
     money ? prisma.supplierInvoice.findMany({ where: { status: "OPEN" }, select: { id: true, invoiceNo: true, invoiceDate: true, dueDate: true, accrued: true, mdApprovedAt: true, currency: true, payable: true, subtotal: true, matchDiff: true, supplier: { select: { name: true } }, purchaseOrder: { select: { no: true } } }, take: 300 }) : [],
     can.staff(me) ? prisma.employee.findMany({ where: { active: true, birthDate: { not: null } }, select: { code: true, name: true, birthDate: true } }) : [],
     can.staff(me) ? prisma.employeeCredential.findMany({ where: { expiresAt: { not: null, lte: soon(180) }, employee: { active: true } }, select: { kind: true, expiresAt: true, remindDays: true, employee: { select: { code: true, name: true } } } }) : [],
@@ -90,11 +92,11 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const turn = !run || !run.preparedBy ? "HR" : run.status === "DRAFT" ? (run.taxConfirmedAt ? "MD" : "FINANCE") : run.status === "APPROVED" ? "FINANCE" : null;
     if (started && turn && hasRole(me, turn)) push(`payrollDue_${!run || !run.preparedBy ? "prep" : run.status === "APPROVED" ? "pay" : turn === "MD" ? "approve" : "review"}`, 5 - Number(date.slice(8, 10)), previousMonth, run ? `/people/payroll/${previousMonth}` : `/people/payroll?month=${previousMonth}`);
   }
-  // 收款三步 (2026-11-18): the MD is told what waits for approval, finance what waits for its slip
-  if (hasRole(me, "MD", "FINANCE"))
-    for (const q of await prisma.receiptRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] } }, select: { id: true, status: true, cashAmount: true, invoice: { select: { no: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } } } }, take: 50 })) {
+  // 收款三步 (2026-11-18): the MD is told what waits for approval; finance — and the Sales person who asked — what waits for its slip
+  if (hasRole(me, "MD", "FINANCE", "SALES"))
+    for (const q of await prisma.receiptRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] }, ...(hasRole(me, "MD", "FINANCE") ? {} : { requestedBy: me.code }) }, select: { id: true, requestedBy: true, status: true, cashAmount: true, invoice: { select: { no: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } } } }, take: 50 })) {
       if (q.status === "REQUESTED" && hasRole(me, "MD")) push("rcApprove", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount), hold: await receiptGuardFor(q.id) });
-      if (q.status === "APPROVED" && hasRole(me, "FINANCE")) push("rcConfirm", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount) });
+      if (q.status === "APPROVED" && (hasRole(me, "FINANCE") || q.requestedBy === me.code)) push("rcConfirm", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount) });
     }
   // 手动汇率超过 2 % (派修单 v5 P1-2): the MD is told, with the way to the order or the receipt
   if (hasRole(me, "MD")) {
@@ -156,15 +158,15 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   // 询价申请 (朱总 2026-11-27): a PRTH nobody has put a supplier quote on yet stands in purchasing's list until one is entered
   if (hasRole(me, "PURCHASING")) for (const q of await prisma.purchaseInquiry.findMany({ where: { status: "OPEN", quotes: { none: {} } }, select: { no: true, neededBy: true, createdAt: true, requestedBy: { select: { name: true } }, serviceOrder: { select: { no: true } } }, orderBy: { createdAt: "asc" }, take: 60 }))
     push("prthOpen", q.neededBy && q.neededBy < today ? -Math.max(1, Math.floor((today.getTime() - q.neededBy.getTime()) / 86400000)) : 0, q.no, `/purchasing/inquiries/${q.no}`, [q.requestedBy.name, q.serviceOrder?.no].filter(Boolean).join(" · "));
-  // 验收后通知财务开票 (需求清单 v4 V4-P0-05): the moment an order is accepted it stands in finance's list — number,
-  // customer, amount — and opens on its invoice. Sales can press 催财务开票; after 48 hours both are reminded.
+  // 验收后通知开票 (需求清单 v4 V4-P0-05; L2C 2026-12-15): the moment an order is accepted it stands in the list of the
+  // order's Sales person and of finance — number, customer, amount — and opens on its invoice.
   if (hasRole(me, "FINANCE", "MD", "SALES")) {
-    const waiting = await prisma.serviceOrder.findMany({ where: { AND: [hasRole(me, "FINANCE", "MD") ? {} : await orderScope(me), { status: "ACCEPTED", total: { gt: 0 }, noInvoiceAt: null, NOT: { kind: "CONTRACT" } }] }, select: { id: true, mode: true, acceptSheet: true, noInvoiceAt: true, no: true, total: true, currency: true, invoiceNudgedAt: true, customer: { select: { name: true } }, acceptance: { select: { acceptedAt: true } } }, take: 100 });
+    const waiting = await prisma.serviceOrder.findMany({ where: { AND: [hasRole(me, "FINANCE", "MD") ? {} : await ownOrderScope(me), { status: "ACCEPTED", total: { gt: 0 }, noInvoiceAt: null, NOT: { kind: "CONTRACT" } }] }, select: { id: true, mode: true, acceptSheet: true, noInvoiceAt: true, no: true, total: true, currency: true, invoiceNudgedAt: true, customer: { select: { name: true } }, acceptance: { select: { acceptedAt: true } } }, take: 100 });
     for (const o of waiting) {
       if (invoiceBar(o, await acceptEvidence(o))) continue; // the same rule as the candidates: no evidence, no reminder to invoice
       const hours = o.acceptance?.acceptedAt ? (Date.now() - o.acceptance.acceptedAt.getTime()) / 3600000 : 0;
-      if (hasRole(me, "FINANCE")) push(o.invoiceNudgedAt ? "toInvoiceUrgent" : hours > 48 ? "toInvoiceLate" : "toInvoice", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}/invoice`, `${o.customer.name} · ${o.currency} ${Number(o.total).toFixed(2)}`, { amount: Number(o.total ?? 0) });
-      else if (hours > 48 && !hasRole(me, "MD")) push("invoiceWaiting", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}`, o.customer.name);
+      // L2C (2026-12-15): the order's own Sales person issues the invoice; finance as before (its cost, and the back-up)
+      if (hasRole(me, "FINANCE") || !hasRole(me, "MD")) push(o.invoiceNudgedAt ? "toInvoiceUrgent" : hours > 48 ? "toInvoiceLate" : "toInvoice", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}/invoice`, `${o.customer.name} · ${o.currency} ${Number(o.total).toFixed(2)}`, { amount: Number(o.total ?? 0) });
     }
   }
   // 带票交付 (2026-12-15): invoiced before acceptance and now accepted — finance recognises the cost the order really had

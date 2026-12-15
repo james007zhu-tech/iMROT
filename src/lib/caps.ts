@@ -10,8 +10,12 @@
  *               rates, legal entities and bank, payroll review. Does not compute or approve payroll, does not change quotes.
  *   PURCHASING  (PUR) 采购和供应链: requisitions, POTH, suppliers, inquiries, stock in and out, parts. Sees purchase
  *               cost; never the customer's price or the margin; no invoices, payments, pay.
- *   SALES       customers and orders through to collection: quotes, customer PO, delivery, acceptance, receivables
- *               follow-up. Sees price, cost and margin. Cannot issue invoices or record money.
+ *   SALES       L2C 线索到回款, the whole of it (朱总 2026-12-15 13:22: "销售负责 L2C，这就意味着我们要让其有所有 L2C 的权限"):
+ *               customers, portal requests, every order, quotes, customer PO, receiving, delivery, acceptance, PFTH /
+ *               IVTH / TITH, monthly statements, receipts (ask and confirm), closing the order. The checks of a second
+ *               person stay checks, not permissions: a margin or terms below the floor → the MD; every receipt → the MD;
+ *               the order's real cost is recognised by finance (or the MD) before its tax invoice. Never sees what we
+ *               paid nor the margin (MD 2026-11-17); credit notes and 50 ทวิ are finance's (tax, not a step of the order).
  *   ENGINEER    (ENG) inspection, repair, maintenance, site hours, parts issue and return, asset files, knowledge
  *               drafts. No price, cost, margin, supplier price, bank.
  *
@@ -39,6 +43,12 @@ export const isApprover = (who: Who) => hasRole(who, "MD") || (typeof who === "o
 
 const is = (...roles: Role[]) => (who: Who) => hasRole(who, ...roles);
 
+/**
+ * 一个角色 = 一条流程 (朱总 2026-12-15): what a role may do is what its process needs, all of it. Shown on 权限管理 in this
+ * order; the words are messages "ops" proc_<ROLE> / procHas_<ROLE> / procAsk_<ROLE>.
+ */
+export const ROLE_PROCESS: Role[] = ["SALES", "ENGINEER", "PURCHASING", "FINANCE", "HR", "MD"];
+
 export const can = {
   /** see what the customer is charged */
   price: is("MD", "FINANCE", "SALES"),
@@ -52,7 +62,12 @@ export const can = {
   margin: is("MD", "FINANCE"), // Sales sees neither cost nor margin (派修单 v4 第 2 条: 看不到任何进价数字 — a margin beside a price is a cost); the quote page gives Sales 建议售价 and 最低价
   /** the company's bank accounts, /admin legal entities; maintain exchange rates */
   bank: is("MD", "FINANCE"),
-  /** issue tax invoices and invoices, record receipts, credit notes, close an order */
+  /**
+   * L2C 开票收款 (朱总 2026-12-15): issue PFTH / IVTH / TITH and monthly statements, ask for and confirm a receipt, ask to
+   * void one, mark an order 不开票, close it. Sales owns L2C; finance keeps it as well (the back-up, and its own work).
+   */
+  bill: is("MD", "FINANCE", "SALES"),
+  /** finance's part around billing: recognise an order's real cost (it shows what we paid), credit notes */
   invoice: is("MD", "FINANCE"),
   /** see that an order has been invoiced and paid (status and numbers, no issuing) */
   invoiceStatus: is("MD", "FINANCE", "SALES"),
@@ -145,8 +160,8 @@ const PATH_RULES: [RegExp, (who: Who) => boolean][] = [
   [/^\/people\/new/, can.staff],
   [/^\/people\/talent/, can.staff],
   [/^\/customer-requests/, can.portalDesk],
-  [/^\/statements\/new/, can.invoice], // 新建 BLTH: finance and the MD (朱总 2026-11-28)
-  [/^\/statements\/?$/, can.finance], // the list: finance and the MD (派修单 v3 第 7 条)
+  [/^\/statements\/new/, can.bill], // 新建 BLTH: L2C (朱总 2026-12-15; before: finance and the MD)
+  [/^\/statements\/?$/, can.bill],
   [/^\/statements/, can.invoiceStatus],
 ];
 /**

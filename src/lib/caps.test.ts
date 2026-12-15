@@ -11,6 +11,9 @@ describe("六角色权限表 (朱总 2026-11-16 16:31)", () => {
     expect(can.editPrice("SALES") && can.invoiceStatus("SALES")).toBe(true); expect(can.margin("SALES")).toBe(false); // 派修单 v4: Sales sees no cost and no margin
     expect(can.invoice("SALES") || can.finance("SALES") || can.bank("SALES") || can.purchase("SALES")).toBe(false);
     expect(can.invoice("FINANCE") && can.bank("FINANCE") && can.price("FINANCE")).toBe(true);
+    // L2C (朱总 2026-12-15): Sales issue the invoices and record what is received; credit notes and cost stay finance's
+    expect(can.bill("SALES") && can.bill("FINANCE") && can.bill("MD")).toBe(true);
+    expect(can.bill("ENGINEER") || can.bill("PURCHASING") || can.bill("HR")).toBe(false);
     expect(can.editPrice("FINANCE") || can.staff("FINANCE") || can.purchase("FINANCE")).toBe(false);
   });
   it("several roles add up; the old roles map onto the six", () => {

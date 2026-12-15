@@ -20,7 +20,7 @@ const money = (n: unknown) => Number(n ?? 0).toLocaleString("en-US", { minimumFr
 export default async function NewStatement({ searchParams }: { searchParams: Promise<{ customer?: string; error?: string }> }) {
   const { customer, error } = await searchParams;
   const me = await currentEmployee();
-  if (!can.invoice(me)) redirect("/no-access?roles=MD,FINANCE");
+  if (!can.bill(me)) redirect("/no-access?roles=MD,FINANCE,SALES");
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
   const open = (i: { amountDue: unknown; paidAmount: unknown; whtAmount: unknown }) => Number(i.amountDue) - Number(i.paidAmount ?? 0) - Number(i.whtAmount ?? 0);
 
