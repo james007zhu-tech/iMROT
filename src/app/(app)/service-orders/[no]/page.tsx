@@ -1,3 +1,4 @@
+import { beforeAcceptance, earlyInvoice } from "@/lib/early-invoice";
 import { SealMenu } from "@/components/SealMenu";
 import { missingCostLines } from "@/lib/margin";
 import { docTypeAllowed } from "@/server/scope";
@@ -109,12 +110,16 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     }, `/service-orders/${no}`);
   }
   const handedToFinance = !!primary0 && money(primary0) && !seeInv; // 验收完成 → 已通知财务开票
+  // 带票交付 / 验收前开票 (朱总 2026-12-15): invoiced, acceptance still to come — said on the order, and 开票 offered while nothing is issued
+  const billedBeforeAcceptance = beforeAcceptance(order.status) && (order.taxInvoices.some((x) => !x.voidedAt) || order.invoices.some((x) => !x.cancelledAt));
+  const earlyNow = !!earlyInvoice(order) && !billedBeforeAcceptance;
   const also = (businessClosureOn() ? steps.also : steps.also.filter((k) => !money(k))).filter(mine);
   // 开票前可改价格和成本 (朱总 2026-11-28): the quote stays reachable after the customer's PO and after acceptance, until an
   // invoice stands on the order — before acceptance for whoever prices (Sales, the MD), after it for the MD alone
   const revise = ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) && !dec && order.mode !== "AUTOMATION_PROJECT" && can.editPrice(me) && (!order.lockedAt || hasRole(me, "MD"))
     && !order.taxInvoices.some((x) => !x.voidedAt) && !order.invoices.some((x) => !x.cancelledAt);
   if (revise && !also.includes("quote") && primary !== "quote") also.push("quote");
+  if (earlyNow && seeInv && !also.includes("invoice") && primary !== "invoice") also.push("invoice");
   // 成本决算 (朱总 2026-11-28): before the invoice the real cost is settled — the step says so and opens on that card
   const settleFirst = order.status === "ACCEPTED" && !order.costConfirmedAt && !order.decline;
   const stepLabel = (s: StepKey) => (intlOrder && s === "quote" ? u("step_pfi") : intlOrder && s === "confirm" ? u("step_confirmPfi") : intlOrder && s === "payment" ? u(shape.advanceOpen ? "step_advance" : "step_balance") : s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && simpleFlowAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
@@ -206,7 +211,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={<span className="font-mono">{order.no}</span>}
-        badge={<><Tag>{u(`mode_${order.mode}`)}</Tag><OrderStatusBadge status={order.status} />{declineOpen?.includes("RETURN_DNTH") && <Tag hot>{u("returnPending")}</Tag>}{order.transferredFrom && <Link href={`/service-orders/${order.transferredFrom.no}`} className="text-xs text-blue hover:underline">{u("transferredFrom", { no: order.transferredFrom.no })}</Link>}</>}
+        badge={<><Tag>{u(`mode_${order.mode}`)}</Tag><OrderStatusBadge status={order.status} />{billedBeforeAcceptance && <Tag hot>{u("billedNotAccepted")}</Tag>}{declineOpen?.includes("RETURN_DNTH") && <Tag hot>{u("returnPending")}</Tag>}{order.transferredFrom && <Link href={`/service-orders/${order.transferredFrom.no}`} className="text-xs text-blue hover:underline">{u("transferredFrom", { no: order.transferredFrom.no })}</Link>}</>}
         actions={<>
           {mayReopen && <details className="relative"><summary className={`${btnGhost} cursor-pointer list-none`}>{u("reopenAsPartner")}</summary>
             <form action={reopenAsPartnerAction.bind(null, order.no)} className="absolute right-0 z-20 mt-1 w-[26rem] space-y-2 rounded-xl border bg-white p-4 text-sm shadow-xl">

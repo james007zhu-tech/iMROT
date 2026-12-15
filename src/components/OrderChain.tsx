@@ -43,7 +43,9 @@ export async function OrderChain({ no, here }: { no: string; here?: string[] }) 
     simple: o.simpleFlow, advance, customs,
   });
   if (settled) { const rc = slots.find((x) => x.key === "RC"); if (rc && !rc.docs.length) { rc.docs = [{ no: settled, type: "RC" }]; rc.done = true; rc.next = false; } }
-  return <DocChain order={o.no} slots={slots} here={here} intl={intl} />;
+  // 带票交付 / 验收前开票 (2026-12-15): the invoice stands, the acceptance does not yet — the chain says so in words too
+  const billedEarly = !o.acceptance && slots.some((x) => (x.key === "IV" || x.key === "TI") && x.done);
+  return billedEarly ? <div className="space-y-1"><DocChain order={o.no} slots={slots} here={here} intl={intl} /><p className="inline-block rounded-md border border-[#E6A23C] bg-[#FFF4E5] px-2 py-0.5 text-xs font-semibold text-[#7A4A00]">{u("billedNotAccepted")}</p></div> : <DocChain order={o.no} slots={slots} here={here} intl={intl} />;
 }
 
 /** Which step of the chain a page under /service-orders/<no>/… (or a form opened from the machine) is about. */

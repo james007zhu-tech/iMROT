@@ -82,6 +82,8 @@ export default async function Accept({ params, searchParams }: { params: Promise
   }
   return (
     <StepPage badge={partsQuoted ? <span className={`rounded-full px-3 py-1 text-xs font-semibold ${partsLeft ? "bg-alert/15 text-alert-ink" : "bg-blue/10 text-navy"}`}>{u("acceptParts", { done: partsQuoted - partsLeft, all: partsQuoted })}</span> : undefined} order={order} title={u(simple ? "step_handover" : "step_accept")} error={error} kind="acceptance" uploadTitle={u("upAcceptTitle")} uploadHint={u("upAcceptHint")} saveLabel={canSign && !missing.length && (evidence || !trade) ? u(simple ? "saveHandover" : "saveAcceptance") : ""} notice={!canSign ? u("acceptReadOnly") : missing.length ? u("acceptMissingDocs", { docs: missing.join(", ") }) : !evidence && !simple ? u(trade ? "acceptNeedsDn" : "acceptTwoWays") : undefined}>
+      {/* 带票交付 (2026-12-15): invoiced before acceptance — the acceptance is still the customer's, on its own evidence */}
+      {(order.taxInvoices.some((x) => !x.voidedAt) || order.invoices.some((x) => !x.cancelledAt)) && ["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(order.status) && <p className="rounded-lg border border-[#E6A23C] bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]" role="status"><b>{u("billedNotAccepted")}</b> · {u("billedAcceptSay")}</p>}
       {simple && <Card title={u("handoverTitle")} accent>
         <p className="text-sm">{u("handoverSay")}</p>
         {cameWith.length > 0 && <p className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]"><b>{u("handoverCameWith")}</b> {cameWith.join("；")}</p>}

@@ -100,6 +100,18 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       return "saved";
     }, `/customers/${code}`);
   }
+  /** 带票交付 (朱总 2026-12-15): the MD marks a customer whose invoice goes with the goods — its orders may be invoiced before acceptance */
+  async function setWithDelivery(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee();
+      if (!hasRole(me, "MD")) throw new Error("MD_ONLY");
+      const on = f.get("on") === "on";
+      await prisma.customer.update({ where: { code }, data: { invoiceWithDelivery: on } });
+      await prisma.auditLog.create({ data: { actorId: me.id, action: "CUSTOMER_INVOICE_WITH_DELIVERY", target: code, detail: { on } } });
+      return "saved";
+    }, `/customers/${code}`);
+  }
   async function setSales(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -136,7 +148,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const accountLabels = { open: u("portalOpen"), again: u("portalAgain"), close: u("portalClose"), linkFor: u.raw("portalLinkFor") as string, copy: u("portalCopy"), copied: u("portalCopied"), note: u("portalLinkNote"), sure: u("portalCloseSure") };
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/customers", label: u("backToCustomers") }} title={<><span className="font-mono">{c.code}</span> <span className="text-lg font-semibold">{c.name}</span></>} badge={c.dbdStatus ? <Tag>DBD · {c.dbdStatus}</Tag> : undefined}
+      <PageHeader back={{ href: "/customers", label: u("backToCustomers") }} title={<><span className="font-mono">{c.code}</span> <span className="text-lg font-semibold">{c.name}</span></>} badge={c.dbdStatus || c.invoiceWithDelivery ? <>{c.dbdStatus ? <Tag>DBD · {c.dbdStatus}</Tag> : null}{c.invoiceWithDelivery ? <Tag hot>{u("withDelivery")}</Tag> : null}</> : undefined}
         actions={!mayEdit ? undefined : <>{c.taxId && isThaiTaxId(c.taxId) && (!c.addressLocal || !c.addressEn || !c.billingAddress || !c.phone || !c.nameLocal) && <form action={complete}><button className={btnGhost}><Icon name="search" /> {u("completeByTaxId")}</button></form>}{c.monthlyStatement && businessClosureOn() && <form action={statement}><button className={btnGhost}>{t("blthThisMonth")}</button></form>}<Link href={`/assets/new?customerId=${c.id}`} className={btnGhost}>＋ {u("newAsset")}</Link></>}
         newHref={`/service-orders/new?customer=${c.code}`} newLabel={u("newServiceOrder")} />
       <Flash ok={ok === "revealed" ? u("revealedFor5") : ok?.startsWith("completed:") ? u("completedN", { n: ok.split(":")[1] }) : ok === "completedNone" ? u("completedNone") : ok} error={errorCode} />
@@ -144,6 +156,10 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <form action={setSales} className="flex flex-wrap items-end gap-3 text-sm">
           <select name="salesId" defaultValue={c.salesId ?? ""} className={`${inputCls} w-64`}><option value="">{u("customerSalesNone")}</option>{salesPeople.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select>
           <button className={btnBlue}>{t("save")}</button><span className="text-xs text-navy/70">{u("customerSalesHint")}</span>
+        </form>
+        <form action={setWithDelivery} data-nodraft className="mt-3 flex flex-wrap items-center gap-3 border-t border-hair pt-3 text-sm">
+          <label className="flex items-center gap-2 font-semibold text-navy"><input type="checkbox" name="on" defaultChecked={c.invoiceWithDelivery} className="h-4 w-4" />{u("withDelivery")}</label>
+          <button className={btnBlue}>{t("save")}</button><span className="text-xs text-navy/70">{u("withDeliveryHint")}</span>
         </form>
       </Card> : null}
       <Card title={u("company")}>

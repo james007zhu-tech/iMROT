@@ -1,3 +1,4 @@
+import { beforeAcceptance, earlyInvoice } from "@/lib/early-invoice";
 import { acceptEvidence } from "./slm-docs";
 import { assertCostConfirmed } from "./job-cost";
 import { actorWith } from "@/server/guard";
@@ -55,16 +56,19 @@ export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
   const feeLines = order.decline ? await declineInvoiceLines(order.no) : null;
   if (order.decline && !feeLines?.length) throw new Error(`FEE_WAIVED:${order.no}`);
   const first = order.decline ? order.status === "DECLINED" : order.status === "ACCEPTED";
+  // 带票交付 / 验收前开票 (朱总 2026-12-15): the customer's PO is confirmed and the customer is marked, or the MD allowed it on this order
+  const allowEarly = !!earlyInvoice(order);
   // 请款和税票分开 (朱总 2026-11-29): the order was billed on an IVTH first — this tax invoice is the step after it and takes
   // that IVTH as its receivable instead of writing a second one
-  const bare = !order.decline && billsBeforeTax(order.mode) && order.status === "INVOICED" && !order.taxInvoices.some((t) => !t.voidedAt)
+  const bare = !order.decline && billsBeforeTax(order.mode) && (order.status === "INVOICED" || allowEarly) && !order.taxInvoices.some((t) => !t.voidedAt)
     ? await prisma.invoice.findFirst({ where: { serviceOrderId: order.id, cancelledAt: null, taxInvoiceId: null }, orderBy: { issuedAt: "asc" } }) : null;
-  if (!first && !reissue && !bare) throw new Error(order.status === "INVOICED" ? `TI_EXISTS:${order.taxInvoices.find((t) => !t.voidedAt)?.no ?? ""}` : `${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
+  const early = allowEarly && !order.taxInvoices.some((t) => !t.voidedAt);
+  if (!first && !reissue && !bare && !early) throw new Error(order.status === "INVOICED" || order.taxInvoices.some((t) => !t.voidedAt) ? `TI_EXISTS:${order.taxInvoices.find((t) => !t.voidedAt)?.no ?? ""}` : `${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
   if (!order.decline && Number(order.total ?? 0) <= 0) throw new Error(`INVOICE_ZERO:${order.no}`); // 0 元不开票 (V4-P0-06)
   if (order.noInvoiceAt) throw new Error(`NO_INVOICE_MARKED:${order.no}`); // 已标「不开票」
   if (order.fxPending) throw new Error(`FX_WAITS_MD:${order.no}`); // v5 P1-2: a rate more than 2 % off the BoC rate waits for the MD — no tax invoice meanwhile
-  if (!order.decline && !(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`); // v5 P1-11: no invoice on an acceptance with nothing behind it
-  if (!bare) await assertCostConfirmed(order); // 开票前成本认可 (朱总 2026-11-18): the real cost, read from the system, recognised by finance or the MD — settled with the IVTH when that went first
+  if (!order.decline && !allowEarly && !(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`); // v5 P1-11 (before acceptance there is none yet: the acceptance follows, as a step of its own): no invoice on an acceptance with nothing behind it
+  if (!bare && !allowEarly) await assertCostConfirmed(order); // (验收前开票: the cost is still being booked — finance recognises it after acceptance) 开票前成本认可 (朱总 2026-11-18): the real cost, read from the system, recognised by finance or the MD — settled with the IVTH when that went first
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: d.actorCode } });
   const issuedAt = d.issuedAt ?? new Date();
   const currency = order.entity.localCurrency;
@@ -90,7 +94,9 @@ export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
     // a receivable behind it. issueInvoice for this tax invoice afterwards answers with this one.
     if (bare) await tx.invoice.update({ where: { id: bare.id }, data: { taxInvoiceId: ti.id } });
     else await writeInvoice(tx, { order, actor, issuedAt, taxInvoice: ti });
-    await tx.serviceOrder.update({ where: { id: order.id }, data: { status: "INVOICED" } });
+    // before acceptance the order stays where it is (已开票 · 未验收); acceptance moves it on to INVOICED
+    await tx.serviceOrder.update({ where: { id: order.id }, data: allowEarly ? { invoicedEarlyAt: order.invoicedEarlyAt ?? issuedAt } : { status: "INVOICED" } });
+    if (allowEarly) await audit(actor.id, "TI_BEFORE_ACCEPTANCE", no, { order: order.no, by: earlyInvoice(order), reason: order.invoiceEarlyReason ?? null }, tx);
     for (const a of order.assets) {
       await tx.assetEvent.create({ data: { assetId: a.assetId, type: "INVOICED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: no, occurredAt: issuedAt, summary: `${currency} ${t.total.toFixed(2)} incl. VAT ${(vatRate * 100).toFixed(0)}%`, payload: { ...t, totalCny: round2(t.total * fx), fx } as Prisma.InputJsonValue } });
     }
@@ -171,20 +177,21 @@ export async function issueInvoiceFirst(input: { serviceOrderNo: string; actorCo
   if (order.decline || !billsBeforeTax(order.mode)) throw new Error(`IV_FIRST_NOT_FOR_MODE:${order.no}`);
   const live = order.invoices.find((i) => !i.cancelledAt);
   if (live) throw new Error(`IV_EXISTS:${live.no}`);
-  if (order.status !== "ACCEPTED") throw new Error(`${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
+  const allowEarly = !!earlyInvoice(order); // 带票交付 / 验收前开票 (朱总 2026-12-15)
+  if (order.status !== "ACCEPTED" && !allowEarly) throw new Error(`${order.no} must be ACCEPTED before invoicing (is ${order.status})`);
   if (Number(order.total ?? 0) <= 0) throw new Error(`INVOICE_ZERO:${order.no}`);
   if (order.noInvoiceAt) throw new Error(`NO_INVOICE_MARKED:${order.no}`);
   if (order.fxPending) throw new Error(`FX_WAITS_MD:${order.no}`);
-  if (!(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`);
-  await assertCostConfirmed(order);
+  if (!allowEarly && !(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`);
+  if (!allowEarly) await assertCostConfirmed(order);
   if (order.currency !== order.entity.localCurrency) throw new Error(`tax invoice must be in ${order.entity.localCurrency}; order is in ${order.currency}`);
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   const issuedAt = input.issuedAt ?? new Date();
   return prisma.$transaction(async (tx) => {
     const iv = await writeInvoice(tx, { order, actor, issuedAt, dueDays: input.dueDays }); // amount = the order's total, VAT included
-    await tx.serviceOrder.update({ where: { id: order.id }, data: { status: "INVOICED" } });
+    await tx.serviceOrder.update({ where: { id: order.id }, data: allowEarly ? { invoicedEarlyAt: order.invoicedEarlyAt ?? issuedAt } : { status: "INVOICED" } });
     for (const a of order.assets) await tx.assetEvent.create({ data: { assetId: a.assetId, type: "INVOICED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: iv.no, occurredAt: issuedAt, summary: `${iv.currency} ${Number(iv.amountDue).toFixed(2)} incl. VAT · IVTH, tax invoice to follow`, payload: { invoice: iv.no, amountDue: Number(iv.amountDue), taxInvoice: null } as Prisma.InputJsonValue } });
-    await audit(actor.id, "IV_ISSUED_FIRST", iv.no, { order: order.no, amountDue: Number(iv.amountDue) }, tx);
+    await audit(actor.id, "IV_ISSUED_FIRST", iv.no, { order: order.no, amountDue: Number(iv.amountDue), ...(allowEarly ? { beforeAcceptance: earlyInvoice(order), reason: order.invoiceEarlyReason ?? null } : {}) }, tx);
     return iv;
   });
 }
@@ -480,4 +487,26 @@ export async function markNoInvoice(input: { no: string; actorCode: string; reas
   if (!input.reason?.trim()) throw new Error("REASON_REQUIRED");
   await audit(actor.id, "NO_INVOICE_MARKED", o.no, { reason: input.reason.trim() });
   return prisma.serviceOrder.update({ where: { id: o.id }, data: { noInvoiceAt: new Date(), noInvoiceBy: actor.code, noInvoiceReason: input.reason.trim() } });
+}
+
+/**
+ * 验收前开票 on one order (朱总 2026-12-15): the MD allows it, with a reason, for a customer not marked 带票交付; the MD may
+ * take it back while nothing has been issued on it yet.
+ */
+export async function allowInvoiceEarly(input: { no: string; actorCode: string; reason: string; undo?: boolean }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD")) throw new Error("MD_ONLY");
+  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, include: { customer: { select: { invoiceWithDelivery: true } }, decline: { select: { id: true } } } });
+  if (input.undo) {
+    const live = (await prisma.taxInvoice.count({ where: { serviceOrderId: o.id, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: o.id, cancelledAt: null } }));
+    if (live && !o.lockedAt && beforeAcceptance(o.status)) throw new Error(`EARLY_ALREADY_BILLED:${o.no}`);
+    await prisma.serviceOrder.update({ where: { id: o.id }, data: { invoiceEarlyAt: null, invoiceEarlyById: null, invoiceEarlyReason: null } });
+    await audit(actor.id, "INVOICE_EARLY_UNDONE", o.no, { was: o.invoiceEarlyReason });
+    return;
+  }
+  if (!input.reason?.trim()) throw new Error("REASON_REQUIRED");
+  if (!beforeAcceptance(o.status)) throw new Error(`EARLY_NOT_NOW:${o.no}`); // the customer's PO confirmed, not yet accepted
+  if (!earlyInvoice({ ...o, invoiceEarlyAt: new Date() })) throw new Error(`EARLY_NOT_FOR:${o.no}`); // a project, an export, a declined quote, a PO to confirm again
+  await prisma.serviceOrder.update({ where: { id: o.id }, data: { invoiceEarlyAt: new Date(), invoiceEarlyById: actor.id, invoiceEarlyReason: input.reason.trim() } });
+  await audit(actor.id, "INVOICE_EARLY_ALLOWED", o.no, { reason: input.reason.trim() });
 }

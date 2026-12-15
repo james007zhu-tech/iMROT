@@ -519,7 +519,9 @@ export async function recordAcceptance(input: z.input<typeof AcceptanceInput>, p
       create: { serviceOrderId: order.id, deliverables: d.deliverables as Prisma.InputJsonValue, punchList: d.punchList, status: d.status, acceptedAt: d.acceptedAt ?? new Date(), warrantyStart: d.warrantyStart, warrantyTerms: d.warrantyTerms, customerContactId: d.customerContactId, customerSignatory: d.customerSignatory, signatureUrl: d.signatureUrl, dcitSignatory: d.dcitSignatory },
     });
     // Acceptance is the financial freeze: price, cost, stock issues and purchasing are closed from here on.
-    await tx.serviceOrder.update({ where: { id: order.id }, data: { status: ok ? "ACCEPTED" : "DIAGNOSING", lockedAt: ok ? (d.acceptedAt ?? new Date()) : null, lockedById: ok ? actor.id : null, ...(portalSheet ? { acceptSheet: portalSheet as unknown as Prisma.InputJsonValue } : {}) } });
+    // 验收前已开票 (带票交付, 2026-12-15): an invoice already stands — accepted, the order is invoiced as well
+    const billed = ok && (await tx.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) + (await tx.invoice.count({ where: { serviceOrderId: order.id, cancelledAt: null } })) > 0;
+    await tx.serviceOrder.update({ where: { id: order.id }, data: { status: ok ? (billed ? "INVOICED" : "ACCEPTED") : "DIAGNOSING", lockedAt: ok ? (d.acceptedAt ?? new Date()) : null, lockedById: ok ? actor.id : null, ...(portalSheet ? { acceptSheet: portalSheet as unknown as Prisma.InputJsonValue } : {}) } });
     if (portalSheet) await audit(actor.id, portalSheet.portal ? "ACCEPT_PORTAL" : "ACCEPT_SHEET", order.no, portalSheet.portal ? { contact: portalSheet.portal.name } : { sheetId: portalSheet.sheetId, file: portalSheet.files[0]?.name, covers: [order.no] }, tx);
     // 简易维修: the pick-up signature is also the machine's way out of the workshop — it goes on each machine's timeline as
     // DELIVERED, as a signed DNTH would have put it

@@ -6,13 +6,14 @@ import { assertOrderAccess } from "@/server/scope";
 import { localIso } from "@/lib/dates";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
-import { decideTaxInvoiceVoid, issueCreditNote, issueInvoice, issueInvoiceFirst, issueTaxInvoice, requestTaxInvoiceVoid, voidCreditNote, withdrawInvoiceFirst, withdrawVoidRequest } from "@/server/to";
+import { decideTaxInvoiceVoid, issueCreditNote, issueInvoice, issueInvoiceFirst, issueTaxInvoice, allowInvoiceEarly, requestTaxInvoiceVoid, voidCreditNote, withdrawInvoiceFirst, withdrawVoidRequest } from "@/server/to";
 import { billsBeforeTax } from "@/lib/modes";
 import { liveNumbers } from "@/lib/numbering";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { businessClosureOn } from "@/lib/closure";
 import { Alert, Card, Field, Grid, Table, Tag, Value, btnGhost, inputCls } from "@/components/ui";
+import { beforeAcceptance, earlyInvoice } from "@/lib/early-invoice";
 import { StepPage, dayNow, loadOrder, str } from "../_shell";
 import { confirmOrderCost, costChoices, isSettled, lineCosts, openCostItems, orderCost, standingTotal, type LineCost, type OrderCost } from "@/server/job-cost";
 import { declineInvoiceLines } from "@/server/decline";
@@ -36,8 +37,11 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   const reissue = order.status === "INVOICED" && taxInvoices.length > 0 && taxInvoices.every((x) => x.voidedAt);
   // 请款和税票分开 (朱总 2026-11-29): a service order is billed on the IVTH first; the tax invoice is the step after it
   const bill = billsBeforeTax(order.mode) && !order.decline;
-  const bare = bill && !active ? order.invoices.find((i) => !i.cancelledAt && !i.taxInvoiceId) : undefined; // the IVTH waiting for its tax invoice
-  const stage = order.decline ? order.status === "DECLINED" : order.status === "ACCEPTED" || reissue || !!bare;
+  const bare = bill && !active && (order.status === "INVOICED" || !!earlyInvoice(order)) ? order.invoices.find((i) => !i.cancelledAt && !i.taxInvoiceId) : undefined; // the IVTH waiting for its tax invoice
+  // 带票交付 / 验收前开票 (朱总 2026-12-15): the customer's PO is confirmed and the customer is marked, or the MD allowed it here
+  const earlyWhy = earlyInvoice(order);
+  const stage = order.decline ? order.status === "DECLINED" : order.status === "ACCEPTED" || reissue || !!bare || !!earlyWhy;
+  const mayAllowEarly = hasRole(me, "MD") && !earlyWhy && beforeAcceptance(order.status) && !!earlyInvoice({ ...order, invoiceEarlyAt: new Date() });
   const canIssue0 = !active && mayIssue;
   // 客户拒绝报价: the tax invoice carries the inspection fee, one line per charged machine, instead of the declined quote
   const feeLines = order.decline ? await declineInvoiceLines(no) : null;
@@ -75,6 +79,10 @@ export default async function Invoice({ params, searchParams }: { params: Promis
       return { ok: iv.no, to: `/service-orders/${no}/invoice` };
     }, `/service-orders/${no}/invoice`);
   }
+  async function allowEarly(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await allowInvoiceEarly({ no, actorCode: me.code, reason: String(f.get("reason") ?? ""), undo: f.get("undo") === "1" }); return f.get("undo") === "1" ? "earlyUndone" : "earlyAllowed"; }, `/service-orders/${no}/invoice`);
+  }
   async function withdrawBill(f: FormData) {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawInvoiceFirst({ invoiceNo: String(f.get("iv")), actorCode: me.code, reason: String(f.get("reason") ?? "") }); return "ivWithdrawn"; }, `/service-orders/${no}/invoice`);
@@ -83,6 +91,8 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   const seeCost = can.invoice(me);
   // 开票即结算 (朱总 2026-11-18 11:59): with a tax invoice standing, what was recognised is frozen and shown as it was
   const frozen = seeCost && !!order.costDetail && (await isSettled(order.id));
+  // invoiced before acceptance: the cost is recognised here once the order is accepted
+  const settleAfterEarly = !!order.invoicedEarlyAt && ["ACCEPTED", "INVOICED", "CLOSED"].includes(order.status) && !order.costConfirmedAt;
   const snap = order.costDetail as unknown as (OrderCost & { lines?: LineCost[]; map?: Record<string, string>; note?: string | null; recordsTotal?: number; standing?: number }) | null;
   const cost: OrderCost | null = !seeCost ? null : frozen ? snap : await orderCost(order.id);
   // 总成本 = 系统单据 + 报价时写、没有单据的成本 (朱总 2026-11-28)
@@ -124,7 +134,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   }
   const voidTag = (x: (typeof taxInvoices)[number]) => x.voidedAt ? <Tag hot>{u("tiVoided")}</Tag> : x.voidStatus === "REQUESTED" ? <Tag hot>{u("tiVoidRequested")}</Tag> : x.voidStatus === "REJECTED" ? <Tag>{u("tiVoidRejected")}</Tag> : <Tag>{u("tiValid")}</Tag>;
   return (
-    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} saveLabel={businessClosureOn() && canIssue && costOk ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue && (costOk || !!earlyWhy) ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
       {taxInvoices.length > 0 && (
         <Card title={<>{u("taxInvoicesIssued")} <Tag>{taxInvoices.length}</Tag></>}>
           <Table head={["TITH", u("bookNo"), u("issueDate"), t("total"), "IVTH", t("status"), u("voidReason"), ""]}>
@@ -169,8 +179,20 @@ export default async function Invoice({ params, searchParams }: { params: Promis
       {businessClosureOn() && !liveNumbers() && <Alert>{u("testSeriesNotice")}</Alert>}
       {!mayIssue && !active && <Alert>{u(stage ? "invoiceByFinance" : "invoiceNotYet")}</Alert>}
       {mayIssue && !active && whyNot && <Alert>{u(`invoiceWhyNot_${whyNot}`)}</Alert>}
+      {earlyWhy && !order.lockedAt && <div className="rounded-lg border border-[#E6A23C] bg-[#FFF4E5] px-4 py-2 text-sm text-[#7A4A00]" role="status">
+        <b>{u(earlyWhy === "CUSTOMER" ? "earlyByCustomer" : "earlyByMd")}</b>{earlyWhy === "MD" && order.invoiceEarlyReason ? <> · {order.invoiceEarlyReason}</> : null}
+        <span className="block">{u("earlySay")}</span>
+        {earlyWhy === "MD" && hasRole(me, "MD") && !order.invoices.some((i) => !i.cancelledAt) && !active && <form action={allowEarly} className="mt-1"><input type="hidden" name="undo" value="1" /><button className="text-xs text-blue underline">{u("earlyUndo")}</button></form>}
+      </div>}
+      {mayAllowEarly && <form action={allowEarly} data-nodraft className="flex flex-wrap items-end gap-2 rounded-lg border border-navy/20 bg-white px-4 py-3 text-sm">
+        <span className="w-full font-semibold text-navy">{u("earlyAllowTitle")}</span>
+        <span className="w-full text-xs text-navy/70">{u("earlyAllowHint")}</span>
+        <input name="reason" required placeholder={u("earlyReason")} className={`${inputCls} min-w-64 flex-1`} />
+        <button className={btnGhost}>{u("earlyAllowBtn")}</button>
+      </form>}
+      {settleAfterEarly && !seeCost && <Alert>{u("earlyCostAfter")}</Alert>}
       {active && <Alert>{u("tiExistsNotice", { no: active.no })}</Alert>}
-      {cost && (frozen || (!active && stage)) && <div id="cost" className="scroll-mt-20"><Card title={<>{u("costCard")} {frozen ? <Tag>{u("costFrozenTag")}</Tag> : null} {costOk ? <Tag>{u("costOkTag", { by: order.costConfirmedBy ?? "", at: localIso(order.costConfirmedAt!)!.slice(0, 16).replace("T", " ") })}</Tag> : <Tag hot>{order.costConfirmedAt ? u("costChangedTag") : u("costWaitTag")}</Tag>}</>} accent={!costOk}>
+      {cost && (frozen || (!active && stage && !earlyWhy) || settleAfterEarly) && <div id="cost" className="scroll-mt-20"><Card title={<>{u("costCard")} {frozen ? <Tag>{u("costFrozenTag")}</Tag> : null} {costOk ? <Tag>{u("costOkTag", { by: order.costConfirmedBy ?? "", at: localIso(order.costConfirmedAt!)!.slice(0, 16).replace("T", " ") })}</Tag> : <Tag hot>{order.costConfirmedAt ? u("costChangedTag") : u("costWaitTag")}</Tag>}</>} accent={!costOk}>
         <p className="mb-2 text-sm">{u("costSay")}</p>
         <Table head={[u("costKind"), u("costRef"), u("costWhat"), t("qty"), u("unitCost"), t("amount")]}>
           {([["costParts", cost.parts], ["costPurchases", cost.purchases], ["costLabour", cost.labour], ["costExpenses", cost.expenses]] as const).flatMap(([k, rows]) => rows.map((r, i) => <tr key={`${k}${i}`}>

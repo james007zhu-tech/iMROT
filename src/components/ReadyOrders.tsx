@@ -10,6 +10,7 @@ import { currentEmployee } from "@/server/auth";
 import { docTypeAllowed, orderScope } from "@/server/scope";
 import { can } from "@/lib/caps";
 import { noInvoiceAction } from "@/app/actions/no-invoice";
+import { EARLY_STATUSES, beforeAcceptance } from "@/lib/early-invoice";
 
 /** The step on an order that creates a document of this type (验收 has no number of its own). */
 export function newStep(type: string) {
@@ -34,10 +35,15 @@ export async function ReadyOrders({ type, title }: { type: string; title: string
   // Everything else that is accepted stands under 排除 with its reason; one that only lacks the evidence has 上传签字单.
   const taxy = type === "TI" || type === "IV";
   const sel = { id: true, no: true, mode: true, acceptSheet: true, status: true, customer: { select: { name: true } }, reportedSymptom: true, project: true, currency: true, total: true, noInvoiceAt: true, noInvoiceBy: true, noInvoiceReason: true, decline: { select: { fees: true } } } as const;
-  const pool = await prisma.serviceOrder.findMany({ where: { AND: [await orderScope(me), taxy ? { OR: [{ status: "ACCEPTED" }, { status: "DECLINED", decline: { isNot: null }, noInvoiceAt: null }] } : {}, { status: { in: step.statuses as never }, ...(step.modes ? { mode: { in: step.modes as never } } : {}) }] }, orderBy: { reportedAt: "desc" }, take: 80, select: sel });
+  // 带票交付 / 验收前开票 (朱总 2026-12-15): an order whose customer is marked, or that the MD allowed, comes in once its
+  // customer's PO is confirmed — while nothing is issued on it yet
+  const early: Prisma.ServiceOrderWhereInput = { status: { in: [...EARLY_STATUSES] }, poStaleAt: null, decline: { is: null }, mode: { notIn: ["AUTOMATION_PROJECT", "INTERNATIONAL_TRADE"] }, OR: [{ customer: { invoiceWithDelivery: true } }, { invoiceEarlyAt: { not: null } }],
+    taxInvoices: { none: { voidedAt: null } }, invoices: { none: { cancelledAt: null } } };
+  const statuses = taxy ? [...step.statuses, ...EARLY_STATUSES] : step.statuses;
+  const pool = await prisma.serviceOrder.findMany({ where: { AND: [await orderScope(me), taxy ? { OR: [{ status: "ACCEPTED" }, { status: "DECLINED", decline: { isNot: null }, noInvoiceAt: null }, early] } : {}, { status: { in: statuses as never }, ...(step.modes ? { mode: { in: step.modes as never } } : {}) }] }, orderBy: { reportedAt: "desc" }, take: 80, select: sel });
   const evs = new Map<string, Awaited<ReturnType<typeof acceptEvidence>>>();
   const why = new Map<string, string>();
-  if (taxy) for (const o of pool) { if (o.status === "DECLINED") { if (!((o.decline?.fees as { amount?: number }[] | null) ?? []).some((f) => Number(f.amount) > 0)) why.set(o.no, "SKIP"); continue; } const ev = await acceptEvidence(o); evs.set(o.no, ev); const w = invoiceBar(o, ev); if (w) why.set(o.no, w); }
+  if (taxy) for (const o of pool) { if (beforeAcceptance(o.status)) { if (invoiceBar(o, true)) why.set(o.no, invoiceBar(o, true)!); continue; } if (o.status === "DECLINED") { if (!((o.decline?.fees as { amount?: number }[] | null) ?? []).some((f) => Number(f.amount) > 0)) why.set(o.no, "SKIP"); continue; } const ev = await acceptEvidence(o); evs.set(o.no, ev); const w = invoiceBar(o, ev); if (w) why.set(o.no, w); }
   // 送货单不能重复开 (朱总 2026-11-29): an order whose goods all stand on a delivery note is not offered for another one
   if (type === "DN") { const withDn = await prisma.deliveryNote.findMany({ where: { serviceOrderId: { in: pool.map((o) => o.id) }, status: { not: "DRAFT" } }, select: { serviceOrderId: true }, distinct: ["serviceOrderId"] }); for (const o of pool.filter((x) => withDn.some((d) => d.serviceOrderId === x.id))) if (await deliveryDone(o.no)) why.set(o.no, "SKIP"); }
   const ready = pool.filter((o) => !why.has(o.no)), out = pool.filter((o) => why.has(o.no) && why.get(o.no) !== "SKIP");
@@ -48,7 +54,7 @@ export async function ReadyOrders({ type, title }: { type: string; title: string
       {ready.length === 0 ? <p className="text-sm text-navy/70">{d("noReady")}</p> : (
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {ready.map((o) => { const ev = evs.get(o.no), lacks = false; const head = <><span className={`font-mono ${lacks ? "text-navy" : "text-blue"}`}>{o.no}</span> <span className="text-navy">{o.customer.name}</span>
-              <span className="block truncate text-xs text-navy/60">{ts(o.status)}{o.reportedSymptom ? ` · ${o.reportedSymptom}` : ""}</span></>; return <div key={o.no} className={`rounded-lg border bg-white px-3 py-2 text-sm ${lacks ? "border-[#C0392B]" : "border-hair hover:border-blue"}`}>
+              <span className="block truncate text-xs text-navy/60">{ts(o.status)}{beforeAcceptance(o.status) ? ` · ${d("earlyTag")}` : ""}{o.reportedSymptom ? ` · ${o.reportedSymptom}` : ""}</span></>; return <div key={o.no} className={`rounded-lg border bg-white px-3 py-2 text-sm ${lacks ? "border-[#C0392B]" : "border-hair hover:border-blue"}`}>
             {lacks ? <div>{head}</div> : <Link href={`/service-orders/${o.no}/${step.path}`} className="block">{head}</Link>}
             {pick && ev && <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-navy"><span>{d("evidence")}：</span>{ev.kind === "DN"
               ? <Link href={ev.href} className="text-blue hover:underline">{d("evidenceDn", { no: ev.no, date: ev.at ? ev.at.toISOString().slice(0, 10) : "", who: ev.by ?? "—" })}</Link>

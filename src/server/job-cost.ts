@@ -138,7 +138,16 @@ export async function assertNotSettled(order: { id: string; no: string } | null 
 // it stands before anything is bought or issued, so it settles nothing (the count of 11-29 took it for an invoice and
 // stopped the POTH and the OBTH of every export order once the customer had confirmed). There the lock at shipment is
 // what closes the costs.
-export const isSettled = async (orderId: string) => (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null, serviceOrder: { mode: { not: "INTERNATIONAL_TRADE" } } } })) > 0;
+export const isSettled = async (orderId: string) => !(await billedEarlyCostOpen(orderId)) && (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null, serviceOrder: { mode: { not: "INTERNATIONAL_TRADE" } } } })) > 0;
+
+/**
+ * 验收前开票 (带票交付, 2026-12-15): an order invoiced before acceptance is not settled by its invoice — its partner POTH,
+ * stock issues and hours may still come — until finance (or the MD) recognises its cost, after acceptance.
+ */
+async function billedEarlyCostOpen(orderId: string) {
+  const o = await prisma.serviceOrder.findUnique({ where: { id: orderId }, select: { invoicedEarlyAt: true, costConfirmedAt: true } });
+  return !!o?.invoicedEarlyAt && !o.costConfirmedAt;
+}
 
 /** What must be decided before the cost can be called clear: claims still waiting, purchase orders not yet approved and sent. */
 export async function openCostItems(order: { id: string; no: string }): Promise<string[]> {
@@ -155,7 +164,9 @@ export async function openCostItems(order: { id: string; no: string }): Promise<
  */
 export async function confirmOrderCost(input: { no: string; actorCode: string; map?: Record<string, string>; note?: string }) {
   const actor = await actorWith(input.actorCode, can.invoice, "COST_FINANCE_MD");
-  const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, select: { id: true, no: true, costTotal: true } });
+  const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, select: { id: true, no: true, costTotal: true, status: true, invoicedEarlyAt: true } });
+  // invoiced before acceptance: the cost is recognised once the order is accepted — until then POTH and issues still come
+  if (order.invoicedEarlyAt && !["ACCEPTED", "INVOICED", "CLOSED"].includes(order.status)) throw new Error(`COST_AFTER_ACCEPTANCE:${order.no}`);
   await assertNotSettled(order);
   const open = await openCostItems(order);
   if (open.length) throw new Error(`COST_OPEN_ITEMS:${open.join("、")}`);

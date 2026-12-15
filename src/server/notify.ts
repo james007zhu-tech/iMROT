@@ -167,6 +167,9 @@ export async function noticesFor(me: { id: string; code: string; role: string },
       else if (hours > 48 && !hasRole(me, "MD")) push("invoiceWaiting", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}`, o.customer.name);
     }
   }
+  // 带票交付 (2026-12-15): invoiced before acceptance and now accepted — finance recognises the cost the order really had
+  if (hasRole(me, "FINANCE")) for (const o of await prisma.serviceOrder.findMany({ where: { invoicedEarlyAt: { not: null }, costConfirmedAt: null, status: { in: ["ACCEPTED", "INVOICED", "CLOSED"] } }, select: { no: true, customer: { select: { name: true } } }, take: 30 }))
+    push("costSettle", 0, o.no, `/service-orders/${o.no}/invoice#cost`, o.customer.name);
   // 待出库 (需求清单 v4 V4-P0-09): a trade order whose PO is confirmed waits for the store to issue the goods — the
   // delivery note can only be written after the OBTH.
   if (hasRole(me, "PURCHASING")) {
