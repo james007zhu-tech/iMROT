@@ -3,10 +3,30 @@
 # 长期客户门户 (朱总 2026-12-02): the customers' host is a second name for the same system; the application's middleware
 # shows nothing but the portal on a host that starts with "customer." (AGENTS.md rule 41). Its DNS record must point here
 # without Cloudflare's proxy, or Caddy cannot obtain the certificate.
+# 系统更新中 (2026-12-16): while a release restarts the app (about 2 minutes) every request used to get an empty 502 —
+# a phone tapping 导出 PDF just failed. Now it gets a page in three languages that retries by itself every 15 seconds,
+# so a download asked for during the restart arrives once the app is back.
 (app) {
 	encode gzip
 	reverse_proxy app:3000 {
 		header_up X-Forwarded-Proto {scheme}
+	}
+	handle_errors 502 503 504 {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		header Retry-After "15"
+		respond <<HTML
+		<!doctype html>
+		<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="15"><title>DCiT · 系统更新中</title></head>
+		<body style="margin:0;font-family:-apple-system,Helvetica,'Noto Sans SC',Sarabun,sans-serif;background:#F3F6FA;color:#0B2545">
+		<div style="max-width:420px;margin:15vh auto 0;padding:28px 24px;background:#fff;border:1px solid #D7DEE8;border-radius:14px;text-align:center">
+		<h1 style="font-size:20px;margin:0 0 12px">系统正在更新</h1>
+		<p style="line-height:1.5">大约 2 分钟。这一页每 15 秒自动重试，好了就会继续打开（包括刚才要下载的文件）。</p>
+		<p style="color:#5B6B82;font-size:13px">ระบบกำลังอัปเดต ประมาณ 2 นาที หน้านี้จะลองใหม่ทุก 15 วินาที</p>
+		<p style="color:#5B6B82;font-size:13px">The system is updating, about 2 minutes. This page retries every 15 seconds.</p>
+		<a href="" style="display:inline-block;margin-top:12px;padding:10px 18px;border-radius:10px;background:#0B2545;color:#fff;text-decoration:none;font-weight:600">现在重试 · ลองใหม่ · Retry</a>
+		</div></body></html>
+		HTML 503
 	}
 }
 {$SITE_ADDRESS} {

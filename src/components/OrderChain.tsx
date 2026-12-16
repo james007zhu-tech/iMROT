@@ -5,6 +5,7 @@
  * finance sees what came before the invoice. Numbers and dates only: no amount is ever in the chain, and a document the
  * person's role may not open (税票、请款、收据 for the shop floor) shows as done without its number (派修单 v5 P2-7).
  */
+import { beforeAcceptance } from "@/lib/early-invoice";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { localIso } from "@/lib/dates";
@@ -16,7 +17,7 @@ import { DocChain } from "./DocChain";
 
 export async function OrderChain({ no, here }: { no: string; here?: string[] }) {
   const [o, me, u] = await Promise.all([
-    prisma.serviceOrder.findUnique({ where: { no }, select: { id: true, no: true, mode: true, tradeTerms: true, simpleFlow: true, quoteConfirmedAt: true, customerRef: true, attachments: true, acceptance: { select: { acceptedAt: true } }, documents: { where: { voidedAt: null }, orderBy: { issuedAt: "asc" }, select: { no: true, type: true, issuedAt: true } } } }),
+    prisma.serviceOrder.findUnique({ where: { no }, select: { id: true, no: true, status: true, mode: true, tradeTerms: true, simpleFlow: true, quoteConfirmedAt: true, customerRef: true, attachments: true, acceptance: { select: { acceptedAt: true } }, documents: { where: { voidedAt: null }, orderBy: { issuedAt: "asc" }, select: { no: true, type: true, issuedAt: true } } } }),
     currentEmployee(), getTranslations("ui"),
   ]);
   if (!o || !(await mayOpenOrder(me, o.id))) return null; // an order outside the person's range shows nothing of itself
@@ -44,7 +45,8 @@ export async function OrderChain({ no, here }: { no: string; here?: string[] }) 
   });
   if (settled) { const rc = slots.find((x) => x.key === "RC"); if (rc && !rc.docs.length) { rc.docs = [{ no: settled, type: "RC" }]; rc.done = true; rc.next = false; } }
   // 带票交付 / 验收前开票 (2026-12-15): the invoice stands, the acceptance does not yet — the chain says so in words too
-  const billedEarly = !o.acceptance && slots.some((x) => (x.key === "IV" || x.key === "TI") && x.done);
+  // only while the order really stands before acceptance — a trade order accepted on its signed DN has no Acceptance row
+  const billedEarly = beforeAcceptance(o.status) && slots.some((x) => (x.key === "IV" || x.key === "TI") && x.done);
   return billedEarly ? <div className="space-y-1"><DocChain order={o.no} slots={slots} here={here} intl={intl} /><p className="inline-block rounded-md border border-[#E6A23C] bg-[#FFF4E5] px-2 py-0.5 text-xs font-semibold text-[#7A4A00]">{u("billedNotAccepted")}</p></div> : <DocChain order={o.no} slots={slots} here={here} intl={intl} />;
 }
 

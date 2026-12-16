@@ -1,3 +1,4 @@
+import { MenuFit } from "@/components/MenuFit";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -19,6 +20,7 @@ export default async function PortalLayout({ children }: { children: React.React
         <LanguageSwitcher />
       </header>
       <main className="p-4">{children}</main>
+      <MenuFit />
       <AiAssistant scope="portal" />
     </div>
   );
