@@ -7,6 +7,11 @@ describe("维修还是合作维修", () => {
     expect(h.suggest).toBe("PARTNER_REPAIR"); expect(h.strong).toBe(true);
   });
   it("a drive is ours", () => { expect(suggestRepairMode({ types: ["VFD"] }).suggest).toBe("REPAIR"); });
+  it("a drive train file (drive + motor) says nothing by itself", () => { expect(suggestRepairMode({ types: ["DRIVE_TRAIN"] }).suggest).toBe(null); });
+  it("外委 in the request is strong", () => {
+    const h = suggestRepairMode({ types: ["OTHER"], symptom: "外委维修询价：通讯模块、控制板" });
+    expect(h.suggest).toBe("PARTNER_REPAIR"); expect(h.strong).toBe(true);
+  });
   it("the words of the fault count: a blower, a rewind", () => {
     expect(suggestRepairMode({ types: ["OTHER"], symptom: "罗茨鼓风机异响" }).suggest).toBe("PARTNER_REPAIR");
     expect(suggestRepairMode({ types: ["VFD"], symptom: "rewind the motor and replace the drive" }).suggest).toBe(null);

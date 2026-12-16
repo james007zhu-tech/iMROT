@@ -3729,7 +3729,6 @@
     "rmNone": "依据不足，请按实际情况判断",
     "rmAgainst": "依据更像「{mode}」。确定这样选？可以照选，选错了开票前也能改。",
     "rmType_MOTOR": "电机：通常要重绕或换轴承，是合作伙伴的工种",
-    "rmType_DRIVE_TRAIN": "传动机械件：合作伙伴的工种",
     "rmTypeOurs": "{type}：我们自己的工种",
     "rmWords": "故障描述里有「{word}」",
     "rmHistoryPartner": "同型号以往 {partner} 单交合作伙伴、{repair} 单自己修",

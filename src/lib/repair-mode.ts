@@ -10,8 +10,11 @@ export type Hint = { suggest: RepairMode | null; strong: boolean; why: Why[]; pa
 
 /** Trades our own workshop does: drives, controllers, panels, sensors. */
 const OURS = new Set(["VFD", "PLC", "PANEL", "SENSOR"]);
-/** What goes to a partner: a motor (rewinding), a drive train or other mechanical work. */
-const PARTNERS = new Set(["MOTOR", "DRIVE_TRAIN"]);
+/** What goes to a partner: a motor (rewinding, bearings). A DRIVE_TRAIN file is the whole 传动链 — drive and motor — so it says nothing. */
+const PARTNERS = new Set(["MOTOR"]);
+/** The fault or the request says it in so many words: sent out (外委). */
+const SENT_OUT = /外委|委外|外发|送外|外协|合作厂|subcontract|outsourc/i;
+/** Mechanical work — a partner's trade. */
 const WORDS = /重绕|绕组|线圈|定子|转子|轴承|鼓风机|风机|罗茨|水泵|泵|齿轮|减速机|机械|加工|焊|rewind|winding|stator|rotor|bearing|blower|fan |pump|gear|machin|weld/i;
 
 export function suggestRepairMode(input: {
@@ -31,6 +34,8 @@ export function suggestRepairMode(input: {
     if (PARTNERS.has(t)) { partner += 3; why.push({ k: `rmType_${t}` }); }
     else if (OURS.has(t)) { ours += 2; why.push({ k: "rmTypeOurs", p: { type: t } }); }
   }
+  const out = input.symptom?.match(SENT_OUT)?.[0];
+  if (out) { partner += 3; why.push({ k: "rmWords", p: { word: out.trim() } }); }
   const word = input.symptom?.match(WORDS)?.[0];
   if (word) { partner += 2; why.push({ k: "rmWords", p: { word: word.trim() } }); }
   const h = input.history;
@@ -58,7 +63,6 @@ export function modeChangeBlocker(o: { mode: string; status: string; billed: boo
 export function whyInEnglish(h: Hint): string {
   const say: Record<string, (p: Record<string, string | number>) => string> = {
     rmType_MOTOR: () => "a motor — rewinding or bearings, partner work",
-    rmType_DRIVE_TRAIN: () => "a drive train — mechanical, partner work",
     rmTypeOurs: (p) => `${p.type} — our own trade`,
     rmWords: (p) => `the fault mentions "${p.word}"`,
     rmHistoryPartner: (p) => `the same model went to a partner ${p.partner} times, to our bench ${p.repair} times`,

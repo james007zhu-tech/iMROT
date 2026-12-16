@@ -3729,7 +3729,6 @@
     "rmNone": "Not enough to go on — decide from what you know",
     "rmAgainst": "The evidence points to \"{mode}\". Sure? You may go ahead; a wrong choice can still be changed before invoicing.",
     "rmType_MOTOR": "a motor: usually rewinding or bearings, a partner's trade",
-    "rmType_DRIVE_TRAIN": "a drive train: mechanical work, a partner's trade",
     "rmTypeOurs": "{type}: our own trade",
     "rmWords": "the fault mentions \"{word}\"",
     "rmHistoryPartner": "same model before: {partner} to a partner, {repair} on our bench",
