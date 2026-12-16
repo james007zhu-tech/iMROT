@@ -5,7 +5,7 @@ describe("工期 on the quotation (朱总 2026-12-12)", () => {
   it("prints the days in both languages, a dash when none was written", () => {
     expect(leadCell(15)).toBe("15 days\n15 วัน");
     expect(leadCell(1)).toBe("1 day\n1 วัน");
-    expect(leadCell(0)).toBe("0 days\n0 วัน");
+    expect(leadCell(0)).toBe("In stock\nมีสินค้าพร้อมส่ง"); // 现货, not "0 days" (朱总 2026-12-16)
     expect(leadCell(null)).toBe("—"); expect(leadCell(undefined)).toBe("—");
   });
   it("says once what the days count from, for the kinds of line there are", () => {
@@ -15,6 +15,9 @@ describe("工期 on the quotation (朱总 2026-12-12)", () => {
     expect(goods).toContain("receipt of your purchase order"); expect(goods).not.toContain("Repair work");
     expect(leadTerms([{ leadDays: 12, assetCode: "A" }, { leadDays: 7 }]).split("\n")).toHaveLength(4);
     expect(leadTerms([{ leadDays: null, assetCode: "A" }, {}])).toContain("To be confirmed");
+    // 现货: all in stock → said once; with timed lines the in-stock ones add nothing
+    expect(leadTerms([{ leadDays: 0 }, { leadDays: 0 }])).toContain("In stock: delivered after receipt");
+    expect(leadTerms([{ leadDays: 0 }, { leadDays: 7 }])).toBe(leadTerms([{ leadDays: 7 }]));
     // the rewinding quotation: the machine is named in the wording, not in the line's own field
     const worded = leadTerms([{ leadDays: 12, description: "电机重绕 / Motor rewinding\nYE2-132S2-2*7.5kW\nCGSQ0057 · ATH26120013" }]);
     expect(worded).toContain("Repair work"); expect(worded).not.toContain("Goods:");

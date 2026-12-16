@@ -3615,7 +3615,7 @@
     "err_PAPER_KIND": "Choose where this paper belongs.",
     "err_PHOTO_KIND": "Choose where these photos belong.",
     "quoteLeadDays": "Lead time (days)",
-    "quoteLeadDaysHint": "Printed on the quotation. Repair: days from the machine leaving the customer until it is back, repaired. Goods: days from the customer's order to delivery.",
+    "quoteLeadDaysHint": "Printed on the quotation. Repair: days from the machine leaving the customer until it is back, repaired. Goods: days from the customer's order to delivery. In stock: write 0 — the quotation prints \"In stock\".",
     "quoteLeadFrom": "supplier: {n}",
     "quoteCustomerDoc": "Customer's doc. no.",
     "quoteCustomerDocHint": "The customer's own number (requisition / issue slip). Printed under this line on the quotation, the order confirmation and the delivery note.",

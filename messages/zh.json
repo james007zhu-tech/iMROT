@@ -3615,7 +3615,7 @@
     "err_PAPER_KIND": "请选这份文件放到哪一类。",
     "err_PHOTO_KIND": "请选这些照片放到哪一类。",
     "quoteLeadDays": "工期（天）",
-    "quoteLeadDaysHint": "写在报价单上给客户看。维修：从设备出库那天起，到修好送回的天数；货物：从客户下单到交货的天数。",
+    "quoteLeadDaysHint": "写在报价单上给客户看。维修：从设备出库那天起，到修好送回的天数；货物：从客户下单到交货的天数。现货填 0，报价单上印「现货」。",
     "quoteLeadFrom": "供方 {n} 天",
     "quoteCustomerDoc": "客户单据编号",
     "quoteCustomerDocHint": "客户自己的单据编号（请购单 / 出库单号）。印在报价单、订单确认书和送货单的这一行下面，客户据此对上自己的单子。",

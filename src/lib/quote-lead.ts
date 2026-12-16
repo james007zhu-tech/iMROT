@@ -5,9 +5,10 @@
  */
 const squash = (s: string) => s.toUpperCase().replace(/[^A-Z0-9฀-๿一-鿿]/g, "");
 
-/** One line's cell: "15 days / 15 วัน", or a dash when nobody wrote a lead time. */
+/** One line's cell: "15 days / 15 วัน", a dash when nobody wrote a lead time, 现货 when it is 0 (朱总 2026-12-16: "0 天" 改印「现货」). */
+export const IN_STOCK = "In stock\nมีสินค้าพร้อมส่ง";
 export function leadCell(days: number | null | undefined): string {
-  return days == null ? "—" : `${days} ${days === 1 ? "day" : "days"}\n${days} วัน`;
+  return days == null ? "—" : days === 0 ? IN_STOCK : `${days} ${days === 1 ? "day" : "days"}\n${days} วัน`;
 }
 /**
  * What the days count from — said once under the table, only for the kinds of line this quotation has.
@@ -19,8 +20,9 @@ export function isMachineWork(l: { assetCode?: string | null; description?: stri
   return orderHasMachines || !!l.assetCode || /\bATH\d{6,}\b/.test(l.description ?? "");
 }
 export function leadTerms(lines: { leadDays?: number | null; assetCode?: string | null; description?: string | null }[], orderHasMachines = false): string {
-  const timed = lines.filter((l) => l.leadDays != null);
-  if (!timed.length) return "To be confirmed with your order\nยืนยันเมื่อได้รับคำสั่งซื้อ";
+  // a line in stock (0) needs no "counted from": its cell says so already
+  const timed = lines.filter((l) => l.leadDays != null && l.leadDays > 0);
+  if (!timed.length) return lines.some((l) => l.leadDays === 0) ? "In stock: delivered after receipt of your purchase order.\nมีสินค้าพร้อมส่ง: จัดส่งหลังได้รับใบสั่งซื้อ" : "To be confirmed with your order\nยืนยันเมื่อได้รับคำสั่งซื้อ";
   const out: string[] = [];
   if (timed.some((l) => isMachineWork(l, orderHasMachines))) out.push("Repair work: counted from the day the equipment leaves your site until it is returned to you, repaired.", "งานซ่อม: นับจากวันที่เครื่องออกจากสถานที่ของท่าน จนถึงวันที่ส่งคืนเครื่องที่ซ่อมแล้ว");
   if (timed.some((l) => !isMachineWork(l, orderHasMachines))) out.push("Goods: counted from the receipt of your purchase order.", "สินค้า: นับจากวันที่ได้รับใบสั่งซื้อ");
