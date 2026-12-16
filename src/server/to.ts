@@ -43,7 +43,7 @@ export const TaxInvoiceInput = z.object({
 /** Issue TITH from the accepted order. Order must be ACCEPTED. Lines default to the quote lines.
  *  A declined order (客户拒绝报价) is invoiced from DECLINED for its inspection fee — one line per charged machine. */
 export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
-  await actorWith(input.actorCode, can.bill); // 统一角色权限表
+  await actorWith(input.actorCode, can.invoice); // 开出发票: finance or the MD — Sales ask for it (发起开票, 朱总 2026-12-16)
   assertBusinessClosure("TI");
   const d = TaxInvoiceInput.parse(input);
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: d.serviceOrderNo }, include: { entity: true, customer: true, lines: true, assets: true, taxInvoices: true, decline: true } });
@@ -171,7 +171,7 @@ export const invoiceState = (i: { amountDue: unknown; paidAmount?: unknown; whtA
  * the customer's signature behind it, the real cost recognised, something to bill, the rate settled.
  */
 export async function issueInvoiceFirst(input: { serviceOrderNo: string; actorCode: string; issuedAt?: Date; dueDays?: number }) {
-  await actorWith(input.actorCode, can.bill);
+  await actorWith(input.actorCode, can.invoice); // Sales ask; finance or the MD issue (2026-12-16)
   assertBusinessClosure("IV");
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.serviceOrderNo }, include: { entity: true, customer: true, assets: true, taxInvoices: true, invoices: true, decline: true } });
   if (order.decline || !billsBeforeTax(order.mode)) throw new Error(`IV_FIRST_NOT_FOR_MODE:${order.no}`);
@@ -220,7 +220,7 @@ export async function withdrawInvoiceFirst(input: { invoiceNo: string; actorCode
 
 /** IVTH — what the customer pays against. */
 export async function issueInvoice(input: z.input<typeof InvoiceInput>) {
-  await actorWith(input.actorCode, can.bill); // 统一角色权限表
+  await actorWith(input.actorCode, can.invoice); // 开出发票: finance or the MD — Sales ask for it (发起开票, 朱总 2026-12-16)
   assertBusinessClosure("IV");
   const d = InvoiceInput.parse(input);
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: d.serviceOrderNo }, include: { customer: true, taxInvoices: true } });

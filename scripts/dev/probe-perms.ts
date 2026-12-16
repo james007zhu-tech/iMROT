@@ -81,10 +81,12 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
     check("the engineer cannot confirm the customer's PO; Sales can", /NO_PERMISSION/.test(c1) && c2 === "ok", `${c1} / ${c2}`.slice(0, 200));
 
     console.log("3. 开票、收款、关闭、建客户、采购");
-    for (const [who, e] of [["engineer", e1], ["supervisor", mgr], ["HR", hr], ["PUR", wh]] as const)
+    for (const [who, e] of [["engineer", e1], ["supervisor", mgr], ["sales", sales], ["Sales+PUR", adm], ["HR", hr], ["PUR", wh]] as const)
       check(`${who} cannot issue a tax invoice`, /NO_PERMISSION/.test(await msg(issueTaxInvoice({ serviceOrderNo: o.no, actorCode: e.code }))));
-    // L2C (朱总 2026-12-15): Sales owns lead to cash — the permission passes, the order's own state decides
-    for (const [who, e] of [["sales", sales], ["Sales+PUR", adm]] as const) { const m = await msg(issueTaxInvoice({ serviceOrderNo: o.no, actorCode: e.code })); check(`L2C: ${who} may issue a tax invoice (refused here only by the order's state)`, !/NO_PERMISSION/.test(m), m.slice(0, 100)); }
+    // 发起开票 (朱总 2026-12-16): Sales cannot issue but may ask — finance or the MD issue it
+    { const { askInvoice } = await import("../../src/server/invoice-ask"); const m = await msg(askInvoice({ no: o.no, actorCode: sales.code, kind: "BILL_FIRST", th: [] }));
+      check("L2C: Sales may ask for the invoice", !/NO_PERMISSION/.test(m), m.slice(0, 100));
+      check("L2C: an engineer may not ask for it", /NO_PERMISSION/.test(await msg(askInvoice({ no: o.no, actorCode: e1.code, kind: "BILL_FIRST", th: [] })))); }
     { const m = await msg((await import("../../src/server/collect")).requestReceipt({ invoiceNo: "TEST-IVTH00000000", actorCode: sales.code, account: "CASH", cashAmount: 1, receivedOn: new Date() })); check("L2C: Sales may ask for a receipt (refused here only because the invoice does not exist)", !/FINANCE_COLLECTS|NO_PERMISSION/.test(m), m.slice(0, 100)); }
     check("the engineer cannot record a payment", /FINANCE_COLLECTS/.test(await msg((await import("../../src/server/collect")).requestReceipt({ invoiceNo: "TEST-IVTH00000000", actorCode: e1.code, account: "CASH", cashAmount: 1, receivedOn: new Date() }))));
     check("the engineer and the supervisor cannot close the order", /NO_PERMISSION/.test(await msg(advanceServiceOrder(o.no, "CLOSED", e1.code))) && /NO_PERMISSION/.test(await msg(advanceServiceOrder(o.no, "CLOSED", mgr.code))));

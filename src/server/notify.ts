@@ -161,7 +161,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   // 验收后通知开票 (需求清单 v4 V4-P0-05; L2C 2026-12-15): the moment an order is accepted it stands in the list of the
   // order's Sales person and of finance — number, customer, amount — and opens on its invoice.
   if (hasRole(me, "FINANCE", "MD", "SALES")) {
-    const waiting = await prisma.serviceOrder.findMany({ where: { AND: [hasRole(me, "FINANCE", "MD") ? {} : await ownOrderScope(me), { status: "ACCEPTED", total: { gt: 0 }, noInvoiceAt: null, NOT: { kind: "CONTRACT" } }] }, select: { id: true, mode: true, acceptSheet: true, noInvoiceAt: true, no: true, total: true, currency: true, invoiceNudgedAt: true, customer: { select: { name: true } }, acceptance: { select: { acceptedAt: true } } }, take: 100 });
+    const waiting = await prisma.serviceOrder.findMany({ where: { AND: [hasRole(me, "FINANCE", "MD") ? {} : await ownOrderScope(me), { status: "ACCEPTED", total: { gt: 0 }, noInvoiceAt: null, NOT: { kind: "CONTRACT" }, invoiceAsks: { none: { status: "ASKED" } } }] }, select: { id: true, mode: true, acceptSheet: true, noInvoiceAt: true, no: true, total: true, currency: true, invoiceNudgedAt: true, customer: { select: { name: true } }, acceptance: { select: { acceptedAt: true } } }, take: 100 });
     for (const o of waiting) {
       if (invoiceBar(o, await acceptEvidence(o))) continue; // the same rule as the candidates: no evidence, no reminder to invoice
       const hours = o.acceptance?.acceptedAt ? (Date.now() - o.acceptance.acceptedAt.getTime()) / 3600000 : 0;
@@ -169,6 +169,12 @@ export async function noticesFor(me: { id: string; code: string; role: string },
       if (hasRole(me, "FINANCE") || !hasRole(me, "MD")) push(o.invoiceNudgedAt ? "toInvoiceUrgent" : hours > 48 ? "toInvoiceLate" : "toInvoice", -Math.floor(hours / 24), o.no, `/service-orders/${o.no}/invoice`, `${o.customer.name} · ${o.currency} ${Number(o.total).toFixed(2)}`, { amount: Number(o.total ?? 0) });
     }
   }
+  // 发起开票 → 确认开票 (朱总 2026-12-16): finance (and, after a day, the MD) is told what waits for its click — never the one
+  // who asked; the one who asked hears back when it is returned
+  if (hasRole(me, "FINANCE", "MD")) for (const k of await prisma.invoiceAsk.findMany({ where: { status: "ASKED", askedBy: { not: me.code }, ...(hasRole(me, "FINANCE") ? {} : { askedAt: { lt: new Date(Date.now() - 24 * 3600_000) } }) }, select: { askedAt: true, askedBy: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } }, take: 30 }))
+    push("invoiceAsk", -Math.floor((Date.now() - k.askedAt.getTime()) / 86400000), k.serviceOrder.no, `/service-orders/${k.serviceOrder.no}/invoice`, k.serviceOrder.customer.name);
+  for (const k of await prisma.invoiceAsk.findMany({ where: { askedBy: me.code, status: "RETURNED", decidedAt: { gt: new Date(Date.now() - 7 * 86400000) }, serviceOrder: { invoiceAsks: { none: { status: { in: ["ASKED", "ISSUED"] } } } } }, select: { note: true, serviceOrder: { select: { no: true } } }, take: 10 }))
+    push("invoiceAskReturned", 0, k.serviceOrder.no, `/service-orders/${k.serviceOrder.no}/invoice`, k.note ?? "");
   // 带票交付 (2026-12-15): invoiced before acceptance and now accepted — finance recognises the cost the order really had
   if (hasRole(me, "FINANCE")) for (const o of await prisma.serviceOrder.findMany({ where: { invoicedEarlyAt: { not: null }, costConfirmedAt: null, status: { in: ["ACCEPTED", "INVOICED", "CLOSED"] } }, select: { no: true, customer: { select: { name: true } } }, take: 30 }))
     push("costSettle", 0, o.no, `/service-orders/${o.no}/invoice#cost`, o.customer.name);

@@ -18,6 +18,8 @@ import { StepPage, dayNow, loadOrder, str } from "../_shell";
 import { confirmOrderCost, costChoices, isSettled, lineCosts, openCostItems, orderCost, standingTotal, type LineCost, type OrderCost } from "@/server/job-cost";
 import { declineInvoiceLines } from "@/server/decline";
 import { totals } from "@/lib/money";
+import { askInvoice, decideInvoiceAsk, issueNow, taxLines, withdrawInvoiceAsk, type AskPayload } from "@/server/invoice-ask";
+import { InvoiceAskCard } from "@/components/InvoiceAskCard";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,12 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   const fx = await rateFor(order.currency); // what the tax invoice will be booked at: 中国银行价, or 财务手工价 of the day
   const taxInvoices = await prisma.taxInvoice.findMany({ where: { serviceOrderId: order.id }, orderBy: { issuedAt: "asc" }, include: { invoices: { select: { no: true, cancelledAt: true, paidAmount: true } }, creditNotes: { orderBy: { issuedAt: "asc" } } } });
   const mayCredit = can.invoice(me);
+  // 发起开票 → 确认开票 (朱总 2026-12-16): Sales ask, finance or the MD issue with one click — never the one who asked
+  const issuer = can.invoice(me);
+  const asks = await prisma.invoiceAsk.findMany({ where: { serviceOrderId: order.id }, orderBy: { askedAt: "desc" }, take: 5 });
+  const ask = asks.find((a) => a.status === "ASKED");
+  const returned = !ask ? asks.find((a) => a.status === "RETURNED") : undefined;
+  const askPeople = new Map((await prisma.employee.findMany({ where: { code: { in: asks.flatMap((a) => [a.askedBy, a.decidedBy ?? ""]) } }, select: { code: true, name: true } })).map((e) => [e.code, e.name]));
   const active = taxInvoices.find((x) => !x.voidedAt);
   const mayIssue = can.bill(me); // 开票 is L2C: Sales, finance, the MD (朱总 2026-12-15)
   // 需求清单 v4 V4-P0-06: an invoice is issued only for an accepted order worth more than zero (or the inspection fee of
@@ -52,8 +60,8 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   const whyNot = !stage ? "notAccepted" : sum.total <= 0 ? "zero" : null;
   // Sales issue the invoice (L2C) but never see what we paid: until finance (or the MD) has recognised the order's real
   // cost, the page says so instead of offering a form that would be refused (朱总 2026-12-15)
-  const costWait = mayIssue && !can.invoice(me) && !active && stage && !bare && !whyNot && !earlyWhy && !order.costConfirmedAt; // (验收前开票: no recognition before the invoice)
-  const canIssue = canIssue0 && !whyNot && !costWait; // first issue, or re-issue after every earlier TITH was voided
+  // an ask waiting: no second way in until it is confirmed, returned or withdrawn
+  const canIssue = canIssue0 && !whyNot && !ask; // first issue, or re-issue after every earlier TITH was voided
   const today = localIso(new Date())!.slice(0, 10);
   const due = localIso(new Date(Date.now() + order.customer.paymentTermDays * 86400000))!.slice(0, 10);
   async function save(f: FormData) {
@@ -62,15 +70,11 @@ export default async function Invoice({ params, searchParams }: { params: Promis
       const me = await currentEmployee(); await assertOrderAccess(me, no);
       if (f.get("checked") !== "on") throw new Error("INVOICE_NOT_CHECKED");
       const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { lines: { orderBy: { lineNo: "asc" } }, decline: { select: { id: true } } } });
-      const fees = o.decline ? await declineInvoiceLines(no) : null;
-      const lines = fees ? fees.map((l, i) => ({ ...l, descriptionLocal: str(f, `th${i}`) ?? l.descriptionLocal }))
-        : o.lines.map((l, i) => ({ descriptionLocal: str(f, `th${i}`) ?? l.descriptionLocal ?? "", descriptionEn: l.description, qty: Number(l.qty), unit: l.unit, unitPrice: Number(l.unitPrice) }));
-      const missing = lines.findIndex((l) => !l.descriptionLocal);
-      if (missing >= 0) throw new Error(`THAI_NAME_REQUIRED:${missing + 1}`);
-      const issuedAt = dayNow(str(f, "issuedAt"));
-      const ti = await issueTaxInvoice({ serviceOrderNo: no, actorCode: me.code, issuedAt, lines });
-      const iv = await issueInvoice({ serviceOrderNo: no, actorCode: me.code, taxInvoiceNo: ti.no, issuedAt });
-      return { ok: `${ti.no} · ${iv.no}`, to: `/service-orders/${no}` };
+      const count = o.decline ? (await declineInvoiceLines(no)).length : o.lines.length;
+      const th = Array.from({ length: count }, (_, i) => str(f, `th${i}`));
+      if (!can.invoice(me)) { await askInvoice({ no, actorCode: me.code, kind: "TAX", th, issuedAt: str(f, "issuedAt") }); return { ok: "invoiceAsked", to: `/service-orders/${no}/invoice` }; }
+      const nos = await issueNow({ no, actorCode: me.code, kind: "TAX", th, issuedAt: dayNow(str(f, "issuedAt")) });
+      return { ok: nos.join(" · "), to: `/service-orders/${no}` };
     }, `/service-orders/${no}/invoice`);
   }
   async function billFirst(f: FormData) {
@@ -78,9 +82,23 @@ export default async function Invoice({ params, searchParams }: { params: Promis
     await guarded(async () => {
       const me = await currentEmployee(); await assertOrderAccess(me, no);
       if (f.get("checked") !== "on") throw new Error("INVOICE_NOT_CHECKED");
-      const iv = await issueInvoiceFirst({ serviceOrderNo: no, actorCode: me.code, issuedAt: dayNow(str(f, "issuedAt")) });
-      return { ok: iv.no, to: `/service-orders/${no}/invoice` };
+      if (!can.invoice(me)) { await askInvoice({ no, actorCode: me.code, kind: "BILL_FIRST", th: [], issuedAt: str(f, "issuedAt") }); return { ok: "invoiceAsked", to: `/service-orders/${no}/invoice` }; }
+      const [iv] = await issueNow({ no, actorCode: me.code, kind: "BILL_FIRST", issuedAt: dayNow(str(f, "issuedAt")) });
+      return { ok: iv, to: `/service-orders/${no}/invoice` };
     }, `/service-orders/${no}/invoice`);
+  }
+  async function decideAsk(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee(); await assertOrderAccess(me, no);
+      const issue = f.get("issue") === "1";
+      const nos = await decideInvoiceAsk({ id: String(f.get("id")), actorCode: me.code, issue, note: String(f.get("note") ?? "") });
+      return issue ? { ok: nos.join(" · "), to: `/service-orders/${no}` } : "askReturnedOk";
+    }, `/service-orders/${no}/invoice`);
+  }
+  async function withdrawAsk(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawInvoiceAsk({ id: String(f.get("id")), actorCode: me.code }); return "askWithdrawnOk"; }, `/service-orders/${no}/invoice`);
   }
   async function allowEarly(f: FormData) {
     "use server";
@@ -137,7 +155,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   }
   const voidTag = (x: (typeof taxInvoices)[number]) => x.voidedAt ? <Tag hot>{u("tiVoided")}</Tag> : x.voidStatus === "REQUESTED" ? <Tag hot>{u("tiVoidRequested")}</Tag> : x.voidStatus === "REJECTED" ? <Tag>{u("tiVoidRejected")}</Tag> : <Tag>{u("tiValid")}</Tag>;
   return (
-    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue && (costOk || !!earlyWhy || (!seeCost && !!order.costConfirmedAt)) ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "invoiceAsked" ? u("invoiceAskedOk") : ok === "askReturnedOk" ? u("askReturnedOk") : ok === "askWithdrawnOk" ? u("askWithdrawnOk") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue && (!issuer || costOk || !!earlyWhy) ? (issuer ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : u(bare ? "askTiOnly" : bill ? "askIvFirst" : "askTiIv")) : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
       {taxInvoices.length > 0 && (
         <Card title={<>{u("taxInvoicesIssued")} <Tag>{taxInvoices.length}</Tag></>}>
           <Table head={["TITH", u("bookNo"), u("issueDate"), t("total"), "IVTH", t("status"), u("voidReason"), ""]}>
@@ -194,7 +212,9 @@ export default async function Invoice({ params, searchParams }: { params: Promis
         <button className={btnGhost}>{u("earlyAllowBtn")}</button>
       </form>}
       {settleAfterEarly && !seeCost && <Alert>{u("earlyCostAfter")}</Alert>}
-      {costWait && <Alert>{u("invoiceCostWait")}</Alert>}
+      {ask && <InvoiceAskCard ask={ask} names={askPeople} me={me.code} issuer={issuer} lines={ask.kind === "TAX" ? await taxLines(no, (ask.payload as AskPayload).th) : null} total={Number(order.total ?? 0)} currency={order.currency} u={u} decide={decideAsk} withdraw={withdrawAsk} />}
+      {returned && <Alert>{u("askReturned", { who: askPeople.get(returned.decidedBy ?? "") ?? returned.decidedBy ?? "", note: returned.note ?? "" })}</Alert>}
+      {!issuer && canIssue && <p className="text-sm text-navy/70">{u("askHint")}</p>}
       {active && <Alert>{u("tiExistsNotice", { no: active.no })}</Alert>}
       {cost && (frozen || (!active && stage && !earlyWhy) || settleAfterEarly) && <div id="cost" className="scroll-mt-20"><Card title={<>{u("costCard")} {frozen ? <Tag>{u("costFrozenTag")}</Tag> : null} {costOk ? <Tag>{u("costOkTag", { by: order.costConfirmedBy ?? "", at: localIso(order.costConfirmedAt!)!.slice(0, 16).replace("T", " ") })}</Tag> : <Tag hot>{order.costConfirmedAt ? u("costChangedTag") : u("costWaitTag")}</Tag>}</>} accent={!costOk}>
         <p className="mb-2 text-sm">{u("costSay")}</p>

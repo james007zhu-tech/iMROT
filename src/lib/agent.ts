@@ -19,7 +19,7 @@ const KNOW = new Set(["contactBirthday", "staffBirthday", "cashPlanReady", "port
 /** A customer is waiting on this. */
 const CUSTOMER_WAITS = new Set(["quoteReady", "needsPrice", "priceHint", "unassigned", "delivery", "portalRepair", "portalSignup"]);
 /** A colleague cannot go on until this is done. */
-const COLLEAGUE_WAITS = new Set(["marginApproval", "termsRelease", "poApprove", "payApprove", "rcApprove", "fxApprove", "otApprove", "leaveApprove", "expenseApprove", "payrollApprove", "payrollReview", "resetAsked", "voidAsked", "quoteCost", "rcConfirm", "toInvoice", "toInvoiceLate", "toInvoiceUrgent", "stockOutDue", "prthOpen", "otLate"]);
+const COLLEAGUE_WAITS = new Set(["invoiceAsk", "marginApproval", "termsRelease", "poApprove", "payApprove", "rcApprove", "fxApprove", "otApprove", "leaveApprove", "expenseApprove", "payrollApprove", "payrollReview", "resetAsked", "voidAsked", "quoteCost", "rcConfirm", "toInvoice", "toInvoiceLate", "toInvoiceUrgent", "stockOutDue", "prthOpen", "otLate"]);
 /** A supplier or partner is waiting on us. */
 const SUPPLIER_WAITS = new Set(["payable", "payConfirm", "partnerQuote"]);
 

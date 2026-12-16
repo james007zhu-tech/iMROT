@@ -11,8 +11,9 @@
  *   PURCHASING  (PUR) 采购和供应链: requisitions, POTH, suppliers, inquiries, stock in and out, parts. Sees purchase
  *               cost; never the customer's price or the margin; no invoices, payments, pay.
  *   SALES       L2C 线索到回款, the whole of it (朱总 2026-12-15 13:22: "销售负责 L2C，这就意味着我们要让其有所有 L2C 的权限"):
- *               customers, portal requests, every order, quotes, customer PO, receiving, delivery, acceptance, PFTH /
- *               IVTH / TITH, monthly statements, receipts (ask and confirm), closing the order. The checks of a second
+ *               customers, portal requests, every order, quotes, customer PO, receiving, delivery, acceptance, ASKING
+ *               for the PFTH / IVTH / TITH (finance or the MD issues it with one click, never the one who asked —
+ *               朱总 2026-12-16), monthly statements, receipts (ask and confirm), closing the order. The checks of a second
  *               person stay checks, not permissions: a margin or terms below the floor → the MD; every receipt → the MD;
  *               the order's real cost is recognised by finance (or the MD) before its tax invoice. Never sees what we
  *               paid nor the margin (MD 2026-11-17); credit notes and 50 ทวิ are finance's (tax, not a step of the order).
@@ -63,11 +64,14 @@ export const can = {
   /** the company's bank accounts, /admin legal entities; maintain exchange rates */
   bank: is("MD", "FINANCE"),
   /**
-   * L2C 开票收款 (朱总 2026-12-15): issue PFTH / IVTH / TITH and monthly statements, ask for and confirm a receipt, ask to
-   * void one, mark an order 不开票, close it. Sales owns L2C; finance keeps it as well (the back-up, and its own work).
+   * L2C 开票收款 (朱总 2026-12-15 / 12-16): ASK for an invoice (发起开票), monthly statements, ask for and confirm a
+   * receipt, ask to void, mark an order 不开票, close it. Sales owns L2C; finance keeps it as well.
    */
   bill: is("MD", "FINANCE", "SALES"),
-  /** finance's part around billing: recognise an order's real cost (it shows what we paid), credit notes */
+  /**
+   * 开出发票 and finance's part around it (朱总 2026-12-16: "销售同事不能开票，但是他可以发起开票 … 批复的人或者是财务，或者是我"):
+   * issue PFTH / IVTH / TITH (on Sales' request, never by the one who asked), recognise an order's cost, credit notes
+   */
   invoice: is("MD", "FINANCE"),
   /** see that an order has been invoiced and paid (status and numbers, no issuing) */
   invoiceStatus: is("MD", "FINANCE", "SALES"),

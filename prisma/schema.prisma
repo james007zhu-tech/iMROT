@@ -1001,6 +1001,7 @@ model ServiceOrder {
   documents      Document[]
   stockMovements StockMovement[]
   taxInvoices    TaxInvoice[]
+  invoiceAsks    InvoiceAsk[]
   invoices       Invoice[]
   deliveries     DeliveryNote[]
   inquiries      PurchaseInquiry[]
@@ -2574,4 +2575,28 @@ model LedgerEntry {
   voidReason  String?
 
   @@index([entityId, day])
+}
+
+/**
+ * 发起开票 (朱总 2026-12-16 10:05): "销售同事不能开票，但是他可以发起开票 … 让财务同事点击确认之后出具发票。这里面的内容都是
+ * 芒果来完成的 … 只要两个人，一个人发起，一个人批复就行了。这个批复的人或者是财务，或者是我 … 销售不能自己又发起又批复的。"
+ * What will be issued is prepared when it is asked for (Thai names filled in by 芒果 where the quote has none, the date);
+ * finance or the MD — never the one who asked — issues it with one click, or returns it with a reason.
+ */
+model InvoiceAsk {
+  id             String       @id @default(cuid())
+  serviceOrderId String
+  serviceOrder   ServiceOrder @relation(fields: [serviceOrderId], references: [id])
+  kind           String /// BILL_FIRST (IVTH first: services) | TAX (TITH, with its IVTH)
+  payload        Json /// { th: string[] (Thai name per line), issuedAt: "YYYY-MM-DD" | null, byMango: number[] (lines 芒果 translated) }
+  askedBy        String /// employee code
+  askedAt        DateTime     @default(now())
+  status         String       @default("ASKED") /// ASKED | ISSUED | RETURNED | WITHDRAWN
+  decidedBy      String?
+  decidedAt      DateTime?
+  note           String?
+  issuedNos      String[]
+
+  @@index([serviceOrderId, status])
+  @@index([status])
 }
