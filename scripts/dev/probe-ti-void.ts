@@ -33,7 +33,7 @@ async function main() {
   });
   const model = await prisma.model.findFirstOrThrow();
   const vfd = await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `VOID-${stamp}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "void probe" });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "void probe" });
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ assetCode: vfd.code, description: "Repair", descriptionLocal: "ซ่อม", qty: 1, unitPrice: 10000 }] });
   await prisma.serviceOrder.update({ where: { no: o.no }, data: { status: "ACCEPTED" } }); // shortcut: the acceptance chain is covered by smoke
   const lines = [{ descriptionLocal: "ซ่อม", descriptionEn: "Repair", qty: 1, unitPrice: 10000 }];

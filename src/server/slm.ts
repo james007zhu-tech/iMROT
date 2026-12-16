@@ -68,7 +68,8 @@ export const CreateServiceOrderInput = z.object({
   createdByEmployeeCode: z.string(),
   customerId: z.string(),
   plantId: z.string().optional(),
-  /** 业务模式, picked first and never changed (2026-11-09). Callers that only name a kind get the kind's mode. */
+  /** 业务模式, picked first (2026-11-09); 维修 ↔ 合作维修 may change until invoicing (2026-12-16, server/repair-mode.ts). A repair
+   *  caller that names no mode gets the suggested one, left open for a person to confirm. */
   mode: z.enum(MODES).optional(),
   assetCodes: z.array(z.string()).default([]),
   /** sub-type inside the mode — only 维保 has a choice (MAINTENANCE / OVERHAUL / CONTRACT) */
@@ -93,7 +94,10 @@ export const CreateServiceOrderInput = z.object({
 /** 报修 → QTTH draft (status RECEIVED) + SERVICE_REQUESTED event on every named asset. */
 export async function createServiceOrder(input: z.input<typeof CreateServiceOrderInput>) {
   const data = CreateServiceOrderInput.parse(input);
-  const mode = data.mode ?? modeFromKind(data.kind ?? "REPAIR");
+  // 谁来修 (朱总 2026-12-16): a caller that names no mode for a repair does not get 维修 by default any more — the system fills
+  // in what the evidence suggests (repairModeHint, below) and leaves the choice open (modeSetAt null) for a person to confirm.
+  let mode = data.mode ?? modeFromKind(data.kind ?? "REPAIR");
+  const modeOpen = !data.mode && mode === "REPAIR";
   if (!OPEN_MODES.includes(mode)) throw new Error(`MODE_NOT_OPEN:${mode}`);
   if (modeNeedsAsset(mode) && data.assetCodes.length === 0) throw new Error("ASSET_REQUIRED");
   const trade = isTradeMode(mode), items = isItemMode(mode); // 服务咨询 opens like trade: customer + the services asked for
@@ -118,6 +122,10 @@ export async function createServiceOrder(input: z.input<typeof CreateServiceOrde
   if (assets.length !== data.assetCodes.length) throw new Error("unknown asset code in request");
   const stray = assets.filter((x) => x.customerId && x.customerId !== data.customerId).map((x) => x.code); // 需求清单 v3 P1-03
   if (stray.length) throw new Error(`ASSET_NOT_OF_CUSTOMER:${stray.join("、")}`);
+  if (modeOpen) {
+    const { repairModeHint } = await import("@/server/repair-mode");
+    if ((await repairModeHint({ assetIds: assets.map((a) => a.id), symptom: data.reportedSymptom })).suggest === "PARTNER_REPAIR") mode = "PARTNER_REPAIR";
+  }
 
   const created = await prisma.$transaction(async (tx) => {
     const no = await allocateNumber(tx, { prefix: "QT", createdByEmployeeCode: creator.code, entityId: creator.entityId });
@@ -130,6 +138,7 @@ export async function createServiceOrder(input: z.input<typeof CreateServiceOrde
         mode,
         kind,
         partnerReason: mode === "PARTNER_REPAIR" ? data.partnerReason : undefined,
+        modeSetAt: modeOpen ? null : new Date(), modeSetBy: modeOpen ? null : creator.code,
         status: "RECEIVED",
         reportedSymptom: data.reportedSymptom,
         reportedAlarm: data.reportedAlarm,

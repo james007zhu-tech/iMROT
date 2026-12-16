@@ -21,6 +21,7 @@ import { deliveryPlan, issueDelivery, signDelivery } from "@/server/delivery";
 import { issueProforma } from "@/server/export";
 import { issueInvoice, issueTaxInvoice } from "@/server/to";
 import { MODES } from "@/lib/modes";
+import { whyInEnglish } from "@/lib/repair-mode";
 import { CHARGE_KINDS } from "@/lib/export";
 import { addCredential, updateEmployee, updateOwnContacts } from "@/server/opd";
 import { fileExpense } from "@/server/expense";
@@ -118,15 +119,22 @@ const TOOLS: ActionTool[] = [
       return { ok: true, summary: `${a.code} · S/N ${a.serialNumber}${str(i.modelCode) && !model ? ` (model ${str(i.modelCode)} is not in the product series yet)` : ""}`, href: `/assets/${a.code}`, data: { code: a.code } };
     } },
   { name: "create_order", tier: "auto",
-    description: `Open a business order (QTTH). mode: ${MODES.join(" | ")}. Repair / partner repair / maintenance need assetCodes (ATH…). Trade modes take lines (the customer's inquiry). SERVICE_CONSULTING (technical service / consulting, no goods, no delivery note) takes lines too, one per service, without sku. INTERNATIONAL_TRADE also needs tradeTerms {currency, incoterm, place, destCountry, destPort?, shipMode SEA|AIR|LAND|COURIER, paymentTerms, paymentDays}. AUTOMATION_PROJECT needs projectName. Short stock on trade lines is sent out for supplier quotes automatically.`,
+    description: `Open a business order (QTTH). mode: ${MODES.join(" | ")}. Repair / partner repair / maintenance need assetCodes (ATH…). Trade modes take lines (the customer's inquiry). SERVICE_CONSULTING (technical service / consulting, no goods, no delivery note) takes lines too, one per service, without sku. INTERNATIONAL_TRADE also needs tradeTerms {currency, incoterm, place, destCountry, destPort?, shipMode SEA|AIR|LAND|COURIER, paymentTerms, paymentDays}. AUTOMATION_PROJECT needs projectName. Short stock on trade lines is sent out for supplier quotes automatically. WHO REPAIRS IT decides REPAIR vs PARTNER_REPAIR — never fall back to REPAIR: REPAIR = our own engineers repair it (VFD / drives, PLC, control panels, sensors); PARTNER_REPAIR = we inspect, a partner repairs (motor rewinding and bearings, blowers, pumps, gearboxes, other mechanical work), we retest and deliver. When it is not clear, ask the user. For these two modes give modeReason (why this way; for PARTNER_REPAIR it is also the partner reason). The server weighs the choice against the machines, the fault and how the same model went before, and refuses a choice against strong evidence unless modeReason explains it.`,
     input_schema: obj({ mode: { type: "string", enum: [...MODES] }, customer: S, assetCodes: { type: "array", items: S }, symptom: S, alarm: S, productionImpact: { type: "string", enum: ["STOPPED", "DEGRADED", "NONE"] }, customerRef: { type: "string", description: "customer's inquiry / PO number, verbatim" }, contactName: S,
-      lines: { type: "array", items: obj({ sku: S, description: S, qty: N, unit: S, neededBy: { type: "string", description: "YYYY-MM-DD" }, hsCode: S, origin: S }) }, tradeTerms: { type: "object" }, projectName: S, projectDue: S, projectScope: S }, ["mode", "customer"]),
+      lines: { type: "array", items: obj({ sku: S, description: S, qty: N, unit: S, neededBy: { type: "string", description: "YYYY-MM-DD" }, hsCode: S, origin: S }) }, tradeTerms: { type: "object" }, projectName: S, projectDue: S, projectScope: S, modeReason: { type: "string", description: "REPAIR / PARTNER_REPAIR: who repairs it and why" } }, ["mode", "customer"]),
     run: async (i, ctx) => {
       const c = await customerBy(i.customer);
       const mode = str(i.mode) as (typeof MODES)[number];
+      // 谁来修 (朱总 2026-12-16): the tool's choice is weighed against the evidence before the order exists
+      if (mode === "REPAIR" || mode === "PARTNER_REPAIR") {
+        const { repairModeHint } = await import("@/server/repair-mode");
+        const ids = (await prisma.asset.findMany({ where: { code: { in: (i.assetCodes as string[] | undefined) ?? [] } }, select: { id: true } })).map((a) => a.id);
+        const h = await repairModeHint({ assetIds: ids, symptom: str(i.symptom) });
+        if (h.strong && h.suggest && h.suggest !== mode && !str(i.modeReason)) throw new Error(`MODE_CHECK: the evidence points to ${h.suggest} (${whyInEnglish(h)}). Ask the user who repairs it, or call again with modeReason saying why ${mode}.`);
+      }
       let contactId: string | undefined;
       if (str(i.contactName)) { const k = await prisma.contact.findFirst({ where: { customerId: c.id, name: { equals: str(i.contactName)!, mode: "insensitive" } } }) ?? await addContact(c.code, { name: str(i.contactName)! }); contactId = k.id; }
-      const o = await createServiceOrder({ createdByEmployeeCode: ctx.employeeCode, customerId: c.id, mode, assetCodes: (i.assetCodes as string[] | undefined) ?? [], reportedSymptom: str(i.symptom), reportedAlarm: str(i.alarm), productionImpact: str(i.productionImpact), customerRef: str(i.customerRef), reportedByContactId: contactId,
+      const o = await createServiceOrder({ createdByEmployeeCode: ctx.employeeCode, customerId: c.id, mode, partnerReason: mode === "PARTNER_REPAIR" ? str(i.modeReason) : undefined, assetCodes: (i.assetCodes as string[] | undefined) ?? [], reportedSymptom: str(i.symptom), reportedAlarm: str(i.alarm), productionImpact: str(i.productionImpact), customerRef: str(i.customerRef), reportedByContactId: contactId,
         requestLines: i.lines as never, tradeTerms: mode === "INTERNATIONAL_TRADE" ? (i.tradeTerms as In | undefined) ?? {} : undefined, project: mode === "AUTOMATION_PROJECT" ? { name: str(i.projectName) ?? "", dueDate: str(i.projectDue), scope: str(i.projectScope) } : undefined, currency: "THB" });
       return { ok: true, summary: `${o.no} · ${c.name} · ${mode}`, href: `/service-orders/${o.no}`, data: { no: o.no } };
     } },
@@ -137,6 +145,12 @@ const TOOLS: ActionTool[] = [
       if (!e) throw new Error(`no active employee matches "${q}"`);
       await advanceServiceOrder(str(i.no)!, "ASSIGNED", ctx.employeeCode, str(i.note), e.code);
       return { ok: true, summary: `${str(i.no)} → ${e.name}`, href: `/service-orders/${str(i.no)}` };
+    } },
+  { name: "set_repair_mode", tier: "auto", description: "维修 ↔ 合作维修 on an existing order: REPAIR (our engineers repair it) or PARTNER_REPAIR (a partner repairs it, we inspect and retest). Same mode as now = confirm what the system filled in; another mode = change it on the same order (same number), reason required. Possible until the order is invoiced; once the quote went to the customer only the MD changes it. The margin is weighed again against the new floor.", input_schema: obj({ no: S, mode: { type: "string", enum: ["REPAIR", "PARTNER_REPAIR"] }, reason: S }, ["no", "mode"]),
+    run: async (i, ctx) => {
+      const { setRepairMode } = await import("@/server/repair-mode");
+      const r = await setRepairMode({ no: str(i.no)!, actorCode: ctx.employeeCode, mode: str(i.mode) as "REPAIR", reason: str(i.reason) });
+      return { ok: true, summary: `${r.no} ${r.changed ? `→ ${r.mode}` : `${r.mode} ✓`}`, href: `/service-orders/${r.no}` };
     } },
   { name: "set_order_sales", tier: "auto", description: "Name the 销售负责人 of an order — the salesperson whose target the order counts toward (employee code ETH… or name).", input_schema: obj({ no: S, sales: S }, ["no", "sales"]),
     run: async (i, ctx) => {

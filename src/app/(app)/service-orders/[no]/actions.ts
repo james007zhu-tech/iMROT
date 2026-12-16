@@ -3,18 +3,9 @@
 import { assertOrderAccess } from "@/server/scope";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
-import { reopenAsPartner } from "@/server/srm";
+import { setRepairMode } from "@/server/repair-mode";
 import { undoDecline } from "@/server/decline";
 import { advanceServiceOrder } from "@/server/slm";
-
-/** 转合作维修: close this REPAIR order and continue on a new 合作维修 order (decided 2026-11-09). */
-export async function reopenAsPartnerAction(no: string, f: FormData) {
-  await guarded(async () => {
-    const me = await currentEmployee(); await assertOrderAccess(me, no);
-    const order = await reopenAsPartner({ no, actorCode: me.code, reason: String(f.get("reason") ?? "") });
-    return { ok: order.no, to: `/service-orders/${order.no}/partner` };
-  }, `/service-orders/${no}`);
-}
 
 /** 客户拒绝报价 undone: the customer changed their mind before a DNTH or TITH went out (2026-11-09). */
 export async function undoDeclineAction(no: string) {
@@ -45,4 +36,16 @@ export async function exportDocAction(no: string, kind: string, f: FormData) {
     await addExportDocs({ no, actorCode: me.code, kind, files });
     return { ok: `${files.length}`, to: `/service-orders/${no}#export-docs` };
   }, `/service-orders/${no}`);
+}
+
+/** 谁来修 (朱总 2026-12-16): confirm the mode the system filled in, or change 维修 ↔ 合作维修 on this same order, with a reason. */
+export async function setModeAction(no: string, f: FormData) {
+  const back = String(f.get("back") ?? "") === "quote" ? `/service-orders/${no}/quote` : `/service-orders/${no}`;
+  await guarded(async () => {
+    const me = await currentEmployee(); await assertOrderAccess(me, no);
+    const mode = String(f.get("mode") ?? "");
+    if (mode !== "REPAIR" && mode !== "PARTNER_REPAIR") throw new Error("MODE_REQUIRED");
+    const r = await setRepairMode({ no, actorCode: me.code, mode, reason: String(f.get("reason") ?? "") });
+    return { ok: r.changed ? "modeChanged" : "modeConfirmed", to: back };
+  }, back);
 }

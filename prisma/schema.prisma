@@ -908,6 +908,11 @@ model ServiceOrder {
   mode               BusinessMode       @default(REPAIR) /// fixed at creation
   kind               ServiceKind        @default(REPAIR) /// sub-type inside the mode (维保: MAINTENANCE / OVERHAUL / CONTRACT)
   partnerReason      String? /// PARTNER_REPAIR: why a partner repairs it (not our trade: motor rewinding, CNC …)
+  /// 谁来修 (朱总 2026-12-16): when a person decided REPAIR vs PARTNER_REPAIR. Null = the system filled it in (portal report,
+  /// an API call without a mode) and someone still has to say who repairs it before the quote goes out. Rows that existed
+  /// when the column came get the time it came.
+  modeSetAt          DateTime?          @default(now())
+  modeSetBy          String? /// employee code
   transferredFromId  String?            @unique /// the REPAIR order this partner repair was reopened from
   transferredFrom    ServiceOrder?      @relation("OrderTransfer", fields: [transferredFromId], references: [id])
   transferredTo      ServiceOrder?      @relation("OrderTransfer")

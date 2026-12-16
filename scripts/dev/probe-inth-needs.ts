@@ -28,7 +28,7 @@ async function main() {
   await recordStockDoc({ actorCode: admin.code, direction: "IN", lines: [{ partSku: inStock.sku, qty: 3, unitCost: 1800 }], supplierRef: "opening" });
   const shortPart = await prisma.part.create({ data: { sku: `PRB-IGBT-${stamp}`, vendorPartNo: "FF450R", name: "IGBT module", lastCost: 12000 } }); // nothing on hand
 
-  const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "F30001 overcurrent" });
+  const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "F30001 overcurrent" });
 
   console.log("1. draft keeps the needs as typed, no stock check, no PRTH");
   const draft = await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "IGBT shorted", draft: true,
@@ -57,7 +57,7 @@ async function main() {
   assert(ev && Array.isArray((ev.payload as { needs?: unknown[] }).needs), "the INSPECTED event carries the needs (asset history)");
 
   console.log("3. nothing short → no PRTH");
-  const o2 = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "fan noise" });
+  const o2 = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "fan noise" });
   await createInspection({ serviceOrderNo: o2.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan", needs: [{ kind: "PART", partSku: inStock.sku, description: "Cooling fan", qty: 2 }] });
   assert((await autoInquiryForOrder(o2.no, admin.code)) === null, "fan × 2 with 3 on hand → nothing to buy");
 

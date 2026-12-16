@@ -22,6 +22,7 @@ import { AssetPicker } from "@/components/AssetPicker";
 import { ScanButton } from "@/components/ScanButton";
 import { Card, Field, Grid, PageHeader, Table, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { ModeCards } from "@/components/ModeCards";
+import { repairModeHint } from "@/server/repair-mode";
 import { MODES, MODE_KINDS, OPEN_MODES, isProjectMode, isTradeMode, isConsultingMode, modeNeedsAsset, type Mode } from "@/lib/modes";
 import { modeRules } from "@/server/modes";
 import { EXPORT_CURRENCIES, INCOTERMS, SHIP_MODES } from "@/lib/export";
@@ -29,14 +30,17 @@ import { EXPORT_CURRENCIES, INCOTERMS, SHIP_MODES } from "@/lib/export";
 export const dynamic = "force-dynamic";
 
 /** 新建业务单 — the business mode first (mockup business-modes-v0.1, 2026-11-09), then the fields that mode needs (wireframe 4). */
-export default async function NewOrder({ searchParams }: { searchParams: Promise<{ asset?: string; customer?: string; error?: string; mode?: string; from?: string }> }) {
-  const { asset, customer, error, mode: askedMode, from } = await searchParams;
+export default async function NewOrder({ searchParams }: { searchParams: Promise<{ asset?: string; customer?: string; error?: string; mode?: string; from?: string; pick?: string }> }) {
+  const { asset, customer, error, mode: askedMode, from, pick } = await searchParams;
   const me = await currentEmployee();
   // 需求清单 v4 V4-P0-02: an engineer opens 维修 and 维保 only, for the customers and machines of their own orders
   const modes: readonly Mode[] = hasRole(me, "MD", "SALES") ? MODES : (["REPAIR", "MAINTENANCE"] as Mode[]);
   // an order is opened for a customer one works with (需求清单 v4 V4-P0-02) — the directory of public details (customerScope) is wider than that
   const [cScope, aScope] = await Promise.all([ownCustomers(me), assetScope(me)]);
-  const initialMode: Mode = OPEN_MODES.includes(askedMode as Mode) && modes.includes(askedMode as Mode) ? (askedMode as Mode) : "REPAIR";
+  // 谁来修 (朱总 2026-12-16): 维修 / 合作维修 is never chosen for the person — only a card they clicked (pick=1) comes back chosen;
+  // a link that says mode=REPAIR (the menu's 新建维修) opens the machine form with neither chosen
+  const asked: Mode | "" = OPEN_MODES.includes(askedMode as Mode) && modes.includes(askedMode as Mode) ? (askedMode as Mode) : "";
+  const initialMode: Mode | "" = (asked === "REPAIR" || asked === "PARTNER_REPAIR") && pick !== "1" ? "" : asked;
   const floors = await modeRules();
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
   const [assets, engineers, contacts] = await Promise.all([
@@ -67,7 +71,8 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
     await guarded(async () => {
       const me = await currentEmployee();
       const s = (k: string) => String(form.get(k) ?? "").trim() || undefined;
-      const mode = (s("mode") ?? "REPAIR") as Mode;
+      const mode = s("mode") as Mode | undefined;
+      if (!mode) throw new Error("MODE_REQUIRED"); // 谁来修: no default (朱总 2026-12-16)
       const codes = [...new Set(form.getAll("assetCodes").map(String).filter(Boolean))];
       if (modeNeedsAsset(mode) && !codes.length) throw new Error("ASSET_REQUIRED");
       const first = codes.length ? await prisma.asset.findUniqueOrThrow({ where: { code: codes[0] }, include: { customer: { select: { name: true } } } }) : null;
@@ -105,12 +110,14 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         await advanceServiceOrder(order.no, "ASSIGNED", me.code, [s("plannedAt") ? `${s("plannedAt")!.replace("T", " ")}` : "", s("internalNote") ?? ""].filter(Boolean).join(" · ") || undefined, s("assigneeCode"));
       }
       return { ok: order.no, to: `/service-orders/${order.no}` };
-    }, `/service-orders/new?mode=${encodeURIComponent(String(form.get("mode") ?? "REPAIR"))}`); // an error comes back to the same form, with what was typed
+    }, `/service-orders/new?mode=${encodeURIComponent(String(form.get("mode") ?? ""))}&pick=1`); // an error comes back to the same form, with what was typed
   }
 
   const names = new Map((await prisma.customer.findMany({ where: { id: { in: assets.map((g) => g.customerId!) } }, select: { id: true, name: true, code: true } })).map((c) => [c.id, c]));
   const pickCustomers = assets.map((g) => ({ id: g.customerId!, name: names.get(g.customerId!)?.name ?? "", n: g._count._all, code: names.get(g.customerId!)?.code })).filter((c) => !customer || c.code === customer).sort((a, b) => a.name.localeCompare(b.name)).map(({ code: _c, ...c }) => c);
-  const pre = asset ? await prisma.asset.findFirst({ where: { AND: [aScope, { code: asset }] }, select: { code: true, serialNumber: true, location: true, customerId: true, customer: { select: { name: true } }, plant: { select: { code: true, name: true } }, model: { select: { code: true } } } }) : null;
+  const pre = asset ? await prisma.asset.findFirst({ where: { AND: [aScope, { code: asset }] }, select: { id: true, code: true, serialNumber: true, location: true, customerId: true, customer: { select: { name: true } }, plant: { select: { code: true, name: true } }, model: { select: { code: true } } } }) : null;
+  // 谁来修: the evidence for the machine the form was opened for; the cards ask again as machines are picked (/api/service-orders/mode-hint)
+  const hint0 = pre && !noAsset ? await repairModeHint({ assetIds: [pre.id] }).then((h) => ({ suggest: h.suggest, strong: h.strong, why: h.why.map((w) => u(w.k, w.p)), partners: h.partners.length ? u("rmPartners", { list: h.partners.join("、") }) : null })) : null;
   // 报价从哪里开始 (朱总 2026-11-29): from an inspection (the usual way), from a receiving note, or from the machine — the
   // first two are waiting lists, newest first; the third is the form below. Shown until a machine is chosen.
   const src = !asset && !askedMode && can.price(me) ? (from === "erth" ? "erth" : "inth") : null;
@@ -132,7 +139,8 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         <ModeCards form="f" initial={initialMode} inputCls={inputCls}
           cards={modes.map((m) => ({ mode: m, name: u(`mode_${m}`), sub: u(`modeSub_${m}`), desc: u(`modeDesc_${m}`), floor: u("marginFloorTag", { pct: Math.round(floors[m] * 100) }), assetNote: u(m === "AUTOMATION_PROJECT" ? "modeAssetTbd" : modeNeedsAsset(m) ? (m === "MAINTENANCE" ? "modeAssetMany" : "modeAsset") : m === "SERVICE_CONSULTING" ? "modeNoGoods" : "modeSkuOnly"), open: OPEN_MODES.includes(m) }))}
           kinds={MODE_KINDS.MAINTENANCE.map((k) => ({ value: k, label: t(k) }))}
-          labels={{ kind: u("maintenanceKind"), reason: u("partnerReason"), reasonPh: u("partnerReasonPh"), soon: u("modeComingSoon") }} />
+          hint0={hint0}
+          labels={{ kind: u("maintenanceKind"), reason: u("partnerReason"), reasonPh: u("partnerReasonPh"), soon: u("modeComingSoon"), who: u("rmTitle"), guide: u("rmGuide"), suggested: u("rmSuggested"), suggest: u("rmSuggest", { mode: "{mode}" }), none: u("rmNone"), against: u("rmAgainst", { mode: "{mode}" }), pickFirst: u("err_MODE_REQUIRED") }} />
       </Card>
       <UploadRecognize kind={proj ? "project" : "service"} formId="f" lineFields={trade ? { sku: "ls", description: "ld", qty: "lq", unit: "lu", neededBy: "ln", hsCode: "lh", origin: "lo" } : svc ? { description: "ld", qty: "lq", unit: "lu", neededBy: "ln" } : undefined} title={u(trade || svc ? "upTradeTitle" : proj ? "upProjectTitle" : "upServiceTitle")} hint={u(trade || svc ? "upTradeHint" : proj ? "upProjectHint" : "upServiceHint")} />
       <form id="f" action={submit} className="space-y-4">

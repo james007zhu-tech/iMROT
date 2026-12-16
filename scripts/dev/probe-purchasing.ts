@@ -27,7 +27,7 @@ async function main() {
   const sku = `MIT-QY82P-${Date.now().toString().slice(-5)}`;
   const part = await prisma.part.create({ data: { sku, vendorPartNo: "QY82P", name: "Mitsubishi QY82P output module" } }); // nothing in stock
 
-  const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "output module dead" });
+  const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "output module dead" });
   await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "QY82P output module failed" });
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: sku, description: "QY82P output module", descriptionLocal: "โมดูลเอาต์พุต QY82P", qty: 1, unitPrice: 20000 }, { assetCode: vfd.code, description: "Labour", descriptionLocal: "ค่าแรง", qty: 2, unitPrice: 1500, unit: "h" }] });
 
@@ -70,7 +70,7 @@ async function main() {
   catch (e) { assert(/PO_CLOSED/.test((e as Error).message), "receiving on a RECEIVED POTH is refused"); }
 
   console.log("5. margin below the floor via a dearer selection");
-  const o2 = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "again" });
+  const o2 = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "again" });
   await setQuoteLines({ serviceOrderNo: o2.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: sku, description: "QY82P output module", descriptionLocal: "โมดูล", qty: 1, unitPrice: 10000 }] });
   const inq2 = await createInquiry({ actorCode: admin.code, serviceOrderNo: o2.no, lines: [{ partSku: sku, description: "QY82P output module", qty: 1, unit: "pcs" }] });
   const q3 = await addSupplierQuote({ inquiryNo: inq2.no, actorCode: admin.code, supplierId: s1.id, currency: "THB", lines: [{ lineNo: 1, qty: 1, unitPrice: 8770 }] });

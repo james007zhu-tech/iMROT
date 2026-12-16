@@ -43,7 +43,7 @@ async function main() {
   assert(!wait.some((r) => r.docNo === erNo), "once inspected, the machine leaves the 'waiting for inspection' list");
   let toQuote = await inspectedWaitingQuote(md);
   assert(toQuote[0]?.docNo === insp.no && !toQuote[0].orderNo, `${insp.no} heads the list of inspections waiting for a quote`);
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [a.code], kind: "REPAIR", reportedSymptom: "no output" });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [a.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "no output" });
   toQuote = await inspectedWaitingQuote(md);
   assert(toQuote.find((r) => r.docNo === insp.no)?.orderNo === o.no, `the QTTH ${o.no} adopted the inspection: the list now leads to its quote page`);
   await advanceServiceOrder(o.no, "ASSIGNED", md.code, undefined, md.code).catch(() => null);

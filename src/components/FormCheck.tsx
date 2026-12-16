@@ -25,12 +25,18 @@ export function FormCheck() {
       return t("fcFormat");
     };
     const unmark = (el: Element) => { el.classList.remove("field-bad"); el.removeAttribute("aria-invalid"); const m = el.nextElementSibling; if (m?.classList.contains("field-msg")) m.remove(); };
+    // form.elements, not querySelectorAll: a field may sit outside the <form> and name it with form="…" (the mode cards do)
+    const marked = (form: HTMLFormElement) => (Array.from(form.elements) as Field[]).filter((el) => el.classList?.contains("field-bad"));
+    const isRadio = (el: Field) => el instanceof HTMLInputElement && el.type === "radio";
     const report = (form: HTMLFormElement) => {
-      form.querySelectorAll(".field-bad").forEach(unmark);
-      const bad = (Array.from(form.elements) as Field[]).filter((el) => el.willValidate && !el.validity.valid);
+      marked(form).forEach(unmark);
+      // a group of radio buttons is one question: marked once, on its first button, and said in the bar on top only
+      const seen = new Set<string>();
+      const bad = (Array.from(form.elements) as Field[]).filter((el) => el.willValidate && !el.validity.valid).filter((el) => !isRadio(el) || (!seen.has(el.name) && !!seen.add(el.name)));
       if (!bad.length) { setState(null); return; }
       for (const el of bad) {
         el.classList.add("field-bad"); el.setAttribute("aria-invalid", "true");
+        if (isRadio(el)) continue;
         const m = document.createElement("span"); m.className = "field-msg"; m.textContent = why(el); el.insertAdjacentElement("afterend", m);
       }
       const empty = bad.filter((el) => el.validity.valueMissing).length;
@@ -51,11 +57,14 @@ export function FormCheck() {
     };
     const onInput = (e: Event) => {
       const el = e.target as Field;
-      if (!el.classList?.contains("field-bad") || !el.validity.valid) return;
-      unmark(el);
-      const left = el.form ? el.form.querySelectorAll(".field-bad").length : 0;
-      if (!left) setState(null);
-      else { const all = Array.from(el.form!.querySelectorAll(".field-bad")) as Field[]; const empty = all.filter((x) => x.validity.valueMissing).length; setState({ empty, wrong: all.length - empty }); }
+      if (!el.form || !el.validity?.valid) return;
+      // a radio picked answers its whole group, whichever button carried the mark
+      const done = isRadio(el) ? marked(el.form).filter((x) => isRadio(x) && x.name === el.name) : el.classList?.contains("field-bad") ? [el] : [];
+      if (!done.length) return;
+      done.forEach(unmark);
+      const all = marked(el.form);
+      if (!all.length) setState(null);
+      else { const empty = all.filter((x) => x.validity.valueMissing).length; setState({ empty, wrong: all.length - empty }); }
     };
     document.addEventListener("invalid", onInvalid, true);
     document.addEventListener("input", onInput, true);

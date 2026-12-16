@@ -32,7 +32,7 @@ async function main() {
   const model = await prisma.model.findFirstOrThrow();
   const mk = async (tag: string) => {
     const a = await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `SMP-${tag}-${Date.now()}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
-    const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [a.code], kind: "REPAIR", reportedSymptom: "no output" });
+    const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [a.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "no output" });
     await advanceServiceOrder(o.no, "ASSIGNED", md.code, undefined, md.code);
     await receiveEquipment({ serviceOrderNo: o.no, assetCode: a.code, actorCode: md.code, sender: "customer's driver", accessories: "keypad × 1" });
     await createInspection({ serviceOrderNo: o.no, assetCode: a.code, engineerCode: md.code, findings: "IGBT shorted" });

@@ -38,7 +38,8 @@ async function actorOf(code: string) {
 /**
  * A REPAIR order whose INTH shows we cannot repair it ourselves is closed (CANCELLED, reason kept) and a new
  * PARTNER_REPAIR order takes over: the machines, the INTH and ERTH documents with their events, the customer's files,
- * contact and reference. The mode of an order never changes; only before the quote went out and before the lock.
+ * contact and reference. Only before the quote went out and before the lock.
+ * Superseded on the pages by setRepairMode (server/repair-mode.ts, 朱总 2026-12-16): the mode now changes on the same order.
  */
 export async function reopenAsPartner(input: { no: string; actorCode: string; reason: string }) {
   const reason = input.reason.trim();

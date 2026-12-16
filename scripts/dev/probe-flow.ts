@@ -36,7 +36,7 @@ async function main() {
 
   // ── Probe 1: inspect + quote on an order that was never assigned ──
   {
-    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "trips F30001" });
+    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "trips F30001" });
     try {
       await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan dead" });
       await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: part.sku, description: "Fan", qty: 1, unitPrice: 3000 }] });
@@ -47,7 +47,7 @@ async function main() {
 
   // ── Probe 2: margin — quote below cost is accepted silently? ──
   {
-    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "noise" });
+    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "noise" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
     await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "bearing" });
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
@@ -62,7 +62,7 @@ async function main() {
 
   // ── Probe 3: full run, then try to edit after acceptance ──
   {
-    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "overheat" });
+    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "overheat" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
     await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan" });
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
@@ -123,7 +123,7 @@ async function main() {
 
   // ── Probe 4: rejected acceptance → back to repair? ──
   {
-    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "again" });
+    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "again" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
     await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "x" });
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
@@ -151,7 +151,7 @@ async function main() {
 
   // ── Probe 5: customer declines the quote (2026-11-09: its own form, machine back on a DNTH, fee or waiver — probe-decline.ts) ──
   {
-    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "decline" });
+    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "decline" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
     await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, description: "Labour", qty: 1, unitPrice: 1000 }] });
@@ -168,7 +168,7 @@ async function main() {
 
   // ── Probe 6: acceptance with missing documents (no INTH, no RPTH) ──
   {
-    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], kind: "REPAIR", reportedSymptom: "skip" });
+    const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "skip" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
     await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, description: "Labour", qty: 1, unitPrice: 1000 }] });

@@ -25,13 +25,15 @@ import { ORDER_TRANSITIONS, type OrderStatus } from "@/lib/lifecycle";
 import { nextSteps, reportsFor, stepHref, type StepKey } from "@/lib/order-steps";
 import { businessClosureOn } from "@/lib/closure";
 import { pdfAvailable } from "@/server/office";
-import { marginFloor } from "@/server/modes";
-import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, reopenBlocker, billsBeforeTax, simpleFlowAllowed } from "@/lib/modes";
+import { marginFloor, modeRules } from "@/server/modes";
+import { RepairModeBox } from "@/components/RepairModeBox";
+import { isRepairPair, modeChangeState } from "@/server/repair-mode";
+import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, billsBeforeTax, simpleFlowAllowed } from "@/lib/modes";
 import { exportCloseBlockers, incotermLine, missingExportDocs, requiredExportDocs, type TradeTerms } from "@/lib/export";
 import { advanceOpen } from "@/server/export";
 import { invoiceDue, nextMilestone, type ProjectInfo } from "@/lib/project";
 import { declineCloseBlockers, feeTotal, undoDeclineBlocker, type DeclineFee } from "@/lib/decline";
-import { closeDeclinedAction, exportDocAction, reopenAsPartnerAction, undoDeclineAction } from "./actions";
+import { closeDeclinedAction, exportDocAction, undoDeclineAction } from "./actions";
 import { approveMargin } from "@/server/slm";
 import { releaseTerms, termsGuardFor } from "@/server/guardrails";
 import { holdWords } from "@/server/hold-words";
@@ -40,7 +42,6 @@ import { OrderChain } from "@/components/OrderChain";
 import { setOrderSales } from "@/server/payroll";
 
 export const dynamic = "force-dynamic";
-const atts0 = (o: { attachments: unknown }) => (o.attachments as { name: string; url: string; kind: string }[] | null) ?? [];
 
 /**
  * 服务单详情 — wireframe 5. The page shows the order and what has been done; each step is its own form page,
@@ -172,8 +173,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const floor = await marginFloor(order.mode);
   const marginLow = order.marginPct != null && Number(order.marginPct) < floor;
   // 转合作维修 (2026-11-09): a REPAIR order is closed and reopened as 合作维修 — the mode itself never changes.
-  const mayReopen = reopenBlocker(order) === null;
-  const custFiles = atts0(order).filter((a) => ["INQUIRY", "PO"].includes(a.kind));
+  // 谁来修 (朱总 2026-12-16): 维修 ↔ 合作维修 changes on this order until it is invoiced — replaces 转合作维修 (a new order)
+  const [modeSt, floors] = isRepairPair(order.mode) ? await Promise.all([modeChangeState(order.no, me), modeRules()]) : [null, {} as Record<string, number>];
   const canBuy = !order.lockedAt && ["DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS"].includes(order.status);
 
   // One line per document: who, when, what it says, which reports it renders to.
@@ -213,21 +214,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={<span className="font-mono">{order.no}</span>}
         badge={<><Tag>{u(`mode_${order.mode}`)}</Tag><OrderStatusBadge status={order.status} />{billedBeforeAcceptance && <Tag hot>{u("billedNotAccepted")}</Tag>}{declineOpen?.includes("RETURN_DNTH") && <Tag hot>{u("returnPending")}</Tag>}{order.transferredFrom && <Link href={`/service-orders/${order.transferredFrom.no}`} className="text-xs text-blue hover:underline">{u("transferredFrom", { no: order.transferredFrom.no })}</Link>}</>}
         actions={<>
-          {mayReopen && <details className="relative"><summary className={`${btnGhost} cursor-pointer list-none`}>{u("reopenAsPartner")}</summary>
-            <form action={reopenAsPartnerAction.bind(null, order.no)} className="absolute right-0 z-20 mt-1 w-[26rem] space-y-2 rounded-xl border bg-white p-4 text-sm shadow-xl">
-              <div className="text-base font-semibold text-navy">{u("reopenAsPartner")}</div>
-              <p>{u("reopenAsPartnerHint", { no: order.no })}</p>
-              <div className="font-semibold text-navy">{u("carriedOver")}</div>
-              <ul className="space-y-0.5">
-                <li>☑ <b>{t("asset")}</b> <span className="font-mono">{order.assets.map((l) => l.asset.code).join(", ")}</span></li>
-                {order.inspections.length > 0 && <li>☑ <b>{u("linkInspection")}</b> <span className="font-mono">{order.inspections.map((i) => i.no).join(", ")}</span></li>}
-                <li>☑ <b>{u("customerFiles")}</b> {custFiles.length}</li>
-                <li>☑ <b>{u("contactAndRef")}</b> <span className="font-mono">{order.customerRef ?? "—"}</span></li>
-              </ul>
-              <Field label={u("partnerReason")} required><input name="reason" required placeholder={u("partnerReasonPh")} className={inputCls} /></Field>
-              <div className="flex justify-end"><button className={btnPrimary}>{u("reopenAsPartnerGo")}</button></div>
-            </form>
-          </details>}
+          {modeSt && <RepairModeBox st={modeSt} floors={floors} variant="menu" />}
           {allReports.length > 0 && <details className="relative"><summary className={`${btnGhost} cursor-pointer list-none`}>{u((await pdfAvailable()) ? "exportPdf" : "exportWord")} ▾</summary><div className="absolute right-0 z-10 mt-1 flex w-64 flex-col gap-1 rounded-lg border bg-white p-2 text-sm shadow">{allReports.map((r) => <a key={`${r.no}${r.key}`} className="rounded px-2 py-1 hover:bg-tint" href={`/api/documents/${r.no}/render?format=pdf${r.template ? `&template=${r.template}` : ""}`}>{u(r.key)} <span className="font-mono text-xs text-navy/60">{r.no}</span></a>)}</div></details>}
           {/* 签章版 PDF (朱总 2026-12-12): the order's papers with signatures, stamp and verification code */}
           {allReports.length > 0 && (await pdfAvailable()) && <SealMenu reports={allReports} button={btnGhost} />}
@@ -239,6 +226,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       <OrderProgress status={order.status as OrderStatus} declined={!!dec} mode={order.mode} />
       <OrderChain no={order.no} />
       <Flash ok={ok === "quoteNeedsMd" || ok === "quoteNoCost" ? undefined : ok} error={error} />
+      {modeSt && <RepairModeBox st={modeSt} floors={floors} variant="banner" />}
       {ok === "quoteNeedsMd" && <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-navy/40 p-4">
         <div className="w-full max-w-md rounded-xl bg-white p-5 text-sm shadow-xl">
           <h2 className="text-base font-bold text-[#C0392B]">{u("needsMdTitle")}</h2>
@@ -333,6 +321,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
                 <button name="decision" value="APPROVED" className={btnBlue}>{u("marginApprove")}</button>
                 <button name="decision" value="REJECTED" className={btnGhost}>{u("marginReject")}</button>
               </form>)}
+            {/* 选错了模式，MD 批毛利时就地改 (朱总 2026-12-16) */}
+            {modeSt && hasRole(me, "MD") && order.marginApproval === "PENDING" && <div className="mt-2"><RepairModeBox st={modeSt} floors={floors} variant="line" /></div>}
             {!seeCost && order.marginApproval === "PENDING" && <p className="mt-2 rounded-lg border border-[#C0392B] bg-[#FDECEC] p-2 text-sm font-semibold text-[#C0392B]">{u("priceWaitingMd")}</p>}
             {seeCost && order.marginApproval === "PENDING" && !hasRole(me, "MD") && <p className="mt-2 rounded-lg border border-alert bg-alert/10 p-2 text-sm text-alert-ink">{u("marginWaitingMd")}</p>}
             {termsOff.length > 0 && (hasRole(me, "MD")

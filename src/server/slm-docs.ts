@@ -221,6 +221,8 @@ export async function setQuoteLines(input: z.input<typeof QuoteLinesInput>) {
       return { ...l, unitPrice: b ? Number(b.unitPrice) : 0, unitCost: b?.unitCost != null ? Number(b.unitCost) : undefined };
     });
   }
+  // 谁来修 (朱总 2026-12-16): a repair whose mode the system filled in does not go to the customer before a person says who repairs it
+  if (!itemsOnly && !d.hold && (order.mode === "REPAIR" || order.mode === "PARTNER_REPAIR") && !order.modeSetAt && ["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(order.status)) throw new Error(`MODE_NOT_SET:${order.no}`);
   // 国际贸易: an export is zero-rated (src/lib/export.ts — until the accountant says otherwise)
   const vatRate = d.vatRate ?? (order.mode === "INTERNATIONAL_TRADE" ? EXPORT_VAT_RATE : Number(order.entity.vatRate));
   const t = totals(d.lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice })), vatRate);

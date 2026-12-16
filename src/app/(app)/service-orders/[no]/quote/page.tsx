@@ -17,7 +17,9 @@ import { guarded } from "@/lib/action-result";
 import { QuoteSum } from "@/components/QuoteSum";
 import { RevealRows } from "@/components/RevealRows";
 import { Alert, Card, Field, btnGhost, inputCls } from "@/components/ui";
-import { marginFloor } from "@/server/modes";
+import { marginFloor, modeRules } from "@/server/modes";
+import { RepairModeBox } from "@/components/RepairModeBox";
+import { isRepairPair, modeChangeState } from "@/server/repair-mode";
 import { StepPage, loadOrder, num, str } from "../_shell";
 import { advanceOf, CHARGE_KINDS, chargeLabel, INCOTERM_CHARGES, INCOTERMS, incotermLine, type ChargeKind, type TradeTerms } from "@/lib/export";
 import { IncotermNeeds } from "@/components/IncotermNeeds";
@@ -37,6 +39,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const badCost = error?.startsWith("QUOTE_COST_REQUIRED:") || error?.startsWith("QUOTE_EST_REQUIRED:") || error?.startsWith("QUOTE_COST_PENDING:") ? error.split(":")[1].split("、").map(Number) : [];
   const items = !edit && hasRole(me, "ENGINEER") && ["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(order.status);
   const [parts, rate] = await Promise.all([prisma.part.findMany({ orderBy: { sku: "asc" }, take: 500 }), latestRate(order.currency)]);
+  // 谁来修 (朱总 2026-12-16): the mode is on the quote's page, with its floor; one the system filled in is confirmed before the quote goes out
+  const [modeSt, floors] = isRepairPair(order.mode) ? await Promise.all([modeChangeState(order.no, me), modeRules()]) : [null, {} as Record<string, number>];
   // N-41 (MD 2026-11-18 17:02): the cost the system hands a quote is the next batch to go out, first in first out — not
   // the last purchase price. `lastCost` below is that system cost; `batchOf` says which batch it is (for finance and the MD).
   const fifo = await fifoOf(parts.map((p) => p.id));
@@ -154,6 +158,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     <StepPage order={order} title={intl ? <>{u("pfTitle")} {pfDoc ? <span className="font-mono">{pfDoc.no}</span> : null}{terms?.pfRev ? <span className="ml-2 text-base font-semibold text-navy/70">Rev. {terms.pfRev}</span> : null}</> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : !edit && !items ? <>{u("step_quote")} <span className="font-mono">{order.no}</span></> : u("step_quote")}
       extraActions={pfDoc && seePrice ? <a href={`/api/documents/${pfDoc.no}/render?format=pdf`} className={btnGhost}>{u("pfPdf")}</a> : undefined} notice={intl ? (pfOwed ? u("pfOwedNote", { no: pfDoc!.no }) : pfDoc ? u("pfOfferNote", { no: pfDoc.no }) : edit ? u("pfNewNote") : undefined) : undefined} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind={edit || items ? "quote" : undefined} uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (intl ? u(pfDoc ? "pfSaveAgain" : "pfSave") : ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
       {/* 开票前可改价格和成本 (朱总 2026-11-28) */}
+      {modeSt && (modeSt.unset || modeSt.doubt) && modeSt.mayConfirm ? <RepairModeBox st={modeSt} floors={floors} variant="banner" back="quote" /> : modeSt ? <RepairModeBox st={modeSt} floors={floors} variant="line" back="quote" /> : null}
       {order.lockedAt ? <Alert>{u("requoteLocked")}</Alert> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(order.status) ? <Alert>{u("requoteAfterPo")}</Alert> : null}
       {/* whoever may not change the quote reads it: the same form, its fields greyed (朱总 2026-11-30: every role opens the form, not an overview) */}
       <form id="f" action={save}><fieldset disabled={!edit && !items} className="contents">
