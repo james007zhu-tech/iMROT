@@ -4,6 +4,7 @@ import { sessionEmployeeCode } from "@/server/auth";
 import { documentRefusalResponse } from "@/server/api-auth";
 import { sealedPdf, sealedVersion } from "@/server/seal";
 import { asciiFileName } from "@/lib/report-name";
+import { pdfImageResponse, wantsImage } from "@/server/pdf-image";
 
 /**
  * GET /api/documents/:no/sealed?template=30 — the paper with signatures, the company stamp and its verification code,
@@ -28,6 +29,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }
     }
     const r = await sealedPdf(no, code, u.searchParams.get("template") ?? undefined);
     const name = asciiFileName(`${no}_signed_R${r.rev}.pdf`);
+    if (wantsImage(req)) return pdfImageResponse(r.pdf, req, name); // 分享图片 (2026-12-16)
     return new NextResponse(new Uint8Array(r.pdf), { headers: { "content-type": "application/pdf", "content-disposition": `${u.searchParams.get("inline") ? "inline" : "attachment"}; filename="${name}"`, "cache-control": "no-store", "x-seal-code": r.code, "x-seal-rev": String(r.rev), "x-seal-made": r.made ? "1" : "0" } });
   } catch (e) {
     const c = errorCode(e);

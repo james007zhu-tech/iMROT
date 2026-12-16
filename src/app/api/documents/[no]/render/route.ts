@@ -6,6 +6,7 @@ import { documentRefusalResponse, sessionScope } from "@/server/api-auth";
 import { renderDocument } from "@/server/reports";
 import { asciiFileName, downloadFileName } from "@/lib/report-name";
 import { downloadParts, isMainReport } from "@/server/download-name";
+import { pdfImageResponse, wantsImage } from "@/server/pdf-image";
 
 /**
  * GET /api/documents/:no/render?format=pdf|docx&template=09 — fill the DCiT template from event data and download.
@@ -23,7 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }
   let r: Awaited<ReturnType<typeof renderDocument>> | undefined;
   try {
     r = await renderDocument(no, u.searchParams.get("template") ?? undefined, { supplierId: u.searchParams.get("supplier") ?? undefined });
-    const wantPdf = u.searchParams.get("format") === "pdf";
+    const wantPdf = u.searchParams.get("format") === "pdf" || wantsImage(req); // an image is made from the PDF
     const file = wantPdf && r.pdfPath ? r.pdfPath : r.docxPath;
     const ext = file.endsWith(".pdf") ? ".pdf" : ".docx";
     const body = await readFile(file);
@@ -34,6 +35,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }
     const main = isMainReport(parts.type, u.searchParams.get("template"));
     const local = downloadFileName({ no, report: main ? undefined : t.has(`rpt${r.template}`) ? t(`rpt${r.template}`) : r.fileBase.split("_").slice(1).join("-"), party: parts.party, subject: parts.subject }, ext);
     const plain = asciiFileName(main ? local : downloadFileName({ no, report: r.fileBase.split("_").slice(1).join("-"), party: parts.party, subject: parts.subject }, ext));
+    if (wantsImage(req) && ext === ".pdf") return pdfImageResponse(body, req, local); // 分享图片 (2026-12-16)
     return new NextResponse(new Uint8Array(body), {
       headers: {
         "content-type": ext === ".pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
