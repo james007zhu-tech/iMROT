@@ -2,6 +2,7 @@
  * Report generation: a registered document number → the DCiT Word template it belongs to → field values from the
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
+import { customerWhtRate } from "@/lib/wht";
 import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc } from "@/lib/quote-lead";
 import { orderInvoiceRows as invoiceRows, printedRows } from "@/server/quote-rows";
 import { isTestNo } from "@/lib/numbering";
@@ -33,12 +34,8 @@ const TEMPLATE_FILES: Record<string, string> = {
   "28": "28_Subcontract_Dispatch.docx", "29": "29_Subcontract_Return.docx",
 };
 
-/**
- * Withholding tax the customer is expected to deduct from a service / hire-of-work invoice: 3 % when payer and payee
- * are both Thai juristic persons (Revenue Department rate table; confirmed 2026-11-08). Pure sale of goods is not
- * withheld; transport 1 %, advertising 2 %, rent 5 % — a repair with parts supplied is hire of work → 3 %.
- */
-export const WHT_SERVICE_RATE = 0.03;
+// Withholding the customer is expected to deduct from our 请款单: customerWhtRate (src/lib/wht.ts) — 3 % on service / hire
+// of work between Thai juristic persons (Revenue Department rate table; confirmed 2026-11-08), none on a sale of goods.
 const money = (n: unknown) => Number(n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pctLabel = (r: unknown) => `${(Number(r) * 100).toFixed(2).replace(/\.?0+$/, "")}%`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -383,12 +380,15 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const vat = iv.taxInvoice ? Number(iv.taxInvoice.vatAmount) : round2(subtotal * vatRate);
       const total = Number(iv.amountDue);
       const settled = round2(iv.receipts.filter((r) => !r.voidedAt).reduce((s, r) => s + Number(r.settledAmount), 0));
-      const wht = settled ? 0 : round2(subtotal * WHT_SERVICE_RATE);
+      const whtRate = customerWhtRate(o!.mode); // 国内贸易卖货不扣 (朱总 2026-12-17)
+      const wht = settled || !whtRate ? 0 : round2(subtotal * whtRate);
       const lf = tiLines(lines);
       return { template: "21", values: { ...common, ISSUE_DATE: d(iv.issuedAt), DUE_DATE: d(iv.dueAt ?? addDays(iv.issuedAt, c.paymentTermDays)), TAX_INVOICE_NO: iv.taxInvoice?.no ?? "—", REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : ""].filter(Boolean).join("\n"),
         BILL_TO: c.name, BILL_BRANCH: [o!.plant?.name, c.branchCode ? `branch ${c.branchCode}` : ""].filter(Boolean).join(", "), BILL_ADDRESS: c.billingAddress ?? c.addressEn ?? c.addressLocal ?? "", CUSTOMER_TAX_ID: c.taxId ?? "", ATTN: "Accounts Payable",
         L_NO: lf.L_NO, L_DESC: lines.map((l) => l.descriptionEn ?? l.description ?? l.descriptionLocal ?? ""), L_QTY: lf.L_QTY, L_PRICE: lf.L_PRICE, L_AMOUNT: lf.L_AMOUNT,
-        SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), INVOICE_TOTAL: money(total), SETTLED_TO_DATE: money(settled), WHT_LABEL: wht ? `${pctLabel(WHT_SERVICE_RATE)} on ${money(subtotal)}` : "", WHT_AMOUNT: wht ? `(${money(wht)})` : money(0), CURRENCY: iv.currency, AMOUNT_PAYABLE: money(round2(total - settled - wht)),
+        SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), INVOICE_TOTAL: money(total), SETTLED_TO_DATE: money(settled), WHT_LABEL: wht ? `${pctLabel(whtRate)} on ${money(subtotal)}` : "",
+        // the 50 ทวิ certificate is asked for only where tax is withheld (not on a sale of goods)
+        WHT_CERT_EN: whtRate ? " and the withholding tax certificate (50 ทวิ)" : "", WHT_CERT_TH: whtRate ? "พร้อมหนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) " : "", WHT_AMOUNT: wht ? `(${money(wht)})` : money(0), CURRENCY: iv.currency, AMOUNT_PAYABLE: money(round2(total - settled - wht)),
         BANK_LINES: bankLines(e.bankDetails as BankDetails | null, iv.currency), ACCOUNTS_EMAIL: e.email ?? "", TAX_INVOICE_NOTE_TH: iv.taxInvoice ? `ใบแจ้งหนี้นี้ไม่ใช่ใบกำกับภาษี ใบกำกับภาษีคือ ${iv.taxInvoice.no} ที่แนบมาด้วย` : "", TAX_INVOICE_NOTE_EN: iv.taxInvoice ? `This invoice is not a tax invoice; the tax invoice is ${iv.taxInvoice.no}, attached.` : "",
         PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "" } };
     }
