@@ -1,3 +1,4 @@
+import { prisma } from "@/lib/db";
 /**
  * /api/agent/v1 — how a 硅基员工 outside the system (a Grok bot) works in DCiT OS with its own key (src/server/agent-keys.ts).
  * It gets exactly what its employee file allows: the assistant's look-ups (scoped and masked by the role, as for a person
@@ -33,7 +34,7 @@ export async function callTool(who: AgentWho, name: string, input: Record<string
   if (read) return { tool: name, result: await read.run(input, { employeeCode: who.code, me: { id: who.id, role: who.role }, locale: "en" }) };
   const act = ACTION_TOOLS.find((t) => t.name === name);
   if (!act) throw new Error(`AGENT_UNKNOWN_TOOL:${name}`);
-  if (act.tier === "confirm") throw new Error(`AGENT_NEEDS_PERSON:${name}`);
+  if (act.tier === "confirm") { await prisma.auditLog.create({ data: { actorId: who.id, action: "AGENT_NEEDS_PERSON", target: name } }).catch(() => {}); throw new Error(`AGENT_NEEDS_PERSON:${name}`); } // counted on the bot's file (2026-12-19)
   const r = await runAction(name, input, { employeeCode: who.code });
   return { tool: name, result: r };
 }

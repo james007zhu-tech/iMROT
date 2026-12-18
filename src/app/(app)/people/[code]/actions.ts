@@ -86,3 +86,24 @@ export async function changeKind(code: string, f: FormData) {
     return { ok: "kindChanged", to: `/people/${r.code}` };
   }, back(code));
 }
+
+/** 硅基员工档案 (朱总 2026-12-19): the bot's own short file — identity, owner, scope, platform, where its data goes. */
+export async function saveSilicon(code: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee();
+    const { updateSiliconFile } = await import("@/server/opd");
+    const s = (k: string) => String(f.get(k) ?? "").trim();
+    await updateSiliconFile({ actorCode: me.code, code, name: s("name"), position: s("position"), role: s("role") as "SALES", extraRoles: f.getAll("extraRoles").map(String) as "SALES"[], ownerCode: s("ownerCode"), joinedAt: s("joinedAt") ? new Date(`${s("joinedAt")}T00:00:00+07:00`) : null, locale: s("locale") || undefined, scope: s("scope"), platform: s("platform"), dataTo: s("dataTo") });
+    return "saved";
+  }, back(code));
+}
+/** 在岗 / 暂停 / 停用 — the MD's three buttons on a bot's file. */
+export async function siliconState(code: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee();
+    const { setAgentState } = await import("@/server/agent-keys");
+    const to = String(f.get("to")) as "ON" | "PAUSED" | "OFF";
+    await setAgentState({ actorCode: me.code, code, to, note: String(f.get("note") ?? "") });
+    return to === "ON" ? "agentOn" : to === "PAUSED" ? "agentPaused" : "agentOff";
+  }, back(code));
+}

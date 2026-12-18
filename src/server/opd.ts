@@ -129,6 +129,9 @@ export async function updateEmployee(input: { actorCode: string; code: string; r
   const profile = ProfileInput.parse(input);
   const contacts = OwnContactInput.parse(input);
   const { managerCode, ...p } = profile;
+  // 硅基员工 (朱总 2026-12-16): never somebody's manager, never an approver
+  if (managerCode && (await prisma.employee.findUnique({ where: { code: managerCode }, select: { kind: true } }))?.kind === "SILICON") throw new Error("MANAGER_CARBON_ONLY");
+  if (input.approver && (await prisma.employee.findUnique({ where: { code: input.code }, select: { kind: true } }))?.kind === "SILICON") throw new Error("SILICON_NO_APPROVER");
   return prisma.$transaction(async (tx) => {
     const cur = await tx.employee.findUniqueOrThrow({ where: { code: input.code } });
     const atts = input.attachments?.length ? ([...((cur.attachments as unknown[] | null) ?? []), ...input.attachments] as Prisma.InputJsonValue) : undefined;
@@ -363,5 +366,24 @@ export async function changeOwnPassword(actorCode: string, current: string, next
     await tx.employee.update({ where: { id: actor.id }, data: { passwordHash: hashPassword(next), passwordChangedAt: new Date() } });
     await tx.passwordReset.deleteMany({ where: { employeeId: actor.id, usedAt: null } }); // an open reset link is for the old password
     await audit(actor.id, "PASSWORD_CHANGE", actor.code, { by: "self" }, tx);
+  });
+}
+
+/** 硅基员工档案 (朱总 2026-12-19): the few things a bot's file holds — by the MD. The owner (负责人) is a carbon employee and is required. */
+export async function updateSiliconFile(input: { actorCode: string; code: string; name: string; position?: string; role: (typeof STAFF_ROLES)[number]; extraRoles: (typeof STAFF_ROLES)[number][]; ownerCode: string; joinedAt?: Date | null; locale?: string; scope?: string; platform?: string; dataTo?: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD")) throw new Error("MD_ONLY");
+  const e = await prisma.employee.findUniqueOrThrow({ where: { code: input.code } });
+  if (e.kind !== "SILICON") throw new Error("NOT_FOUND");
+  if (!input.name?.trim()) throw new Error("NAME_REQUIRED");
+  if (input.role === "MD" || input.extraRoles.includes("MD" as never)) throw new Error("SILICON_NOT_MD");
+  const owner = input.ownerCode ? await prisma.employee.findUnique({ where: { code: input.ownerCode }, select: { id: true, kind: true, active: true } }) : null;
+  if (!owner) throw new Error("AGENT_OWNER_REQUIRED");
+  if (owner.kind !== "CARBON" || !owner.active) throw new Error("MANAGER_CARBON_ONLY");
+  const t = (v?: string) => v?.trim().slice(0, 300) || null;
+  const data = { name: input.name.trim(), nameLocal: null, position: t(input.position), role: input.role, extraRoles: input.extraRoles.filter((x) => x !== input.role), managerId: owner.id, joinedAt: input.joinedAt ?? e.joinedAt, locale: input.locale ?? e.locale, agentScope: t(input.scope), agentPlatform: t(input.platform), agentDataTo: t(input.dataTo), approver: false };
+  await prisma.$transaction(async (tx) => {
+    await tx.employee.update({ where: { id: e.id }, data });
+    await audit(actor.id, "AGENT_FILE", e.code, { role: data.role, extraRoles: data.extraRoles, owner: input.ownerCode, scope: data.agentScope, platform: data.agentPlatform, dataTo: data.agentDataTo }, tx);
   });
 }

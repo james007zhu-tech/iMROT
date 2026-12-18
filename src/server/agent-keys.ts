@@ -72,12 +72,47 @@ export type AgentWho = { id: string; code: string; name: string; role: string; e
 export async function agentFromRequest(req: Request): Promise<{ who: AgentWho } | { error: string; status: number }> {
   const m = /^Bearer\s+(dk_[A-Za-z0-9_]{20,120})\s*$/.exec(req.headers.get("authorization") ?? "");
   if (!m) return { error: "AGENT_KEY_MISSING", status: 401 };
-  const k = await prisma.agentKey.findUnique({ where: { hash: hash(m[1]) }, include: { employee: { select: { id: true, code: true, name: true, role: true, extraRoles: true, position: true, active: true, kind: true } } } });
+  const k = await prisma.agentKey.findUnique({ where: { hash: hash(m[1]) }, include: { employee: { select: { id: true, code: true, name: true, role: true, extraRoles: true, position: true, active: true, kind: true, agentPausedAt: true } } } });
   if (!k || k.revokedAt) return { error: "AGENT_KEY_UNKNOWN", status: 401 };
   if (!k.employee.active || k.employee.kind !== "SILICON") return { error: "AGENT_KEY_INACTIVE", status: 403 };
+  if (k.employee.agentPausedAt) return { error: "AGENT_PAUSED", status: 403 }; // 暂停 (2026-12-19): the key and the file stay, the bot waits
   if (tooFast(k.id)) return { error: "AGENT_TOO_FAST", status: 429 };
   // the count is a hint for the MD's page; a lost update under load does not matter
   void prisma.agentKey.update({ where: { id: k.id }, data: { lastUsedAt: new Date(), useCount: { increment: 1 } } }).catch(() => {});
-  const { active: _a, kind: _k, ...e } = k.employee;
+  const { active: _a, kind: _k, agentPausedAt: _p, ...e } = k.employee;
   return { who: { ...e, keyId: k.id } };
+}
+
+// ───────────── 硅基员工档案 (朱总 2026-12-19) ─────────────
+
+/** 在岗 ↔ 暂停 ↔ 停用, by the MD. 暂停: the key is refused, everything stays. 停用: the key ends, the file stays, a reason is written. */
+export async function setAgentState(input: { actorCode: string; code: string; to: "ON" | "PAUSED" | "OFF"; note?: string }) {
+  const a = await md(input.actorCode);
+  const e = await prisma.employee.findUniqueOrThrow({ where: { code: input.code } });
+  if (e.kind !== "SILICON" || e.code === MANGO_CODE) throw new Error("AGENT_KEY_SILICON_ONLY");
+  const note = input.note?.trim().slice(0, 300) || null;
+  if (input.to === "OFF" && !note) throw new Error("AGENT_OFF_REASON");
+  await prisma.$transaction(async (tx) => {
+    if (input.to === "OFF") {
+      await tx.agentKey.updateMany({ where: { employeeId: e.id, revokedAt: null }, data: { revokedAt: new Date(), revokedBy: a.code, revokeNote: "switched off" } });
+      await tx.employee.update({ where: { id: e.id }, data: { active: false, agentOffReason: note, agentPausedAt: null, agentPauseNote: null } });
+    } else if (input.to === "PAUSED") await tx.employee.update({ where: { id: e.id }, data: { agentPausedAt: new Date(), agentPauseNote: note } });
+    else await tx.employee.update({ where: { id: e.id }, data: { active: true, agentPausedAt: null, agentPauseNote: null, agentOffReason: null } });
+    await audit(a.id, "AGENT_STATE", e.code, { to: input.to, note }, tx);
+  });
+}
+
+/** What the system knows of a bot's work: this month's actions, what it was refused, its last 20 actions, the changes to its file. */
+export async function agentWork(employeeId: string, code: string) {
+  const now = new Date(), from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 7 * 3600_000);
+  const day = new Date(now.getTime() + 7 * 3600_000); day.setUTCHours(0, 0, 0, 0); const today = new Date(day.getTime() - 7 * 3600_000);
+  const [month, todayN, refused, orders, last, changes] = await Promise.all([
+    prisma.auditLog.count({ where: { actorId: employeeId, at: { gte: from }, action: { not: "AGENT_NEEDS_PERSON" } } }),
+    prisma.auditLog.count({ where: { actorId: employeeId, at: { gte: today }, action: { not: "AGENT_NEEDS_PERSON" } } }),
+    prisma.auditLog.count({ where: { actorId: employeeId, at: { gte: from }, action: "AGENT_NEEDS_PERSON" } }),
+    prisma.auditLog.findMany({ where: { actorId: employeeId, at: { gte: from }, target: { startsWith: "QT" } }, distinct: ["target"], select: { target: true }, take: 500 }),
+    prisma.auditLog.findMany({ where: { actorId: employeeId }, orderBy: { at: "desc" }, take: 20, select: { at: true, action: true, target: true } }),
+    prisma.auditLog.findMany({ where: { target: code, action: { in: ["EMPLOYEE_CREATE", "EMPLOYEE_UPDATE", "EMPLOYEE_KIND", "AGENT_KEY_ISSUED", "AGENT_KEY_REVOKED", "AGENT_STATE", "AGENT_FILE"] } }, orderBy: { at: "desc" }, take: 15, select: { at: true, action: true, detail: true, actor: { select: { code: true, name: true } } } }),
+  ]);
+  return { month, today: todayN, refused, orders: orders.length, last, changes };
 }

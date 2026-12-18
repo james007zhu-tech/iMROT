@@ -183,6 +183,14 @@ model Employee {
   repairJobs         RepairJob[]
   documents          Document[]
   dashboards         Dashboard[]
+  /// 硅基员工档案 (朱总 2026-12-16 / 12-19): what a bot's file is about — whom it works for (managerId = 负责人, a carbon employee),
+  /// what it covers, what it runs on and where the data it sees goes, and whether it is at work (在岗 / 暂停 / 停用 = active false + reason)
+  agentScope         String?
+  agentPlatform      String?
+  agentDataTo        String?
+  agentPausedAt      DateTime?
+  agentPauseNote     String?
+  agentOffReason     String?
   auditLogs          AuditLog[]
   deliveries         DeliveryNote[]
   marginApprovals    ServiceOrder[]         @relation("MarginApprover")

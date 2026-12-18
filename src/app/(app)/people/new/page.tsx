@@ -23,7 +23,7 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
   const me = await currentEmployee();
   if (!can.staff(me)) redirect("/no-access?roles=MD%20/%20HR");
   const [t, c, r] = await Promise.all([getTranslations("ui"), getTranslations("common"), getTranslations("role")]);
-  const [entities, managers] = await Promise.all([prisma.legalEntity.findMany({ orderBy: { createdAt: "asc" } }), prisma.employee.findMany({ where: { active: true }, orderBy: { code: "asc" }, select: { code: true, name: true } })]);
+  const [entities, managers] = await Promise.all([prisma.legalEntity.findMany({ orderBy: { createdAt: "asc" } }), prisma.employee.findMany({ where: { active: true, kind: "CARBON" }, orderBy: { code: "asc" }, select: { code: true, name: true } })]);
   async function save(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -35,6 +35,41 @@ export default async function NewEmployee({ searchParams }: { searchParams: Prom
       return { ok: e.code, to: `/people/${e.code}` };
     }, "/people/new");
   }
+  // 新建硅基员工 (朱总 2026-12-16 第六节): four things — name, role, owner, how it comes in (a work key, made on its file) — and its scope
+  async function saveBot(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee();
+      if (!hasRole(me, "MD")) throw new Error("MD_ONLY");
+      const s = (k: string) => String(f.get(k) ?? "").trim();
+      if (!s("ownerCode")) throw new Error("AGENT_OWNER_REQUIRED");
+      const e = await createEmployee({ actorCode: me.code, entityCode: s("entityCode"), name: s("name"), role: s("role") as "SALES", kind: "SILICON", position: s("position") || undefined, joinedAt: new Date() } as never);
+      const { updateSiliconFile } = await import("@/server/opd");
+      await updateSiliconFile({ actorCode: me.code, code: e.code, name: s("name"), position: s("position"), role: s("role") as "SALES", extraRoles: [], ownerCode: s("ownerCode"), scope: s("scope"), platform: s("platform"), dataTo: s("dataTo") });
+      return { ok: e.code, to: `/people/${e.code}` };
+    }, "/people/new?kind=silicon");
+  }
+  if (silicon) return (
+    <div className="space-y-4">
+      <PageHeader back={{ href: "/people?kind=silicon", label: t("backToEmployees") }} title={t("newSilicon")} actions={<><Link href="/people?kind=silicon" className={btnGhost}>{c("cancel")}</Link><button form="f" className={btnPrimary}>{c("save")}</button></>} />
+      <Flash error={error} />
+      <form id="f" action={saveBot} data-nodraft autoComplete="off">
+        <Card title={t("sfIdentity")} accent>
+          <input type="hidden" name="entityCode" value={entities[0]?.code ?? ""} />
+          <Grid>
+            <Field label={c("name")} required><input name="name" required className={inputCls} /></Field>
+            <Field label={c("role")} required><select name="role" defaultValue="SALES" className={inputCls}>{(["SALES", "ENGINEER", "PURCHASING", "FINANCE", "HR"] as const).map((x) => <option key={x} value={x}>{r(x)}</option>)}</select></Field>
+            <Field label={t("sfOwner")} required><select name="ownerCode" required defaultValue="" className={inputCls}><option value="" disabled>—</option>{managers.map((m) => <option key={m.code} value={m.code}>{m.code} · {m.name}</option>)}</select></Field>
+            <Field label={t("empPosition")}><input name="position" placeholder={t("sfPositionPh")} className={inputCls} /></Field>
+            <Field label={t("sfScope")}><input name="scope" placeholder={t("sfScopePh")} className={inputCls} /></Field>
+            <Field label={t("sfPlatform")}><input name="platform" placeholder={t("sfPlatformPh")} className={inputCls} /></Field>
+            <div className="md:col-span-2"><Field label={t("sfDataTo")}><input name="dataTo" placeholder={t("sfDataToPh")} className={inputCls} /></Field></div>
+          </Grid>
+          <p className="mt-2 text-xs text-navy/70">{t("sfNewHelp")}</p>
+        </Card>
+      </form>
+    </div>
+  );
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/people", label: t("backToEmployees") }} title={t("newEmployee")}

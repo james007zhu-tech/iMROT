@@ -29,8 +29,17 @@ export default async function People({ searchParams }: { searchParams: Promise<{
   const [t, c, r] = await Promise.all([getTranslations("ui"), getTranslations("common"), getTranslations("role")]);
   const employees = await prisma.employee.findMany({
     where: { kind, ...(all ? {} : { OR: [{ active: true }, { code: MANGO_CODE }] }) }, orderBy: so.orderBy, // 芒果 never signs in (active: false) but is at work
-    include: { entity: true, credentials: { where: { expiresAt: { not: null } } }, reviews: { orderBy: { reviewedAt: "desc" }, take: 1 } },
+    include: { entity: true, manager: { select: { name: true } }, credentials: { where: { expiresAt: { not: null } } }, reviews: { orderBy: { reviewedAt: "desc" }, take: 1 } },
   });
+  // 硅基列表 (朱总 2026-12-19): key, today's work and the last action — what one manages about a bot
+  const bots = new Map<string, { key: string | null; today: number; last: Date | null }>();
+  if (kind === "SILICON") {
+    const dayStart = new Date(Date.now() + 7 * 3600_000); dayStart.setUTCHours(0, 0, 0, 0); const from = new Date(dayStart.getTime() - 7 * 3600_000);
+    for (const e of employees) {
+      const [k, today, last] = await Promise.all([prisma.agentKey.findFirst({ where: { employeeId: e.id, revokedAt: null }, select: { prefix: true } }), prisma.auditLog.count({ where: { actorId: e.id, at: { gte: from }, action: { not: "AGENT_NEEDS_PERSON" } } }), prisma.auditLog.findFirst({ where: { actorId: e.id }, orderBy: { at: "desc" }, select: { at: true } })]);
+      bots.set(e.id, { key: k?.prefix ?? null, today, last: last?.at ?? null });
+    }
+  }
   const counts = Object.fromEntries((await prisma.employee.groupBy({ by: ["kind"], where: { OR: [{ active: true }, { code: MANGO_CODE }] }, _count: true })).map((g) => [g.kind, g._count])) as Record<string, number>; // the same people as the list: 芒果 counts
   const now = new Date();
   const status = (e: (typeof employees)[number]) => e.code === MANGO_CODE ? <Tag>{t("empAgent")}</Tag> : e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
@@ -43,7 +52,22 @@ export default async function People({ searchParams }: { searchParams: Promise<{
         {(["CARBON", "SILICON"] as const).map((x) => <Link key={x} href={qs({ kind: x })} aria-current={x === kind ? "page" : undefined} className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg border px-4 text-sm font-semibold ${x === kind ? "border-navy bg-navy text-white" : "border-navy/30 bg-white text-navy hover:bg-tint"}`}>{t(x === "CARBON" ? "kindCarbon" : "kindSilicon")} <span className="font-mono text-xs opacity-80">{x === "CARBON" ? "ECTH" : "ESTH"}</span> <span className="text-xs opacity-80">{counts[x] ?? 0}</span></Link>)}
       </div>
       {kind === "SILICON" ? <p className="text-xs text-slate">{t("kindSiliconHint")}</p> : null}
-      <div className="rounded-xl border bg-white p-2">
+      {kind === "SILICON" ? <div className="rounded-xl border bg-white p-2">
+        <Table head={[so.th("code", c("code")), so.th("name", c("name")), `${c("role")} · ${t("sfScope")}`, t("sfOwner"), t("sfAccess"), t("sfKeyCol"), t("sfTodayCol"), t("sfLastCol"), c("status")]}>
+          {employees.map((e) => { const x = bots.get(e.id); const mango = e.code === MANGO_CODE; return (
+            <tr key={e.id}>
+              <td><Link href={`/people/${e.code}`} className="font-mono text-blue hover:underline">{e.code}</Link></td>
+              <td>{e.name}</td>
+              <td>{[e.role, ...e.extraRoles].map((y) => r(y)).join(" + ")}{e.agentScope || e.position ? <span className="block text-xs text-navy/70">{e.agentScope ?? e.position}</span> : null}</td>
+              <td>{e.manager ? e.manager.name : <Tag hot>{t("sfOwnerMissing")}</Tag>}</td>
+              <td className="text-xs">{mango ? t("sfAccessInside") : t("sfAccessKey")}</td>
+              <td className="text-xs">{mango ? "—" : x?.key ? <span className="font-mono">{x.key}…</span> : <Tag hot>{t("sfNoKey")}</Tag>}</td>
+              <td className="tabular-nums">{x?.today ?? 0}</td>
+              <td className="whitespace-nowrap text-xs">{x?.last ? localIso(x.last)!.replace("T", " ").slice(5, 16) : "—"}</td>
+              <td>{mango ? <Tag>{t("empAgent")}</Tag> : !e.active ? <Tag hot>{t("siliconOff")}</Tag> : e.agentPausedAt ? <Tag hot>{t("sfPaused")}</Tag> : <Tag>{t("siliconOn")}</Tag>}</td>
+            </tr>); })}
+        </Table>
+      </div> : <div className="rounded-xl border bg-white p-2">
         <Table head={[so.th("code", c("code")), so.th("name", c("name")), so.th("role", c("role")), t("legalEntity"), so.th("joined", t("joinedAt")), t("empContactsShort"), t("empCredentialExpiry"), t("empLatestReview"), c("status")]}>
           {employees.map((e) => {
             const alerts = credentialAlerts(e.credentials, now);
@@ -73,7 +97,7 @@ export default async function People({ searchParams }: { searchParams: Promise<{
             );
           })}
         </Table>
-      </div>
+      </div>}
       <p className="text-xs text-navy/60">{t("empListNote")}</p>
     </div>
   );

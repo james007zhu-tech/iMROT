@@ -11,6 +11,7 @@ import { guarded } from "@/lib/action-result";
 import { maskEmail, maskLogin, maskName, maskPhone } from "@/lib/mask";
 import { maskAmount, statutoryFor } from "@/lib/payroll";
 import { Flash } from "@/components/Flash";
+import { SiliconFile } from "./SiliconFile";
 import { FormMemory } from "@/components/FormMemory";
 import { UploadRecognize } from "@/components/UploadRecognize";
 import { RevealRows } from "@/components/RevealRows";
@@ -37,8 +38,10 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
   const self = me.code === code;
   const e = await getEmployeeFile(me, code);
   if (!e) notFound();
+  // 硅基员工 (朱总 2026-12-19): its own short file — none of the carbon file's passport, tax, salary or contact blocks
+  if (e.kind === "SILICON") return <SiliconFile e={e} me={me} ok={ok} error={error} />;
   const [t, c, r] = await Promise.all([getTranslations("ui"), getTranslations("common"), getTranslations("role")]);
-  const managers = md ? await prisma.employee.findMany({ where: { active: true, NOT: { code } }, orderBy: { code: "asc" }, select: { code: true, name: true } }) : [];
+  const managers = md ? await prisma.employee.findMany({ where: { active: true, kind: "CARBON", NOT: { code } }, orderBy: { code: "asc" }, select: { code: true, name: true } }) : [];
   const open = self || (await revealActive(code));
   const show = (v: string | null | undefined, kind: "phone" | "email" | "login" | "name" | "text") => (open ? v ?? "" : kind === "phone" ? maskPhone(v) : kind === "email" ? maskEmail(v) : kind === "login" ? maskLogin(v) : kind === "name" ? maskName(v) : v ? "••••" : "");
   const now = new Date();
@@ -48,7 +51,7 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
   const salaries = await salaryHistory(me, e.id);
   const otLines = md ? await overtimeLinesOf(e.id) : [];
 
-  const silicon = e.kind === "SILICON";
+  const silicon = false as boolean; // a silicon file never gets here (SiliconFile above)
   // 硅基员工 (朱总 2026-12-16): 芒果 works inside the system and never signs in (active: false) — at work, not 已离职; a bot that is off is 停用
   const status = silicon ? (e.code === MANGO_CODE ? <Tag>{t("empAgent")}</Tag> : e.active ? <Tag>{t("siliconOn")}</Tag> : <Tag hot>{t("siliconOff")}</Tag>) : e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   const tabs = [["basic", t("empBasic")], ["contacts", t("empContacts")], ["career", t("empCareerAndCredentials")], ...(md ? [["salary", t("empSalary")]] : []), ["reviews", t("empReviews")], ["account", t("empAccount")], ["files", t("attachments")]] as const;
@@ -57,11 +60,11 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
   return (
     <div className="space-y-4">
       <PageHeader back={md ? { href: "/people", label: t("backToEmployees") } : undefined} title={<><span className="font-mono">{e.code}</span> <span className="font-normal">· {e.name}{e.nameLocal ? ` ${e.nameLocal}` : ""}</span></>}
-        badge={<><Tag hot={e.kind === "SILICON"}>{t(e.kind === "SILICON" ? "kindSilicon" : "kindCarbon")}</Tag>{[e.role, ...e.extraRoles].map((x) => <Tag key={x}>{r(x)}</Tag>)}{e.approver && <Tag>{t("approverTag")}</Tag>}<Tag>{e.entity.code}</Tag>{status}</>}
+        badge={<><Tag hot={silicon}>{t(silicon ? "kindSilicon" : "kindCarbon")}</Tag>{[e.role, ...e.extraRoles].map((x) => <Tag key={x}>{r(x)}</Tag>)}{e.approver && <Tag>{t("approverTag")}</Tag>}<Tag>{e.entity.code}</Tag>{status}</>}
         actions={<>{(self || md) && <Link href="/people/overtime" className={btnGhost}>{t("overtime")}</Link>}{revealForm}{md ? <button form="f" className={btnPrimary}>{c("save")}</button> : <button form="own" className={btnPrimary}>{t("empSaveContacts")}</button>}</>} />
       <Flash ok={ok === "revealed" ? t("revealedFor5") : ok === "saved" ? c("saved") : ok === "kindChanged" ? t("kindChanged", { code: e.code }) : ok} error={error} />
       {e.formerCode ? <p className="text-xs text-slate" data-former-code>{t("empFormerCode", { code: e.formerCode })}</p> : null}
-      {isMd && !self ? <details className="rounded-lg border border-navy/15 bg-white px-3 py-2 text-sm" data-kind-change><summary className="cursor-pointer text-navy/80">{t("kindChange")}</summary><form action={changeKind.bind(null, e.code)} className="mt-2 flex flex-wrap items-center gap-2"><input type="hidden" name="kind" value={e.kind === "SILICON" ? "CARBON" : "SILICON"} /><span className="text-xs text-slate">{t(e.kind === "SILICON" ? "kindToCarbonHint" : "kindToSiliconHint")}</span><button className={btnGhost}>{t(e.kind === "SILICON" ? "kindToCarbon" : "kindToSilicon")}</button></form></details> : null}
+      {isMd && !self ? <details className="rounded-lg border border-navy/15 bg-white px-3 py-2 text-sm" data-kind-change><summary className="cursor-pointer text-navy/80">{t("kindChange")}</summary><form action={changeKind.bind(null, e.code)} className="mt-2 flex flex-wrap items-center gap-2"><input type="hidden" name="kind" value={silicon ? "CARBON" : "SILICON"} /><span className="text-xs text-slate">{t(silicon ? "kindToCarbonHint" : "kindToSiliconHint")}</span><button className={btnGhost}>{t(silicon ? "kindToCarbon" : "kindToSilicon")}</button></form></details> : null}
       {(alerts.length > 0 || due) && (
         <Alert>
           {alerts.map((a) => <span key={a.id} className="mr-3">{t(`cred_${a.kind}`)}{a.number ? ` ${show(a.number, "login")}` : ""} {a.days! < 0 ? t("empExpired") : t("empExpiresInDays", { n: a.days! })} ({day(a.expiresAt)})</span>)}
