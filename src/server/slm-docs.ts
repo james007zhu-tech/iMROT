@@ -510,8 +510,11 @@ export async function recordAcceptance(input: z.input<typeof AcceptanceInput>, p
     }
     const ev = await acceptEvidence(order);
     if (!ev) throw new Error(isTradeMode(order.mode) ? `TRADE_NEEDS_SIGNED_DN:${order.no}` : `ACCEPT_NEEDS_SHEET:${order.no}`);
+    // 合作维修 (朱总 2026-12-18): what is missing (INTH, POTH, OBTH, IBTH, the retest, ERTH, DNTH) is said on the page in yellow and
+    // can follow later — it does not stop the acceptance. Written down with the acceptance, so the gap is on record.
     const missing = await missingForAcceptance(order.no);
-    if (missing.length) throw new Error(`ACCEPTANCE_INCOMPLETE:${missing.join(",")}`);
+    if (missing.length && order.mode !== "PARTNER_REPAIR") throw new Error(`ACCEPTANCE_INCOMPLETE:${missing.join(",")}`);
+    if (missing.length) await audit(actor.id, "ACCEPTED_WITH_GAPS", order.no, { missing });
   }
 
   return prisma.$transaction(async (tx) => {
@@ -714,16 +717,23 @@ export async function suggestPrice(input: { no: string; actorCode: string; note:
  *   贸易 — a delivery note of the order signed by the customer (签收即验收, v3 P2-03);
  *   维修 / 维保 / 合作维修 / 项目 — the customer's signed acceptance sheet, uploaded to the order.
  * null = there is none: the order cannot be accepted, and one already accepted is not a candidate for invoicing.
+ * 签收即验收 (朱总 2026-12-18): for a customer that does not ask for an acceptance of its own (Customer.separateAcceptance),
+ * the signed delivery note counts for every kind of business, and where nothing was signed on paper (work on site) the
+ * acceptance stands as recorded — kind "RECORDED"; the sheet can still be uploaded later.
  */
 export type AcceptSheet = { sheetId: string; files: { name: string; url: string }[]; by: string; at: string; orders: string[]; portal?: { contactId: string; name: string } };
-export async function acceptEvidence(order: { id: string; no: string; mode: string | null; acceptSheet?: unknown }): Promise<null | { kind: "DN"; no: string; href: string; by: string | null; at: Date | null } | { kind: "SHEET"; href: string; name: string; by: string; at: string; orders: string[] } | { kind: "PORTAL"; href: string; name: string; at: string }> {
+export async function acceptEvidence(order: { id: string; no: string; mode: string | null; acceptSheet?: unknown }): Promise<null | { kind: "DN"; no: string; href: string; by: string | null; at: Date | null } | { kind: "SHEET"; href: string; name: string; by: string; at: string; orders: string[] } | { kind: "PORTAL"; href: string; name: string; at: string } | { kind: "RECORDED"; href: string }> {
   if (isTradeMode(order.mode)) {
     const dn = await prisma.deliveryNote.findFirst({ where: { serviceOrderId: order.id, status: "SIGNED" }, orderBy: { signedAt: "desc" }, select: { no: true, signedBy: true, signedAt: true } });
     return dn ? { kind: "DN", no: dn.no, href: `/service-orders/${order.no}/deliver/${dn.no}`, by: dn.signedBy, at: dn.signedAt } : null;
   }
   const sh = (order.acceptSheet === undefined ? (await prisma.serviceOrder.findUnique({ where: { id: order.id }, select: { acceptSheet: true } }))?.acceptSheet : order.acceptSheet) as AcceptSheet | null;
   if (sh?.portal && !sh.files?.length) return { kind: "PORTAL", href: `/service-orders/${order.no}/accept`, name: sh.portal.name, at: sh.at }; // the customer confirmed in the portal
-  return sh?.files?.length ? { kind: "SHEET", href: sh.files[0].url, name: sh.files[0].name, by: sh.by, at: sh.at, orders: sh.orders ?? [] } : null;
+  if (sh?.files?.length) return { kind: "SHEET", href: sh.files[0].url, name: sh.files[0].name, by: sh.by, at: sh.at, orders: sh.orders ?? [] };
+  const own = await prisma.serviceOrder.findUnique({ where: { id: order.id }, select: { customer: { select: { separateAcceptance: true } } } });
+  if (own?.customer.separateAcceptance) return null;
+  const dn = await prisma.deliveryNote.findFirst({ where: { serviceOrderId: order.id, status: "SIGNED" }, orderBy: { signedAt: "desc" }, select: { no: true, signedBy: true, signedAt: true } });
+  return dn ? { kind: "DN", no: dn.no, href: `/service-orders/${order.no}/deliver/${dn.no}`, by: dn.signedBy, at: dn.signedAt } : { kind: "RECORDED", href: `/service-orders/${order.no}/accept` };
 }
 /**
  * Upload the customer's signed acceptance sheet to one order, or to the several orders it covers (中策成批签回). Each

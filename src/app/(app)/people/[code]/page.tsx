@@ -16,6 +16,7 @@ import { UploadRecognize } from "@/components/UploadRecognize";
 import { RevealRows } from "@/components/RevealRows";
 import { ALLOWANCE_ROWS, DEDUCTION_ROWS, EmployeeFormFields } from "@/components/EmployeeFormFields";
 import { overtimeLinesOf } from "@/server/overtime";
+import { MANGO_CODE } from "@/lib/agent";
 import { credential, dropCredential, letter, reveal, review, salary, save, saveOwn, resetLink, changeKind } from "./actions";
 import { salaryChange, type LetterDetails } from "@/lib/salary-letter";
 import { Alert, Card, Field, Grid, PageHeader, Table, Tag, Value, btnGhost, btnPrimary, inputCls } from "@/components/ui";
@@ -47,7 +48,9 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
   const salaries = await salaryHistory(me, e.id);
   const otLines = md ? await overtimeLinesOf(e.id) : [];
 
-  const status = e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
+  const silicon = e.kind === "SILICON";
+  // 硅基员工 (朱总 2026-12-16): 芒果 works inside the system and never signs in (active: false) — at work, not 已离职; a bot that is off is 停用
+  const status = silicon ? (e.code === MANGO_CODE ? <Tag>{t("empAgent")}</Tag> : e.active ? <Tag>{t("siliconOn")}</Tag> : <Tag hot>{t("siliconOff")}</Tag>) : e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   const tabs = [["basic", t("empBasic")], ["contacts", t("empContacts")], ["career", t("empCareerAndCredentials")], ...(md ? [["salary", t("empSalary")]] : []), ["reviews", t("empReviews")], ["account", t("empAccount")], ["files", t("attachments")]] as const;
   const revealForm = !open && <form action={reveal.bind(null, code)} className="flex items-center gap-2"><input name="password" type="password" autoComplete="current-password" required placeholder={t("reenterPassword")} className={`${inputCls} w-48`} /><button className={btnGhost}>{t("showFull")}</button></form>;
 
@@ -82,12 +85,13 @@ export default async function EmployeeFile({ params, searchParams }: { params: P
                 {isMd && <div className="md:col-span-2"><Field label={t("extraRolesLabel")}><div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">{STAFF_ROLES.filter((x) => x !== "MD").map((x) => <label key={x} className="flex items-center gap-1.5"><input type="checkbox" name="extraRoles" value={x} defaultChecked={(e.extraRoles as string[]).includes(x)} />{r(x)}</label>)}</div></Field>
                   <label className="mt-2 flex items-start gap-2 text-sm"><input type="checkbox" name="approver" defaultChecked={e.approver} className="mt-1" /><span>{t("approverLabel")}</span></label></div>}
                 <Field label={t("uiLanguage")}><select name="locale" defaultValue={e.locale} className={inputCls}><option value="th">ไทย</option><option value="zh">中文</option><option value="en">English</option></select></Field>
-                {isMd && <Field label={c("newPassword")}><input name="password" type="password" autoComplete="new-password" minLength={6} className={inputCls} /></Field>}
+                {isMd && !silicon && <Field label={c("newPassword")}><input name="password" type="password" autoComplete="new-password" minLength={6} className={inputCls} /></Field>}
                 <Field label={t("empLastLogin")}><Value>{e.lastLoginAt ? localIso(e.lastLoginAt)!.replace("T", " ").slice(0, 16) : "—"}</Value></Field>
                 <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" name="active" defaultChecked={e.active} /> {c("active")}</label>
               </Grid>
               {/* 忘记密码: a single-use link the MD passes on; the owner types the new password */}
-              <div className="mt-3 border-t border-hair pt-3 text-sm">
+              {silicon ? <p className="mt-3 border-t border-hair pt-3 text-sm text-navy/80">{t("siliconNoLogin")}</p> : null}
+              <div className={silicon ? "hidden" : "mt-3 border-t border-hair pt-3 text-sm"}>
                 {reset ? (
                   <div className="rounded-lg bg-tint p-3 text-navy">
                     <p className="font-medium">{t("resetLinkReady", { name: e.name })}</p>

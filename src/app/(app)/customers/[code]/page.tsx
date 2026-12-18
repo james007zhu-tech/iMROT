@@ -100,6 +100,18 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       return "saved";
     }, `/customers/${code}`);
   }
+  /** 签收即验收是默认 (朱总 2026-12-18): the MD marks a customer that asks for an acceptance of its own — the signed sheet is required again */
+  async function setSeparateAcceptance(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee();
+      if (!hasRole(me, "MD")) throw new Error("MD_ONLY");
+      const on = f.get("on") === "on";
+      await prisma.customer.update({ where: { code }, data: { separateAcceptance: on } });
+      await prisma.auditLog.create({ data: { actorId: me.id, action: "CUSTOMER_SEPARATE_ACCEPTANCE", target: code, detail: { on } } });
+      return "saved";
+    }, `/customers/${code}`);
+  }
   /** 带票交付 (朱总 2026-12-15): the MD marks a customer whose invoice goes with the goods — its orders may be invoiced before acceptance */
   async function setWithDelivery(f: FormData) {
     "use server";
@@ -160,6 +172,10 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         <form action={setWithDelivery} data-nodraft className="mt-3 flex flex-wrap items-center gap-3 border-t border-hair pt-3 text-sm">
           <label className="flex items-center gap-2 font-semibold text-navy"><input type="checkbox" name="on" defaultChecked={c.invoiceWithDelivery} className="h-4 w-4" />{u("withDelivery")}</label>
           <button className={btnBlue}>{t("save")}</button><span className="text-xs text-navy/70">{u("withDeliveryHint")}</span>
+        </form>
+        <form action={setSeparateAcceptance} data-nodraft className="mt-3 flex flex-wrap items-center gap-3 border-t border-hair pt-3 text-sm">
+          <label className="flex items-center gap-2 font-semibold text-navy"><input type="checkbox" name="on" defaultChecked={c.separateAcceptance} className="h-4 w-4" />{u("separateAcceptance")}</label>
+          <button className={btnBlue}>{t("save")}</button><span className="text-xs text-navy/70">{u("separateAcceptanceHint")}</span>
         </form>
       </Card> : null}
       <Card title={u("company")}>

@@ -45,7 +45,7 @@ async function main() {
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: a } });
   const done = await prisma.invoiceAsk.findUniqueOrThrow({ where: { id: ask.id } });
   assert(nos.length === 1 && /IVTH/.test(nos[0]) && o.status === "INVOICED", `finance's one click issued ${nos[0]}, the order is INVOICED`);
-  assert(!!o.costConfirmedAt && done.status === "ISSUED" && done.decidedBy === fin.code, "the cost was recognised in the same click; the ask records who issued it");
+  assert(!o.costConfirmedAt && done.status === "ISSUED" && done.decidedBy === fin.code, "the cost is not part of the click any more (recognised before the close, 2026-12-18); the ask records who issued it");
   const ask2 = await askInvoice({ no: a, actorCode: sales.code, kind: "TAX", th: [] });
   const nos2 = await decideInvoiceAsk({ id: ask2.id, actorCode: md.code, issue: true });
   assert(nos2.some((n) => /TITH/.test(n)), `the MD confirmed the TITH ask: ${nos2.join(" · ")}`);

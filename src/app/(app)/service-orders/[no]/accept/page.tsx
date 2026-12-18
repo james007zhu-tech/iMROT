@@ -68,7 +68,8 @@ export default async function Accept({ params, searchParams }: { params: Promise
       for (const x of f.getAll("handover")) if (x instanceof File && x.size > 0) photos.push({ ...(await saveUpload(x, "accept")), name: x.name });
       const handed = [...photos, ...atts(f).map((a) => ({ name: (a as { name?: string }).name || a.url.split("/").pop() || "acceptance", url: a.url })), ...(sigIsDoc ? [{ name: (sigFile as File).name, url: sigUp!.url }] : [])];
       const cur = handed.length ? await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { id: true, no: true, mode: true, acceptSheet: true } }) : null;
-      if (cur && !isTradeMode(cur.mode) && !(await acceptEvidence(cur))) await attachAcceptSheet({ orderNos: [no], actorCode: me.code, files: handed });
+      const had = cur ? await acceptEvidence(cur) : null;
+      if (cur && !isTradeMode(cur.mode) && (!had || had.kind === "RECORDED" || had.kind === "DN")) await attachAcceptSheet({ orderNos: [no], actorCode: me.code, files: handed });
       if (status === "CONDITIONAL" && !str(f, "punchList")) throw new Error("CONDITIONAL_NEEDS_PUNCH");
       if (status !== "REJECTED" && !f.get("confirmLock")) throw new Error("ACCEPTANCE_CONFIRM_REQUIRED");
       const contactId = str(f, "contactId");
@@ -94,6 +95,7 @@ export default async function Accept({ params, searchParams }: { params: Promise
         {evidence?.kind === "DN" && <p className="text-sm">✓ {u("acceptByDn")} <a href={evidence.href} className="font-mono text-blue underline">{evidence.no}</a> · {evidence.by ?? "—"} · {evidence.at ? localIso(evidence.at)!.slice(0, 10) : ""}</p>}
         {evidence?.kind === "PORTAL" && <p className="text-sm">✓ {u("acceptByPortal", { who: evidence.name, date: evidence.at.slice(0, 10) })}</p>}
         {evidence?.kind === "SHEET" && <p className="text-sm">✓ {u("acceptBySheet")} <a href={evidence.href} target="_blank" className="text-blue underline">{evidence.name}</a> · {evidence.by} · {evidence.at.slice(0, 10)}{evidence.orders.length > 1 ? ` · ${u("acceptSheetCovers", { list: evidence.orders.join("、") })}` : ""}</p>}
+        {evidence?.kind === "RECORDED" && <p className="text-sm">✓ {u("acceptRecorded")}</p>}
         {!evidence && trade && <p className="text-sm font-semibold text-[#C0392B]">{u("acceptNeedsDn")}</p>}
         {!evidence && !trade && <p className="text-sm font-semibold text-[#C0392B]">{u("acceptTwoWays")}</p>}
         {!trade && canSign && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) && <form action={sheet} data-nodraft className="mt-2 space-y-2 text-sm">
@@ -108,7 +110,9 @@ export default async function Accept({ params, searchParams }: { params: Promise
           <ul className="grid gap-1 text-sm md:grid-cols-2">
             {required.map((k) => <li key={k} className={missing.includes(k) ? "font-semibold text-alert-ink" : ""}>{missing.includes(k) ? "✗" : "✓"} {k} · {u(`doc_${k}`)}</li>)}
           </ul>
-          {missing.length > 0 && <Alert>{u("acceptMissingDocs", { docs: missing.join(", ") })}</Alert>}
+          {missing.length > 0 && (order.mode === "PARTNER_REPAIR"
+            ? <p className="mt-2 rounded-lg border border-[#E6A23C] bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]">{u("acceptMissingLater", { docs: missing.join(", ") })}</p>
+            : <Alert>{u("acceptMissingDocs", { docs: missing.join(", ") })}</Alert>)}
         </Card>}
         <details open={!simple} className={simple ? "rounded-xl border bg-white px-4 py-3" : ""}>{simple && <summary className="cursor-pointer text-sm font-semibold">{u("handoverMore")}</summary>}
         <Card title={u("deliverables")}>

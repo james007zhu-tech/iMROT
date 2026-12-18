@@ -42,17 +42,20 @@ async function main() {
   assert(!swapped[0].stands && swapped[0].real === 25000 && standingTotal(swapped) === 0, "line 1 → that expense: total stays 275,000.00");
   assert(standingTotal(await lineCosts(o.id, c, { "1": "none" })) === 0, "line 1 → nothing spent: total stays 275,000.00");
   console.log("3. recognised total and the invoice");
-  await refused(() => issueTaxInvoice({ serviceOrderNo: o.no, actorCode: md.code }), /COST_NOT_CONFIRMED/, "no tax invoice before the cost is recognised");
+  // (2026-12-18: the invoice no longer waits for the cost — it is recognised before the close)
   const r = await confirmOrderCost({ no: o.no, actorCode: md.code });
   const row = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } });
   const d = row.costDetail as { total: number; recordsTotal: number; standing: number };
   assert(r.total === 365947 && Number(row.costActual) === 365947 && d.recordsTotal === 275000 && d.standing === 90947, "recognised: 275,000.00 + 90,947.00 = 365,947.00");
   const late = await fileExpense({ actorCode: md.code, spentOn: new Date(), category: "OTHER", description: "late cost", amount: 1000, serviceOrderNo: o.no });
   await decideExpense({ id: late.id, actorCode: md.code, decision: "APPROVED" });
-  await refused(() => issueTaxInvoice({ serviceOrderNo: o.no, actorCode: md.code }), /COST_CHANGED:366947\.00/, "a cost booked afterwards asks for recognition again, at 366,947.00");
-  await confirmOrderCost({ no: o.no, actorCode: md.code });
+  // 2026-12-18: the invoice does not wait for the cost; the close does — and a cost booked after the recognition asks for it again there
   const ti = await issueTaxInvoice({ serviceOrderNo: o.no, actorCode: md.code });
-  assert(/TITH/.test(ti.no), `recognised again → tax invoice ${ti.no}`);
+  assert(/TITH/.test(ti.no), `tax invoice ${ti.no} issued without waiting`);
+  const { assertCostConfirmed } = await import("../../src/server/job-cost");
+  await refused(async () => assertCostConfirmed(await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } })), /COST_CHANGED:366947\.00/, "before the close, a cost booked afterwards asks for recognition again, at 366,947.00");
+  await confirmOrderCost({ no: o.no, actorCode: md.code });
+  await assertCostConfirmed(await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } }));
   console.log(`\nCOST-STANDING PASSED — ${o.no}`);
   process.exit(0);
 }

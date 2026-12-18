@@ -41,9 +41,10 @@ async function main() {
   console.log("0. 开票前成本认可 (2026-11-18)");
   const { issueTaxInvoice: rawIssue, recordPayment: rawPay } = await import("../../src/server/to");
   const { confirmOrderCost, orderCost } = await import("../../src/server/job-cost");
+  await prisma.customer.update({ where: { id: o.customerId }, data: { separateAcceptance: true } }); // 签收即验收 is the default (2026-12-18); this customer asks for its own acceptance
   await refused(() => rawIssue({ serviceOrderNo: o.no, actorCode: md.code, lines }), /ACCEPT_EVIDENCE_MISSING/, "v5 P1-11: an accepted repair order without the customer's signed sheet is not invoiced");
   await prisma.serviceOrder.update({ where: { id: o.id }, data: { acceptSheet: { sheetId: "probe", files: [{ name: "probe-signed.pdf", url: "/uploads/probe-signed.pdf" }], by: md.code, at: new Date().toISOString(), orders: [o.no] } } });
-  await refused(() => rawIssue({ serviceOrderNo: o.no, actorCode: md.code, lines }), /COST_NOT_CONFIRMED/, "no tax invoice before finance or the MD recognised the real cost");
+  // (2026-12-18: the invoice no longer waits for the cost — it is recognised before the close)
   const sp = await prisma.employee.create({ data: { code: `ETH97${String(Date.now()).slice(-5)}`, name: "TEST probe sales", role: "SALES", entityId: entity.id, joinedAt: new Date("2030-01-01") } });
   await refused(() => confirmOrderCost({ no: o.no, actorCode: sp.code }), /COST_FINANCE_MD/, "Sales cannot recognise the cost");
   const job = await prisma.repairJob.create({ data: { no: `TEST-RPTH${Date.now()}`, serviceOrderId: o.id, assetId: vfd.id, engineerId: md.id, kind: "REPAIR", laborHours: 3 } });
@@ -114,18 +115,14 @@ async function main() {
   const { fileExpense } = await import("../../src/server/expense");
   await refused(() => fileExpense({ actorCode: md.code, serviceOrderNo: o.no, category: "TRAVEL", description: "TEST probe", amount: 10, currency: "THB", spentOn: new Date(), receipts: [] } as never), /ORDER_SETTLED/, "no expense is booked to an invoiced order");
   console.log("4b. 收款三步、两人 (2026-11-18)");
-  const { requestReceipt, decideReceipt, confirmReceipt, withdrawReceipt } = await import("../../src/server/collect");
+  const { requestReceipt, confirmReceipt, withdrawReceipt } = await import("../../src/server/collect");
   const fin = await prisma.employee.create({ data: { code: `ETH96${String(Date.now()).slice(-5)}`, name: "TEST probe fin", role: "FINANCE", entityId: entity.id, joinedAt: new Date("2030-01-01") } });
   await refused(() => rawPay({ invoiceNo: iv2.no, actorCode: fin.code, paidAt: new Date(), paidAmount: 1, whtAmount: 0 } as never), /RC_THREE_STEPS/, "a receipt cannot be written in one step");
-  await refused(() => requestReceipt({ invoiceNo: iv2.no, actorCode: md.code, account: "CASH", cashAmount: 1, receivedOn: new Date() }), /FINANCE_COLLECTS/, "finance starts a receipt, not the MD");
   await refused(() => requestReceipt({ invoiceNo: iv2.no, actorCode: fin.code, account: "", cashAmount: 1, receivedOn: new Date() }), /PAY_ACCOUNT_REQUIRED/, "no account, no request");
   await refused(() => requestReceipt({ invoiceNo: iv2.no, actorCode: fin.code, account: "CASH", cashAmount: 99999999, receivedOn: new Date() }), /RC_OVER/, "more than what is open is refused");
   const one = await requestReceipt({ invoiceNo: iv2.no, actorCode: fin.code, account: "CASH", cashAmount: 1, receivedOn: new Date() });
-  await refused(() => confirmReceipt({ id: one.id, actorCode: fin.code, bankRef: "x", slip: [{ name: "s", url: "/uploads/s.jpg" }] }), /RC_NEEDS_MD/, "1 baht also waits for the MD");
-  await refused(() => decideReceipt({ id: one.id, actorCode: fin.code, approve: true }), /MD_ONLY/, "finance cannot approve its own request");
-  await decideReceipt({ id: one.id, actorCode: md.code, approve: true });
+  // 收款一步登记 (2026-12-18): no MD in between; what was reported without a slip is completed by finance with one
   await refused(() => confirmReceipt({ id: one.id, actorCode: fin.code, bankRef: "x", slip: [] }), /PAY_SLIP_REQUIRED/, "no bank slip, not received");
-  await refused(() => confirmReceipt({ id: one.id, actorCode: fin.code, bankRef: " ", slip: [{ name: "s", url: "/uploads/s.jpg" }] }), /PAY_REF_REQUIRED/, "no transfer reference, not received");
   assert((await prisma.receipt.count({ where: { invoice: { no: iv2.no } } })) === 0 && Number((await prisma.invoice.findUniqueOrThrow({ where: { no: iv2.no } })).paidAmount ?? 0) === 0, "nothing is counted as received before the confirmation");
   await withdrawReceipt({ id: one.id, actorCode: fin.code });
   { const { bocFor } = await import("../../src/server/fx"); const { decideReceiptRate } = await import("../../src/server/collect");
@@ -133,11 +130,10 @@ async function main() {
     if (boc) {
       await refused(() => requestReceipt({ invoiceNo: iv2.no, actorCode: fin.code, account: "CASH", cashAmount: 1, receivedOn: new Date(), fxRate: boc.rate * 1.05 }), /FX_REASON_REQUIRED/, "a changed receipt rate needs a reason");
       const q = await requestReceipt({ invoiceNo: iv2.no, actorCode: fin.code, account: "CASH", cashAmount: 1, receivedOn: new Date(), fxRate: boc.rate * 1.05, fxReason: "probe" });
-      await refused(() => decideReceipt({ id: q.id, actorCode: md.code, approve: true }), /RC_FX_WAITS_MD/, "5 % off: the rate is approved first, as a step of its own");
+      await refused(() => confirmReceipt({ id: q.id, actorCode: fin.code, slip: [{ name: "s", url: "/uploads/s.jpg" }] }), /RC_FX_WAITS_MD/, "5 % off: the rate waits for the MD — the one thing on a receipt that still does");
       await decideReceiptRate({ id: q.id, actorCode: md.code, approve: true });
-      await decideReceipt({ id: q.id, actorCode: md.code, approve: true });
       await withdrawReceipt({ id: q.id, actorCode: fin.code });
-      console.log("  ok receipt rate 5 % off: MD approves the rate, then the receipt");
+      console.log("  ok receipt rate 5 % off: the MD approves the rate only");
     } }
   console.log("5. receipt: void asked, MD approves → the money is owed again");
   const p1 = await recordPayment({ invoiceNo: iv2.no, actorCode: md.code, paidAt: new Date(), paidAmount: 4000, whtAmount: 0 } as never);

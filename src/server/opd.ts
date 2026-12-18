@@ -121,6 +121,7 @@ export async function updateEmployee(input: { actorCode: string; code: string; r
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   assertStaff(actor);
   if (input.code === actor.code && input.role && input.role !== "MD") throw new Error("MD_SELF_DEMOTE");
+  if (input.password && (await prisma.employee.findUnique({ where: { code: input.code }, select: { kind: true } }))?.kind === "SILICON") throw new Error(`SILICON_NO_LOGIN:${input.code}`); // 硅基员工不登录网页 (朱总 2026-12-16)
   if (!hasRole(actor, "MD")) { // HR: the file, not the keys — role, password and the MD's own file stay with the MD
     const target = await prisma.employee.findUniqueOrThrow({ where: { code: input.code }, select: { role: true, extraRoles: true } });
     if (hasRole(target, "MD") || input.password || (input.role && input.role !== target.role) || input.extraRoles || input.approver != null) throw new Error("MD_ONLY");

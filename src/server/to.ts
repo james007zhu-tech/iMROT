@@ -1,6 +1,5 @@
 import { beforeAcceptance, earlyInvoice } from "@/lib/early-invoice";
 import { acceptEvidence } from "./slm-docs";
-import { assertCostConfirmed } from "./job-cost";
 import { actorWith } from "@/server/guard";
 import { fxFields, rateFor } from "@/server/fx";
 import { can, hasRole } from "@/lib/caps";
@@ -68,7 +67,7 @@ export async function issueTaxInvoice(input: z.input<typeof TaxInvoiceInput>) {
   if (order.noInvoiceAt) throw new Error(`NO_INVOICE_MARKED:${order.no}`); // 已标「不开票」
   if (order.fxPending) throw new Error(`FX_WAITS_MD:${order.no}`); // v5 P1-2: a rate more than 2 % off the BoC rate waits for the MD — no tax invoice meanwhile
   if (!order.decline && !allowEarly && !(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`); // v5 P1-11 (before acceptance there is none yet: the acceptance follows, as a step of its own): no invoice on an acceptance with nothing behind it
-  if (!bare && !allowEarly) await assertCostConfirmed(order); // (验收前开票: the cost is still being booked — finance recognises it after acceptance) 开票前成本认可 (朱总 2026-11-18): the real cost, read from the system, recognised by finance or the MD — settled with the IVTH when that went first
+  // 成本认可不挡开票 (朱总 2026-12-18): the cost is recognised by finance before the order is closed (advanceServiceOrder → CLOSE_NEEDS_COST), not before the tax invoice
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: d.actorCode } });
   const issuedAt = d.issuedAt ?? new Date();
   const currency = order.entity.localCurrency;
@@ -183,7 +182,6 @@ export async function issueInvoiceFirst(input: { serviceOrderNo: string; actorCo
   if (order.noInvoiceAt) throw new Error(`NO_INVOICE_MARKED:${order.no}`);
   if (order.fxPending) throw new Error(`FX_WAITS_MD:${order.no}`);
   if (!allowEarly && !(await acceptEvidence(order))) throw new Error(`ACCEPT_EVIDENCE_MISSING:${order.no}`);
-  if (!allowEarly) await assertCostConfirmed(order);
   if (order.currency !== order.entity.localCurrency) throw new Error(`tax invoice must be in ${order.entity.localCurrency}; order is in ${order.currency}`);
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   const issuedAt = input.issuedAt ?? new Date();
@@ -252,7 +250,7 @@ export const PaymentInput = z.object({
 export async function recordPayment(input: z.input<typeof PaymentInput>, approved?: { requestId: string }) {
   await actorWith(input.actorCode, can.bill); // 统一角色权限表
   if (!approved) throw new Error("RC_THREE_STEPS");
-  { const rq = await prisma.receiptRequest.findUnique({ where: { id: approved.requestId } }); if (!rq || rq.status !== "APPROVED") throw new Error("RC_NEEDS_MD"); }
+  { const rq = await prisma.receiptRequest.findUnique({ where: { id: approved.requestId } }); if (!rq || (rq.status !== "APPROVED" && rq.status !== "REQUESTED") || (rq.fx as { pending?: boolean } | null)?.pending) throw new Error("RC_NOT_WAITING"); } // 收款一步登记 (朱总 2026-12-18): no MD in between — only through server/collect.ts, with the bank slip
   assertBusinessClosure("PAYMENT");
   const d = PaymentInput.parse(input);
   const iv = await prisma.invoice.findUniqueOrThrow({ where: { no: d.invoiceNo }, include: { serviceOrder: { include: { assets: true } } } });

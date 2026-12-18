@@ -98,12 +98,6 @@ async function guardPass(today: Date): Promise<GuardAct[]> {
     try { await decidePayment({ id: p.id, actorCode: MANGO_CODE, approve: true, note: "芒果按规则批准：按约定到期，发票与采购单、收货一致" }); await told("payApprove", p.no, "PAYMENT_APPROVED"); out.push({ what: "PAY", no: p.no, approved: true, checks }); }
     catch (e) { console.warn(`[agent] payment ${p.no}: ${(e as Error).message.slice(0, 120)}`); }
   }
-  const { decideReceipt } = await import("@/server/collect");
-  for (const r of await prisma.receiptRequest.findMany({ where: { status: "REQUESTED" }, select: { id: true, invoice: { select: { no: true } } }, take: 100 })) {
-    const checks = await receiptGuardFor(r.id);
-    if (checks.length) { out.push({ what: "RC", no: r.invoice.no, approved: false, checks }); continue; }
-    try { await decideReceipt({ id: r.id, actorCode: MANGO_CODE, approve: true, note: "芒果按规则批准：金额与未收发票一致，汇率按中国银行" }); await told("rcApprove", r.invoice.no, "RECEIPT_APPROVED"); out.push({ what: "RC", no: r.invoice.no, approved: true, checks }); }
-    catch (e) { console.warn(`[agent] receipt ${r.invoice.no}: ${(e as Error).message.slice(0, 120)}`); }
-  }
+  // 收款不再审批 (朱总 2026-12-18): nothing for 芒果 to approve on money received
   return out;
 }

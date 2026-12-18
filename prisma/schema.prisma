@@ -363,6 +363,7 @@ model Customer {
   paymentTermDays   Int         @default(30)
   monthlyStatement  Boolean     @default(false) /// true = 月结客户, gets a BLTH every month
   invoiceWithDelivery Boolean   @default(false) /// 带票交付 (朱总 2026-12-15, 美的): the invoice goes with the goods — IVTH / TITH may be issued once the customer's PO is confirmed, before acceptance. Set by the MD.
+  separateAcceptance  Boolean   @default(false) /// 签收即验收是默认 (朱总 2026-12-18): true = this customer asks for an acceptance of its own — the signed acceptance sheet (or its confirmation in the portal) is required, as it was for everyone before. Set by the MD.
   defaultCurrency   String      @default("THB")
   locale            String      @default("th")
   notes             String?

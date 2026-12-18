@@ -20,7 +20,7 @@ import { localToday } from "@/lib/overtime";
 import { maskName } from "@/lib/mask";
 import { daysToBirthday, daysUntil, orderDue, sortNotices, type Notice } from "@/lib/notify";
 import { issueNeeds } from "@/server/scm";
-import { payGuardFor, poGuardFor, receiptGuardFor, termsGuardFor } from "@/server/guardrails";
+import { payGuardFor, poGuardFor, termsGuardFor } from "@/server/guardrails";
 
 const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING"] as const;
 
@@ -92,12 +92,10 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const turn = !run || !run.preparedBy ? "HR" : run.status === "DRAFT" ? (run.taxConfirmedAt ? "MD" : "FINANCE") : run.status === "APPROVED" ? "FINANCE" : null;
     if (started && turn && hasRole(me, turn)) push(`payrollDue_${!run || !run.preparedBy ? "prep" : run.status === "APPROVED" ? "pay" : turn === "MD" ? "approve" : "review"}`, 5 - Number(date.slice(8, 10)), previousMonth, run ? `/people/payroll/${previousMonth}` : `/people/payroll?month=${previousMonth}`);
   }
-  // 收款三步 (2026-11-18): the MD is told what waits for approval; finance — and the Sales person who asked — what waits for its slip
+  // 收款一步登记 (朱总 2026-12-18): no approval. Finance is told of what somebody reported (API, Sales) and still needs its slip
   if (hasRole(me, "MD", "FINANCE", "SALES"))
-    for (const q of await prisma.receiptRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] }, ...(hasRole(me, "MD", "FINANCE") ? {} : { requestedBy: me.code }) }, select: { id: true, requestedBy: true, status: true, cashAmount: true, invoice: { select: { no: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } } } }, take: 50 })) {
-      if (q.status === "REQUESTED" && hasRole(me, "MD")) push("rcApprove", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount), hold: await receiptGuardFor(q.id) });
-      if (q.status === "APPROVED" && (hasRole(me, "FINANCE") || q.requestedBy === me.code)) push("rcConfirm", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount) });
-    }
+    for (const q of await prisma.receiptRequest.findMany({ where: { status: { in: ["REQUESTED", "APPROVED"] }, NOT: { fx: { path: ["pending"], equals: true } }, ...(hasRole(me, "MD", "FINANCE") ? {} : { requestedBy: me.code }) }, select: { id: true, requestedBy: true, status: true, cashAmount: true, invoice: { select: { no: true, serviceOrder: { select: { no: true, customer: { select: { name: true } } } } } } }, take: 50 }))
+      if (hasRole(me, "FINANCE") || q.requestedBy === me.code) push("rcConfirm", 0, q.invoice.no, `/service-orders/${q.invoice.serviceOrder.no}/payment`, q.invoice.serviceOrder.customer.name, { amount: Number(q.cashAmount) });
   // 手动汇率超过 2 % (派修单 v5 P1-2): the MD is told, with the way to the order or the receipt
   if (hasRole(me, "MD")) {
     for (const o of await prisma.serviceOrder.findMany({ where: { NOT: { fxPending: { equals: Prisma.DbNull } } }, select: { no: true, customer: { select: { name: true } } }, take: 30 })) push("fxApprove", 0, o.no, `/service-orders/${o.no}`, o.customer.name);
@@ -176,7 +174,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   for (const k of await prisma.invoiceAsk.findMany({ where: { askedBy: me.code, status: "RETURNED", decidedAt: { gt: new Date(Date.now() - 7 * 86400000) }, serviceOrder: { invoiceAsks: { none: { status: { in: ["ASKED", "ISSUED"] } } } } }, select: { note: true, serviceOrder: { select: { no: true } } }, take: 10 }))
     push("invoiceAskReturned", 0, k.serviceOrder.no, `/service-orders/${k.serviceOrder.no}/invoice`, k.note ?? "");
   // 带票交付 (2026-12-15): invoiced before acceptance and now accepted — finance recognises the cost the order really had
-  if (hasRole(me, "FINANCE")) for (const o of await prisma.serviceOrder.findMany({ where: { invoicedEarlyAt: { not: null }, costConfirmedAt: null, status: { in: ["ACCEPTED", "INVOICED", "CLOSED"] } }, select: { no: true, customer: { select: { name: true } } }, take: 30 }))
+  if (hasRole(me, "FINANCE")) for (const o of await prisma.serviceOrder.findMany({ where: { costConfirmedAt: null, decline: null, status: { in: ["ACCEPTED", "INVOICED"] }, OR: [{ taxInvoices: { some: { voidedAt: null } } }, { invoices: { some: { cancelledAt: null } } }] }, select: { no: true, customer: { select: { name: true } } }, take: 30 }))
     push("costSettle", 0, o.no, `/service-orders/${o.no}/invoice#cost`, o.customer.name);
   // 待出库 (需求清单 v4 V4-P0-09): a trade order whose PO is confirmed waits for the store to issue the goods — the
   // delivery note can only be written after the OBTH.

@@ -65,6 +65,7 @@ async function main() {
   assert((await missingForAcceptance(o.no)).length === 0, "nothing is missing for the acceptance — the DNTH is not asked for");
   assert(nextSteps({ status: r.status, kind: r.kind, hasInspection: true, hasQuote: true, hasJob: true, jobFinished: true, workshop: true, deliveriesSigned: 0, deliveriesOpen: 0, invoicesUnpaid: 0, hasAcceptance: false, simple: true }).primary === "accept", "the next step is the pick-up signature, not a delivery note");
   assert(!chainOf("REPAIR", [], { simple: true }).some((x) => x.key === "DN"), "the document chain shows no DNTH");
+  await prisma.customer.update({ where: { id: o.customerId }, data: { separateAcceptance: true } }); // 签收即验收 is the default (2026-12-18); this customer asks for its own acceptance
   await refused(() => recordAcceptance({ serviceOrderNo: o.no, actorCode: md.code, status: "ACCEPTED", deliverables: [{ deliverable: "runs" }], customerSignatory: "Khun A" }), /ACCEPT_NEEDS_SHEET/, "without the photo of the signed report there is no acceptance");
   await attachAcceptSheet({ orderNos: [o.no], actorCode: md.code, files: [{ name: "signed-report.jpg", url: "/api/uploads/probe-simple.jpg" }] });
   await recordAcceptance({ serviceOrderNo: o.no, actorCode: md.code, status: "ACCEPTED", deliverables: [{ deliverable: "runs" }], customerSignatory: "Khun A" });

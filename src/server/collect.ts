@@ -1,14 +1,12 @@
 /**
- * 收款三步、两人 (朱总 2026-11-18: "收款也是一样" — the same as paying, server/pay.ts):
- *   1. finance says what arrived: the invoice, the account it arrived in, the amount, any tax the customer withheld;
- *   2. the MD approves — every amount, one baht included; finance and the MD are two people;
- *   3. finance uploads the bank slip and enters the transfer reference — only then is the receipt (RCTH) written and
- *      the invoice counted as paid.
- * No account → no request; no slip → not received. Part receipts are possible; the page shows received and open. A
- * receipt entered by mistake is voided the way it always was (asked with a reason, decided by the MD).
+ * 收款一步登记 (朱总 2026-12-18, 丝滑流程重构: "收款不用 MD 批 … 改成一步登记：到账日、金额、账户，附上银行回单，提交就算已收").
+ * Finance (or the MD) says what arrived — the invoice, the day, the account, the amount, any tax the customer withheld —
+ * attaches the bank slip, and the receipt (RCTH) is written at once. No approval, by the MD or by 芒果. The 50 ทวิ
+ * can follow later. The one thing that still waits for the MD is money: a hand-written exchange rate more than 2 %
+ * off the Bank of China rate — the receipt is written the moment the rate is approved.
+ * A request made the old way (through the API, or before this rule) is completed by finance with its slip, without the MD.
+ * A receipt entered by mistake is voided the way it always was (asked with a reason, decided by the MD).
  */
-import { isMango } from "@/lib/agent";
-import { mangoActor } from "@/server/mango";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
@@ -30,7 +28,7 @@ export function receivableOpen(iv: { amountDue: unknown; paidAmount: unknown; wh
 export type RcFx = { ccy: string; rate: number; boc: number | null; bocDate: string | null; diffPct: number; manual: boolean; reason?: string; by?: string; at?: string; pending?: boolean; decidedBy?: string; decidedAt?: string };
 export async function requestReceipt(input: { invoiceNo: string; actorCode: string; account: string; cashAmount: number; whtAmount?: number; whtCertRef?: string; receivedOn: Date; fxRate?: number; fxReason?: string }) {
   const actor = await person(input.actorCode);
-  if (!hasRole(actor, "FINANCE", "SALES")) throw new Error("FINANCE_COLLECTS"); // L2C: Sales collects too (朱总 2026-12-15); the MD approves in between
+  if (!hasRole(actor, "FINANCE", "SALES", "MD")) throw new Error("FINANCE_COLLECTS"); // Sales (and a bot with a Sales key) may say money arrived; finance completes it with the slip
   const iv = await prisma.invoice.findUniqueOrThrow({ where: { no: input.invoiceNo }, include: { receiptRequests: true, serviceOrder: { select: { entityId: true, no: true, mode: true } } } });
   if (iv.cancelledAt) throw new Error(`INVOICE_CANCELLED:${iv.no}`);
   // 请款和税票分开 (朱总 2026-11-29: IVTH → TITH → 回款底单 → RCTH): money is recorded on an IVTH that has its tax invoice
@@ -59,33 +57,41 @@ export async function requestReceipt(input: { invoiceNo: string; actorCode: stri
   return rq;
 }
 
-/** Step 2 — the MD decides. A refusal needs a reason. */
-export async function decideReceipt(input: { id: string; actorCode: string; approve: boolean; note?: string }) {
-  // 护栏 (2026-12-12): 芒果 approves money received unless finance set its own rate beyond 2 % (`receiptGuard`); the bank slip still comes from finance
-  if (isMango(input.actorCode) && !input.approve) throw new Error("AGENT_APPROVES_ONLY");
-  const actor = isMango(input.actorCode) ? await mangoActor() : await person(input.actorCode);
-  if (!hasRole(actor, "MD") && !isMango(actor.code)) throw new Error("MD_ONLY");
-  const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id: input.id }, include: { invoice: { select: { no: true } } } });
-  if (rq.status !== "REQUESTED") throw new Error(`RC_NOT_WAITING:${rq.status}`);
-  if (rq.requestedBy === actor.code) throw new Error("PAY_TWO_PEOPLE");
-  if (!input.approve && !input.note?.trim()) throw new Error("REASON_REQUIRED");
-  if (input.approve && (rq.fx as RcFx | null)?.pending) throw new Error("RC_FX_WAITS_MD"); // the rate is decided first, as a step of its own
-  await audit(actor.id, input.approve ? "RECEIPT_APPROVED" : "RECEIPT_REJECTED", rq.invoice.no, { cash: Number(rq.cashAmount), wht: Number(rq.whtAmount), note: input.note });
-  return prisma.receiptRequest.update({ where: { id: rq.id }, data: { status: input.approve ? "APPROVED" : "REJECTED", decidedBy: actor.code, decidedAt: new Date(), decisionNote: input.note?.trim() || null } });
-}
+const mayCollect = (a: { role: string; extraRoles: string[] }) => hasRole(a, "FINANCE", "MD");
 
-/** Step 3 — finance or Sales (L2C) confirms with the bank slip and the reference: the RCTH is written, the invoice counted. */
-export async function confirmReceipt(input: { id: string; actorCode: string; bankRef: string; slip: Att[] }) {
-  const actor = await person(input.actorCode);
-  if (!hasRole(actor, "FINANCE", "SALES")) throw new Error("FINANCE_COLLECTS"); // L2C: Sales collects too (朱总 2026-12-15); the MD approves in between
-  const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id: input.id }, include: { invoice: { select: { no: true } } } });
-  if (rq.status !== "APPROVED") throw new Error(rq.status === "REQUESTED" ? "RC_NEEDS_MD" : `RC_NOT_WAITING:${rq.status}`);
-  if (!input.slip?.length) throw new Error("PAY_SLIP_REQUIRED");
-  if (!input.bankRef?.trim()) throw new Error("PAY_REF_REQUIRED");
-  const done = await recordPayment({ invoiceNo: rq.invoice.no, actorCode: actor.code, paidAt: rq.receivedOn, paidAmount: Number(rq.cashAmount), whtAmount: Number(rq.whtAmount), whtCertRef: rq.whtCertRef ?? undefined, bankRef: input.bankRef.trim(), account: rq.account, attachments: input.slip.map((a) => ({ ...a, kind: "PAYMENT_PROOF" })) }, { requestId: rq.id });
-  await prisma.receiptRequest.update({ where: { id: rq.id }, data: { status: "RECEIVED", confirmedBy: actor.code, confirmedAt: new Date(), bankRef: input.bankRef.trim(), slip: input.slip as unknown as Prisma.InputJsonValue, receiptNo: done.receiptNo } });
+/** The receipt is written: RCTH, the invoice counted, the request closed. */
+async function complete(id: string, actorCode: string) {
+  const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id }, include: { invoice: { select: { no: true } } } });
+  const slip = (rq.slip as Att[] | null) ?? [];
+  const done = await recordPayment({ invoiceNo: rq.invoice.no, actorCode, paidAt: rq.receivedOn, paidAmount: Number(rq.cashAmount), whtAmount: Number(rq.whtAmount), whtCertRef: rq.whtCertRef ?? undefined, bankRef: rq.bankRef ?? undefined, account: rq.account, attachments: slip.map((a) => ({ ...a, kind: "PAYMENT_PROOF" })) }, { requestId: rq.id });
+  await prisma.receiptRequest.update({ where: { id: rq.id }, data: { status: "RECEIVED", confirmedBy: actorCode, confirmedAt: new Date(), receiptNo: done.receiptNo } });
+  const actor = await person(actorCode);
   await audit(actor.id, "RECEIPT_CONFIRMED", rq.invoice.no, { receipt: done.receiptNo, cash: Number(rq.cashAmount), wht: Number(rq.whtAmount), settled: done.settled });
   return done;
+}
+
+/** 一步登记: what arrived, with the bank slip — received at once. Returns `waitsRate` when only the MD's word on the rate is missing. */
+export async function receiveNow(input: Parameters<typeof requestReceipt>[0] & { bankRef?: string; slip: Att[] }) {
+  const actor = await person(input.actorCode);
+  if (!mayCollect(actor)) throw new Error("FINANCE_COLLECTS");
+  if (!input.slip?.length) throw new Error("PAY_SLIP_REQUIRED");
+  const rq = await requestReceipt(input);
+  await prisma.receiptRequest.update({ where: { id: rq.id }, data: { bankRef: input.bankRef?.trim() || null, slip: input.slip as unknown as Prisma.InputJsonValue } });
+  if ((rq.fx as RcFx | null)?.pending) return { waitsRate: true as const, id: rq.id };
+  return { waitsRate: false as const, ...(await complete(rq.id, actor.code)) };
+}
+
+/** A request made the old way (API, or before 2026-12-18) is completed by finance with the bank slip — no MD in between. */
+export async function confirmReceipt(input: { id: string; actorCode: string; bankRef?: string; slip: Att[] }) {
+  const actor = await person(input.actorCode);
+  if (!mayCollect(actor)) throw new Error("FINANCE_COLLECTS");
+  const rq = await prisma.receiptRequest.findUniqueOrThrow({ where: { id: input.id }, include: { invoice: { select: { no: true } } } });
+  if (rq.status !== "APPROVED" && rq.status !== "REQUESTED") throw new Error(`RC_NOT_WAITING:${rq.status}`);
+  if ((rq.fx as RcFx | null)?.pending) throw new Error("RC_FX_WAITS_MD");
+  const slip = input.slip?.length ? input.slip : ((rq.slip as Att[] | null) ?? []);
+  if (!slip.length) throw new Error("PAY_SLIP_REQUIRED");
+  await prisma.receiptRequest.update({ where: { id: rq.id }, data: { bankRef: input.bankRef?.trim() || rq.bankRef, slip: slip as unknown as Prisma.InputJsonValue } });
+  return complete(rq.id, actor.code);
 }
 
 /** Withdrawn by finance, Sales or the MD while it waits or is approved and not yet confirmed. */
@@ -126,4 +132,6 @@ export async function decideReceiptRate(input: { id: string; actorCode: string; 
   const next: RcFx = { ...fx, pending: false, decidedBy: actor.code, decidedAt: new Date().toISOString() };
   await prisma.receiptRequest.update({ where: { id: rq.id }, data: input.approve ? { fx: next as unknown as Prisma.InputJsonValue } : { fx: next as unknown as Prisma.InputJsonValue, status: "REJECTED", decidedBy: actor.code, decidedAt: new Date(), decisionNote: `${input.note!.trim()}` } });
   await audit(actor.id, input.approve ? "FX_RECEIPT_APPROVED" : "FX_RECEIPT_REJECTED", rq.invoice.no, { rate: fx.rate, boc: fx.boc, diffPct: fx.diffPct, askedBy: fx.by, note: input.note?.trim() || null });
+  // 一步登记: the slip is already there — the rate was the only thing missing
+  if (input.approve && ((rq.slip as Att[] | null) ?? []).length) await complete(rq.id, rq.requestedBy);
 }

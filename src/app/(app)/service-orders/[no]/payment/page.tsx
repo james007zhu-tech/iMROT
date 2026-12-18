@@ -4,7 +4,7 @@ import { assertOrderAccess } from "@/server/scope";
 import { localIso } from "@/lib/dates";
 import { getTranslations } from "next-intl/server";
 import { decideReceiptVoid, requestReceiptVoid, withdrawVoidRequest } from "@/server/to";
-import { confirmReceipt, decideReceipt, decideReceiptRate, receivableOpen, requestReceipt, withdrawReceipt, type RcFx } from "@/server/collect";
+import { confirmReceipt, decideReceiptRate, receivableOpen, receiveNow, withdrawReceipt, type RcFx } from "@/server/collect";
 import { bocFor, FX_MD_THRESHOLD } from "@/server/fx";
 import { FxInput } from "@/components/FxInput";
 import { liveNumbers } from "@/lib/numbering";
@@ -37,24 +37,15 @@ export default async function Payment({ params, searchParams }: { params: Promis
   // 国际贸易 (朱总 2026-11-30): the advance is received on the PFTH first — the page says how much it is and what is still to come
   const adv = order.mode === "INTERNATIONAL_TRADE" ? await advanceOpen(order.id) : null;
   const back = `/service-orders/${no}/payment`;
-  async function ask(f: FormData) {
+  // 一步登记 (朱总 2026-12-18): one form — what arrived and its bank slip; or, for a request somebody made the old way, its slip
+  async function receive(f: FormData) {
     "use server";
     await guarded(async () => {
       const me = await currentEmployee(); await assertOrderAccess(me, no);
-      await requestReceipt({ invoiceNo: String(f.get("invoiceNo")), actorCode: me.code, account: String(f.get("account") ?? ""), receivedOn: dayNow(String(f.get("paidAt")))!, cashAmount: num(f, "paidAmount") ?? 0, whtAmount: num(f, "whtAmount") ?? 0, whtCertRef: str(f, "whtCertRef"), fxRate: num(f, "fxRate"), fxReason: str(f, "fxReason") });
-      return "rcAsked";
-    }, back);
-  }
-  async function decide(f: FormData) {
-    "use server";
-    await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); const yes = f.get("decision") === "yes"; await decideReceipt({ id: String(f.get("id")), actorCode: me.code, approve: yes, note: str(f, "note") }); return yes ? "rcApproved" : "rcRefused"; }, back);
-  }
-  async function confirm(f: FormData) {
-    "use server";
-    await guarded(async () => {
-      const me = await currentEmployee(); await assertOrderAccess(me, no);
-      const done = await confirmReceipt({ id: String(f.get("id")), actorCode: me.code, bankRef: String(f.get("bankRef") ?? ""), slip: atts(f) ?? [] });
-      return { ok: done.receiptNo, to: back };
+      const id = str(f, "id");
+      if (id) { const done = await confirmReceipt({ id, actorCode: me.code, bankRef: str(f, "bankRef"), slip: atts(f) ?? [] }); return { ok: done.receiptNo, to: back }; }
+      const r = await receiveNow({ invoiceNo: String(f.get("invoiceNo")), actorCode: me.code, account: String(f.get("account") ?? ""), receivedOn: dayNow(String(f.get("paidAt")))!, cashAmount: num(f, "paidAmount") ?? 0, whtAmount: num(f, "whtAmount") ?? 0, whtCertRef: str(f, "whtCertRef"), fxRate: num(f, "fxRate"), fxReason: str(f, "fxReason"), bankRef: str(f, "bankRef"), slip: atts(f) ?? [] });
+      return r.waitsRate ? "rcAsked" : { ok: r.receiptNo, to: back };
     }, back);
   }
   async function decideRate(f: FormData) {
@@ -66,9 +57,9 @@ export default async function Payment({ params, searchParams }: { params: Promis
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawReceipt({ id: String(f.get("id")), actorCode: me.code }); return "rcWithdrawn"; }, back);
   }
   const me = await currentEmployee(); await assertOrderAccess(me, no);
-  const fin = hasRole(me, "FINANCE", "SALES"), md = hasRole(me, "MD"); // who asks for and confirms a receipt: finance, and Sales who own L2C (2026-12-15)
+  const md = hasRole(me, "MD"), fin = hasRole(me, "FINANCE", "MD"); // who registers money received: finance, or the MD (朱总 2026-12-18 — one step, no approval)
   const rcBoc = order.currency !== "CNY" ? await bocFor(order.currency) : null;
-  const live = requests.filter((q) => q.status === "REQUESTED" || q.status === "APPROVED"), toConfirm = requests.filter((q) => q.status === "APPROVED");
+  const live = requests.filter((q) => q.status === "REQUESTED" || q.status === "APPROVED"), toConfirm = live.filter((q) => !(q.fx as RcFx | null)?.pending); // reported the old way (API, before 2026-12-18): finance adds the slip
   async function askVoid(f: FormData) {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await requestReceiptVoid({ receiptNo: String(f.get("rc")), actorCode: me.code, reason: String(f.get("reason") ?? "") }); return "voidRequested"; }, `/service-orders/${no}/payment`);
@@ -82,7 +73,7 @@ export default async function Payment({ params, searchParams }: { params: Promis
     await guarded(async () => { const me = await currentEmployee(); await assertOrderAccess(me, no); await withdrawVoidRequest({ no: String(f.get("docNo")), actorCode: me.code }); return "voidWithdrawn"; }, `/service-orders/${no}/payment`);
   }
   return (
-    <StepPage order={order} title={u(adv ? (adv.open > 0.004 ? "step_advance" : "step_balance") : "step_payment")} ok={ok === "rcAsked" ? u("rcAsked") : ok === "rcApproved" ? u("rcApproved") : ok === "rcRefused" ? u("rcRefused") : ok === "rcWithdrawn" ? u("rcWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} kind={businessClosureOn() && fin && toConfirm.length ? "payment" : undefined} uploadTitle={u("upPaymentTitle")} uploadHint={u("upPaymentHint")} saveLabel={businessClosureOn() && fin && toConfirm.length ? u("rcConfirmBtn") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={u(adv ? (adv.open > 0.004 ? "step_advance" : "step_balance") : "step_payment")} ok={ok === "rcAsked" ? u("rcAsked") : ok === "rcApproved" ? u("rcApproved") : ok === "rcRefused" ? u("rcRefused") : ok === "rcWithdrawn" ? u("rcWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok} error={error} kind={businessClosureOn() && fin && (toConfirm.length || unpaid.length) ? "payment" : undefined} uploadTitle={u("upPaymentTitle")} uploadHint={u("upPaymentHint")} saveLabel={businessClosureOn() && fin && (toConfirm.length || unpaid.length) ? u("rcStartBtn") : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
       {adv && adv.due > 0 && <div className={`rounded-lg border px-4 py-2 text-sm ${adv.open > 0.004 ? "border-alert bg-alert/10 text-alert-ink" : "border-navy/20 bg-white text-navy"}`}>{u(adv.open > 0.004 ? "advanceDueNote" : "advanceInNote", { no: adv.pfNo ?? "PFTH", due: `${adv.currency} ${adv.due.toLocaleString("en-US", { minimumFractionDigits: 2 })}`, got: adv.received.toLocaleString("en-US", { minimumFractionDigits: 2 }), open: adv.open.toLocaleString("en-US", { minimumFractionDigits: 2 }) })}</div>}
       {businessClosureOn() && !liveNumbers() && <Alert>{u("testSeriesNotice")}</Alert>}
       <Card title={adv ? `${u("pfTitle")} PFTH` : u("invoiceIv")}>
@@ -115,24 +106,23 @@ export default async function Payment({ params, searchParams }: { params: Promis
             <td className="space-y-1 text-xs">
               {(() => { const x = q.fx as RcFx | null; if (!x?.manual) return null; return <span className={`block rounded-md border px-2 py-1 ${x.pending ? "border-[#C0392B] bg-[#FDECEC] text-[#7A1F14]" : "border-[#E6A23C] bg-[#FFF4E5] text-[#7A4A00]"}`}>{u(x.pending ? "fxRcPending" : "fxRcManual", { rate: x.rate, boc: x.boc ?? "—", diff: x.diffPct.toFixed(2), by: x.by ?? "", reason: x.reason ?? "" })}
                 {x.pending && q.status === "REQUESTED" && md && <form action={decideRate} className="mt-1 flex flex-wrap gap-1"><input type="hidden" name="id" value={q.id} /><button name="decision" value="yes" className="min-h-9 whitespace-nowrap rounded-lg bg-navy px-3 text-sm font-semibold text-white">{u("fxApproveRate")}</button><input name="note" placeholder={u("poDecideNotePh")} className={`${inputCls} w-32`} /><button name="decision" value="no" className={`${btnGhost} whitespace-nowrap`}>{u("poRefuse")}</button></form>}</span>; })()}
-              {q.status === "REQUESTED" && (q.fx as RcFx | null)?.pending ? null : q.status === "REQUESTED" && (md ? <form action={decide} className="flex flex-wrap gap-1"><input type="hidden" name="id" value={q.id} /><button name="decision" value="yes" className="min-h-9 whitespace-nowrap rounded-lg bg-blue px-3 text-sm font-semibold text-white">{u("poApprove")}</button><input name="note" placeholder={u("poDecideNotePh")} className={`${inputCls} w-32`} /><button name="decision" value="no" className={`${btnGhost} whitespace-nowrap`}>{u("poRefuse")}</button></form> : <span className="text-navy/60">{u("awaitingMd")}</span>)}
-              {q.status === "APPROVED" && <span className="block font-semibold text-navy">{fin ? u("rcConfirmHint") : u("rcWaitsFinance")}</span>}
+              {(q.status === "REQUESTED" || q.status === "APPROVED") && !(q.fx as RcFx | null)?.pending && <span className="block font-semibold text-navy">{fin ? u("rcConfirmHint") : u("rcWaitsFinance")}</span>}
               {(q.status === "REQUESTED" || q.status === "APPROVED") && (fin || md) && <form action={withdraw}><input type="hidden" name="id" value={q.id} /><button className="text-blue underline">{u("otWithdraw")}</button></form>}
             </td></tr>)}
         </Table>
       </Card>}
-      {fin && toConfirm.length > 0 && <form id="f" action={confirm}>
+      {fin && toConfirm.length > 0 && <form id="f" action={receive}>
         <Card title={u("rcConfirmTitle")} accent>
           <p className="mb-2 text-sm">{u("rcConfirmSay")}</p>
           <Grid>
             <Field label={u("rcWhich")} required><select name="id" className={inputCls}>{toConfirm.map((q) => <option key={q.id} value={q.id}>{q.invoice.no} · {q.invoice.currency} {Number(q.cashAmount).toFixed(2)} · {acct.get(q.account) ?? q.account}</option>)}</select></Field>
-            <Field label={t("bankRef")} required><input name="bankRef" required className={inputCls} /></Field>
+            <Field label={t("bankRef")}><input name="bankRef" className={inputCls} /></Field>
           </Grid>
         </Card>
       </form>}
       {waitsTax.length > 0 && <Alert>{u("rcNeedsTi", { list: waitsTax.map((i) => i.no).join("、") })} <a href={`/service-orders/${no}/invoice`} className="font-semibold underline">{u("step_taxAfterBill")} →</a></Alert>}
       {unpaid.length === 0 && live.length === 0 && waitsTax.length === 0 && <p className="rounded-lg border border-navy/20 bg-white px-3 py-2 text-sm">{u("nothingToCollect")}</p>}
-      {unpaid.length > 0 && fin && <form id="start" action={ask}>
+      {unpaid.length > 0 && fin && toConfirm.length === 0 && <form id="f" action={receive}>
         <Card title={u("rcStart")}>
           <Grid>
             <Field label={adv ? "PFTH" : "IVTH"} required><select name="invoiceNo" className={inputCls}>{unpaid.map((i) => <option key={i.id} value={i.no}>{i.no} · {u("outstanding")} {receivableOpen(i, requests.filter((q) => q.invoiceId === i.id)).toFixed(2)}</option>)}</select></Field>
@@ -141,10 +131,11 @@ export default async function Payment({ params, searchParams }: { params: Promis
             <Field label={t("cashReceived")} required><input name="paidAmount" type="number" step="0.01" required defaultValue={adv && adv.open > 0.004 ? adv.open.toFixed(2) : undefined} className={inputCls} /></Field>
             <Field label={t("whtWithheld")}><input name="whtAmount" type="number" step="0.01" className={inputCls} /></Field>
             <Field label={t("whtCert")}><input name="whtCertRef" className={inputCls} /></Field>
+            <Field label={t("bankRef")}><input name="bankRef" className={inputCls} /></Field>
           </Grid>
           <p className="text-xs text-navy/70">{u("whtNote")}</p>
           {order.currency !== "CNY" && <div className="mt-2"><FxInput collapsed name="fxRate" reasonName="fxReason" boc={rcBoc} threshold={FX_MD_THRESHOLD} cls={inputCls} labels={{ rate: u("fxRateIn"), reason: u("fxWhy"), boc: u("fxBocName"), diff: u("fxDiff"), needsMd: u("fxNeedsMd"), edit: u("fxEditRate"), noBoc: u("fxNoBoc") }} reasons={(["bank", "contract", "other"] as const).map((k) => ({ value: u(`fxWhy_${k}`), label: u(`fxWhy_${k}`) }))} /></div>}
-          <button className="mt-2 min-h-11 rounded-lg bg-navy px-4 text-sm font-semibold text-white">{u("rcStartBtn")}</button>
+          <p className="mt-2 text-sm font-semibold text-navy">{u("rcSlipAbove")}</p>
         </Card>
       </form>}
       {unpaid.length > 0 && !fin && <p className="rounded-lg border border-navy/20 bg-white px-3 py-2 text-sm">{u("rcFinanceStarts")}</p>}

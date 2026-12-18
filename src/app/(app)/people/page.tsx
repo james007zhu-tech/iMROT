@@ -31,12 +31,12 @@ export default async function People({ searchParams }: { searchParams: Promise<{
     where: { kind, ...(all ? {} : { OR: [{ active: true }, { code: MANGO_CODE }] }) }, orderBy: so.orderBy, // 芒果 never signs in (active: false) but is at work
     include: { entity: true, credentials: { where: { expiresAt: { not: null } } }, reviews: { orderBy: { reviewedAt: "desc" }, take: 1 } },
   });
-  const counts = Object.fromEntries((await prisma.employee.groupBy({ by: ["kind"], where: { active: true }, _count: true })).map((g) => [g.kind, g._count])) as Record<string, number>;
+  const counts = Object.fromEntries((await prisma.employee.groupBy({ by: ["kind"], where: { OR: [{ active: true }, { code: MANGO_CODE }] }, _count: true })).map((g) => [g.kind, g._count])) as Record<string, number>; // the same people as the list: 芒果 counts
   const now = new Date();
   const status = (e: (typeof employees)[number]) => e.code === MANGO_CODE ? <Tag>{t("empAgent")}</Tag> : e.leftAt || !e.active ? <Tag hot>{t("empLeft")}</Tag> : e.probationEndsAt && !e.confirmedAt && e.probationEndsAt > now ? <Tag>{t("empProbation")}</Tag> : <Tag>{t("empActive")}</Tag>;
   return (
     <div className="space-y-4">
-      <PageHeader title={<NavTitle k="talent" />} badge={<><Tag>{employees.filter((e) => e.active).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref={kind === "SILICON" ? "/people/new?kind=silicon" : "/people/new"} newLabel={t(kind === "SILICON" ? "newSilicon" : "newEmployee")}
+      <PageHeader title={<NavTitle k="talent" />} badge={<><Tag>{employees.filter((e) => e.active || e.code === MANGO_CODE).length}</Tag><Tag>{t("mdOnly")}</Tag></>} newHref={kind === "SILICON" ? "/people/new?kind=silicon" : "/people/new"} newLabel={t(kind === "SILICON" ? "newSilicon" : "newEmployee")}
         actions={<><Link href="/people/overtime" className="text-sm text-blue hover:underline">{t("overtime")}</Link><Link href={qs({ all: !all })} className="text-sm text-blue hover:underline">{all ? t("empShowActive") : t("empShowAll")}</Link></>} />
       <Flash ok={ok} error={error} />
       <div className="flex flex-wrap gap-2" data-kind-tabs>

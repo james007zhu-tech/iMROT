@@ -33,7 +33,8 @@ export async function signInEmployee(email: string, password: string): Promise<S
   // what a phone keyboard does to a password: a space after it, full-width letters from a Chinese input method.
   // The password as typed is tried first, then the same characters in their plain form.
   const plain = password.normalize("NFKC").trim();
-  const good = !!e && e.active && (verifyPassword(password, e.passwordHash) || (plain !== password && verifyPassword(plain, e.passwordHash)));
+  // 硅基员工不登录网页 (朱总 2026-12-16): a bot works with its own key (or, 芒果, inside the system) — never with a password
+  const good = !!e && e.active && e.kind !== "SILICON" && (verifyPassword(password, e.passwordHash) || (plain !== password && verifyPassword(plain, e.passwordHash)));
   if (!good) {
     // why a sign-in failed, without the password itself (2026-11-15: "same name, same password" failed on a phone only)
     const h = await headers();

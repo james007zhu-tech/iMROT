@@ -47,8 +47,8 @@ export async function payInvoice(input: { id: string; actorCode: string; payment
 }
 
 
-/** 收款三步、两人 (2026-11-18): finance asks → the MD approves → finance confirms with the slip. Same call shape as the old one-step recordPayment. */
-import { confirmReceipt, decideReceipt, requestReceipt } from "../../src/server/collect";
+/** 收款一步登记 (朱总 2026-12-18): finance registers what arrived with its slip — received at once. Same call shape as the old recordPayment. */
+import { receiveNow } from "../../src/server/collect";
 import { hasRole } from "../../src/lib/caps";
 export async function recordPayment(input: { invoiceNo: string; actorCode: string; paidAt?: Date | string; paidAmount: number; whtAmount?: number; whtCertRef?: string; bankRef?: string; account?: string }) {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
@@ -57,9 +57,9 @@ export async function recordPayment(input: { invoiceNo: string; actorCode: strin
   // the people of the three steps: whoever may not collect is refused as themselves; the MD's and finance's calls are played by a finance person and the MD
   const fin = hasRole(actor, "MD", "FINANCE") ? (hasRole(actor, "FINANCE") && !hasRole(actor, "MD") ? actor : await prisma.employee.findFirst({ where: { active: true, entityId: iv.serviceOrder.entityId, OR: [{ role: "FINANCE" }, { extraRoles: { has: "FINANCE" } }], NOT: { role: "MD" } } })
     ?? await prisma.employee.create({ data: { code: `ETH98${String(Date.now()).slice(-5)}`, name: "TEST probe finance", role: "FINANCE", entityId: iv.serviceOrder.entityId, email: `probe-fin-${Date.now()}@dcit.test`, passwordHash: "x", active: true } as never })) : actor;
-  const rq = await requestReceipt({ invoiceNo: input.invoiceNo, actorCode: fin.code, account: input.account ?? "CASH", cashAmount: input.paidAmount, whtAmount: input.whtAmount, whtCertRef: input.whtCertRef, receivedOn: input.paidAt ? new Date(input.paidAt) : new Date() });
-  await decideReceipt({ id: rq.id, actorCode: md.code, approve: true });
-  return confirmReceipt({ id: rq.id, actorCode: fin.code, bankRef: input.bankRef ?? "probe-ref", slip: [{ name: "slip.jpg", url: "/uploads/probe-slip.jpg" }] });
+  const r = await receiveNow({ invoiceNo: input.invoiceNo, actorCode: fin.code, account: input.account ?? "CASH", cashAmount: input.paidAmount, whtAmount: input.whtAmount, whtCertRef: input.whtCertRef, receivedOn: input.paidAt ? new Date(input.paidAt) : new Date(), bankRef: input.bankRef ?? "probe-ref", slip: [{ name: "slip.jpg", url: "/uploads/probe-slip.jpg" }] });
+  if (r.waitsRate) throw new Error("probe: the rate waits for the MD");
+  return r;
 }
 
 /** 开票前成本认可 (2026-11-18): the probes recognise the cost as the MD, then issue. */

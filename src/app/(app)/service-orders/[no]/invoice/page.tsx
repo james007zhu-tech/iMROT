@@ -113,7 +113,8 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   // 开票即结算 (朱总 2026-11-18 11:59): with a tax invoice standing, what was recognised is frozen and shown as it was
   const frozen = seeCost && !!order.costDetail && (await isSettled(order.id));
   // invoiced before acceptance: the cost is recognised here once the order is accepted
-  const settleAfterEarly = !!order.invoicedEarlyAt && ["ACCEPTED", "INVOICED", "CLOSED"].includes(order.status) && !order.costConfirmedAt;
+  // 成本认可在关单前 (朱总 2026-12-18): shown from acceptance on until it is recognised; it stops the close, never the invoice
+  const settleAfterEarly = ["ACCEPTED", "INVOICED", "CLOSED"].includes(order.status) && !order.costConfirmedAt && !order.decline;
   const snap = order.costDetail as unknown as (OrderCost & { lines?: LineCost[]; map?: Record<string, string>; note?: string | null; recordsTotal?: number; standing?: number }) | null;
   const cost: OrderCost | null = !seeCost ? null : frozen ? snap : await orderCost(order.id);
   // 总成本 = 系统单据 + 报价时写、没有单据的成本 (朱总 2026-11-28)
@@ -155,7 +156,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
   }
   const voidTag = (x: (typeof taxInvoices)[number]) => x.voidedAt ? <Tag hot>{u("tiVoided")}</Tag> : x.voidStatus === "REQUESTED" ? <Tag hot>{u("tiVoidRequested")}</Tag> : x.voidStatus === "REJECTED" ? <Tag>{u("tiVoidRejected")}</Tag> : <Tag>{u("tiValid")}</Tag>;
   return (
-    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "invoiceAsked" ? u("invoiceAskedOk") : ok === "askReturnedOk" ? u("askReturnedOk") : ok === "askWithdrawnOk" ? u("askWithdrawnOk") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue && (!issuer || costOk || !!earlyWhy) ? (issuer ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : u(bare ? "askTiOnly" : bill ? "askIvFirst" : "askTiIv")) : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
+    <StepPage order={order} title={feeLines ? u("step_invoiceFee") : u("step_invoice")} ok={ok === "costConfirmed" ? u("costConfirmed") : ok === "ivWithdrawn" ? u("ivWithdrawn") : ok === "voidWithdrawn" ? u("voidWithdrawn") : ok === "voidRequested" ? u("tiVoidRequested") : ok === "voidApproved" ? u("tiVoided") : ok === "voidRejected" ? u("tiVoidRejected") : ok === "invoiceAsked" ? u("invoiceAskedOk") : ok === "askReturnedOk" ? u("askReturnedOk") : ok === "askWithdrawnOk" ? u("askWithdrawnOk") : ok === "earlyAllowed" ? u("earlyAllowedOk") : ok === "earlyUndone" ? u("earlyUndoneOk") : ok} error={error} saveLabel={businessClosureOn() && canIssue ? (issuer ? u(bare ? "issueTiOnly" : bill ? "issueIvFirst" : "issueTiIv") : u(bare ? "askTiOnly" : bill ? "askIvFirst" : "askTiIv")) : ""} notice={businessClosureOn() ? undefined : u("closureOffNotice")}>
       {taxInvoices.length > 0 && (
         <Card title={<>{u("taxInvoicesIssued")} <Tag>{taxInvoices.length}</Tag></>}>
           <Table head={["TITH", u("bookNo"), u("issueDate"), t("total"), "IVTH", t("status"), u("voidReason"), ""]}>

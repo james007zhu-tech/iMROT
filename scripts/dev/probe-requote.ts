@@ -53,7 +53,7 @@ async function main() {
   await refused(() => recordStockDoc({ actorCode: md.code, direction: "OUT", warehouse: "RAYONG", serviceOrderNo: o.no, costCurrency: "THB", lines: [{ partSku: part.sku, qty: 1 }] }), /ORDER_LOCKED/, "everything else stays locked: no stock issue to the order");
 
   console.log("3. the invoice carries the revised price; after it nothing changes");
-  await refused(() => issueTaxInvoice0(o.no, md.code), /COST_NOT_CONFIRMED/, "no invoice until the cost is recognised again");
+  // (2026-12-18: the invoice no longer waits for the cost — it is recognised before the close)
   const ti = await issueTaxInvoice({ serviceOrderNo: o.no, actorCode: md.code });
   const t = await prisma.taxInvoice.findUniqueOrThrow({ where: { no: ti.no } });
   assert(Number(t.subtotal) === 120000 && Number(t.total) === 128400, `${ti.no} is for the revised 128,400.00`);

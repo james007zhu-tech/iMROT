@@ -138,15 +138,18 @@ export async function assertNotSettled(order: { id: string; no: string } | null 
 // it stands before anything is bought or issued, so it settles nothing (the count of 11-29 took it for an invoice and
 // stopped the POTH and the OBTH of every export order once the customer had confirmed). There the lock at shipment is
 // what closes the costs.
-export const isSettled = async (orderId: string) => !(await billedEarlyCostOpen(orderId)) && (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null, serviceOrder: { mode: { not: "INTERNATIONAL_TRADE" } } } })) > 0;
+export const isSettled = async (orderId: string) => !(await costOpen(orderId)) && (await prisma.taxInvoice.count({ where: { serviceOrderId: orderId, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: orderId, cancelledAt: null, serviceOrder: { mode: { not: "INTERNATIONAL_TRADE" } } } })) > 0;
 
 /**
- * 验收前开票 (带票交付, 2026-12-15): an order invoiced before acceptance is not settled by its invoice — its partner POTH,
- * stock issues and hours may still come — until finance (or the MD) recognises its cost, after acceptance.
+ * 成本认可在关单前 (朱总 2026-12-18; first for 带票交付, 2026-12-15): an invoice no longer settles an order by itself — its
+ * partner POTH, stock issues and hours may still come — until finance (or the MD) recognises its cost. Orders invoiced
+ * the old way had their cost recognised first, so they stay settled.
  */
-async function billedEarlyCostOpen(orderId: string) {
-  const o = await prisma.serviceOrder.findUnique({ where: { id: orderId }, select: { invoicedEarlyAt: true, costConfirmedAt: true } });
-  return !!o?.invoicedEarlyAt && !o.costConfirmedAt;
+async function costOpen(orderId: string) {
+  const o = await prisma.serviceOrder.findUnique({ where: { id: orderId }, select: { id: true, no: true, costConfirmedAt: true, costActual: true } });
+  if (!o?.costConfirmedAt) return true;
+  // recognised, but something was booked between the recognition and the invoice: finance recognises it again before the close
+  return assertCostConfirmed(o).then(() => false, () => true);
 }
 
 /** What must be decided before the cost can be called clear: claims still waiting, purchase orders not yet approved and sent. */
@@ -183,7 +186,7 @@ export async function confirmOrderCost(input: { no: string; actorCode: string; m
   return { ...c, recordsTotal: c.total, standing, total };
 }
 
-/** Before an invoice is written: recognised, and still what the system shows (a later issue or purchase asks again). */
+/** Before the order is closed (2026-12-18; before the invoice until then): recognised, and still what the system shows (a later issue or purchase asks again). */
 export async function assertCostConfirmed(order: { id: string; no: string; costConfirmedAt: Date | null; costActual: Prisma.Decimal | null }) {
   if (!order.costConfirmedAt) throw new Error(`COST_NOT_CONFIRMED:${order.no}`);
   const kept = (await prisma.serviceOrder.findUniqueOrThrow({ where: { id: order.id }, select: { costDetail: true } })).costDetail as { map?: Record<string, string> } | null;

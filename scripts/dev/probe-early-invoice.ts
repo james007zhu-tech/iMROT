@@ -65,6 +65,7 @@ async function main() {
 
   console.log("4. 验收照常：要依据；验收后单子到「已开票」");
   await prisma.repairJob.create({ data: { no: `TEST-PMTH${Date.now()}`, serviceOrderId: a.id, assetId: asset.id, engineerId: md.id, kind: "MAINTENANCE", laborHours: 2, finishedAt: new Date() } });
+  await prisma.customer.update({ where: { id: midea.id }, data: { separateAcceptance: true } }); // 签收即验收 is the default (2026-12-18); this customer asks for its own acceptance
   await refused(() => recordAcceptance({ serviceOrderNo: a.no, actorCode: md.code, status: "ACCEPTED", customerSignatory: "probe", deliverables: [{ deliverable: "maintenance" }] } as never), /ACCEPT_NEEDS_SHEET/, "invoiced does not mean accepted: the customer's signed sheet is still asked for");
   await recordAcceptance({ serviceOrderNo: a.no, actorCode: md.code, status: "ACCEPTED", customerSignatory: "probe", deliverables: [{ deliverable: "maintenance" }], sheet: [{ name: "signed.pdf", url: "/uploads/probe-signed.pdf" }] } as never);
   now = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: a.id } });

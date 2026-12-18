@@ -205,6 +205,11 @@ export async function advanceServiceOrder(no: string, to: ServiceOrderStatus, ac
     if (open.length) throw new Error(`DECLINE_OPEN:${open.join(",")}`);
     // 请款和税票分开 (2026-11-29): an order billed on an IVTH is not closed while its tax invoice is still to be written
     if (billsBeforeTax(order.mode)) { const bare = await prisma.invoice.findFirst({ where: { serviceOrderId: order.id, cancelledAt: null, taxInvoiceId: null }, select: { no: true } }); if (bare) throw new Error(`CLOSE_NEEDS_TI:${bare.no}`); }
+    // 成本认可在关单前 (朱总 2026-12-18): an order that was invoiced is closed once finance has recognised what it really cost
+    if (!shape && (await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) + (await prisma.invoice.count({ where: { serviceOrderId: order.id, cancelledAt: null } })) > 0) {
+      if (!order.costConfirmedAt) throw new Error(`CLOSE_NEEDS_COST:${order.no}`);
+      await (await import("@/server/job-cost")).assertCostConfirmed(order); // recognised, and nothing booked since (COST_CHANGED)
+    }
     // 国际贸易 (朱总 2026-11-10): delivered per Incoterm, every payment in, packing list + B/L + export entry uploaded
     if (order.mode === "INTERNATIONAL_TRADE") {
       const left = await (await import("@/server/export")).exportBlockersOf(no);

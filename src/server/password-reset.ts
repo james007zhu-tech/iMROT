@@ -31,6 +31,7 @@ export async function openResetRequests() {
 export async function issueResetLink(input: { employeeCode: string; actorCode?: string }) {
   const e = await prisma.employee.findUniqueOrThrow({ where: { code: input.employeeCode } });
   if (!e.active) throw new Error(`EMPLOYEE_INACTIVE:${e.code}`);
+  if (e.kind === "SILICON") throw new Error(`SILICON_NO_LOGIN:${e.code}`); // 硅基员工不登录网页 (朱总 2026-12-16)
   const actor = input.actorCode ? await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } }) : null;
   // the MD for anyone; HR for staff other than the MD (a new person sets their own password through this link)
   if (actor && !(hasRole(actor, "MD") || (hasRole(actor, "HR") && !hasRole(e, "MD")))) throw new Error("MD_ONLY");

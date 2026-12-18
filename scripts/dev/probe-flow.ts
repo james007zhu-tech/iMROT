@@ -84,6 +84,7 @@ async function main() {
     await signDelivery({ no: dn.no, actorCode: admin.code, signedBy: "Khun Probe" });
 { // 派修单 v5 P1-11: a repair order is not accepted without the customer's signed sheet — a phone signature does not replace it
       const { recordAcceptance: rawAccept } = await import("../../src/server/slm-docs");
+      await prisma.customer.update({ where: { id: (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).customerId }, data: { separateAcceptance: true } }); // 签收即验收 is the default (2026-12-18); this customer asks for its own acceptance
       const m = await rawAccept({ serviceOrderNo: o.no, actorCode: admin.code, status: "ACCEPTED", deliverables: [{ deliverable: "runs" }], signatureUrl: "/uploads/phone-signature.png" }).then(() => "accepted", (e: Error) => e.message);
       if (!/ACCEPT_NEEDS_SHEET/.test(m)) throw new Error(`FAIL P1-11 no sheet, no acceptance — ${m}`);
       console.log("PASS P1-11 no signed sheet (phone signature only) → no acceptance — ACCEPT_NEEDS_SHEET");

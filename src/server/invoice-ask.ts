@@ -17,7 +17,6 @@ import { earlyInvoice } from "@/lib/early-invoice";
 import { billsBeforeTax } from "@/lib/modes";
 import { declineInvoiceLines } from "@/server/decline";
 import { issueInvoice, issueInvoiceFirst, issueTaxInvoice } from "@/server/to";
-import { confirmOrderCost } from "@/server/job-cost";
 import { translateFields } from "@/server/ai";
 
 export type InvoiceKind = "BILL_FIRST" | "TAX";
@@ -81,19 +80,7 @@ export async function decideInvoiceAsk(input: { id: string; actorCode: string; i
     await audit(actor.id, "INVOICE_ASK_RETURNED", o.no, { note: input.note.trim(), askedBy: ask.askedBy });
     return [];
   }
-  // the cost: recognised with this click when nothing about it is left to decide (not before acceptance, not for the
-  // TITH that only follows its IVTH); if something is, the cost card on the page says what — finance's own decision
-  const bareTax = ask.kind === "TAX" && billsBeforeTax(o.mode) && o.invoices.some((i) => !i.cancelledAt && !i.taxInvoiceId);
-  if (!o.costConfirmedAt && !earlyInvoice(o) && !bareTax) {
-    // what the system lacks (a salary record, a part's price) is written down for the record by this click — 芒果 prepares,
-    // the approver confirms; what still needs a decision (open purchases or expenses, Sales' estimates) stops it and says so
-    try { await confirmOrderCost({ no: o.no, actorCode: actor.code }); }
-    catch (e) {
-      const m = /^COST_GAPS_NEED_NOTE:(.*)$/.exec((e as Error).message);
-      if (!m) throw e;
-      await confirmOrderCost({ no: o.no, actorCode: actor.code, note: `确认开票时一并认可（${actor.code}）。系统缺：${m[1]}` });
-    }
-  }
+  // the cost is not part of this click any more (朱总 2026-12-18): finance recognises it before the order is closed
   const nos = await issueNow({ no: o.no, actorCode: actor.code, kind: ask.kind as InvoiceKind, th: p.th, issuedAt: dayNow(p.issuedAt ?? undefined) });
   await prisma.invoiceAsk.update({ where: { id: ask.id }, data: { status: "ISSUED", decidedBy: actor.code, decidedAt: new Date(), issuedNos: nos } });
   await audit(actor.id, "INVOICE_ASK_ISSUED", o.no, { nos, askedBy: ask.askedBy });
