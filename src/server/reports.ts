@@ -16,6 +16,7 @@ import { readFile, writeFile, mkdir, mkdtemp, rm, copyFile } from "node:fs/promi
 import { convertToPdf } from "./office";
 import path from "node:path";
 import { prisma } from "@/lib/db";
+import { feeLineText } from "@/lib/decline";
 import { Prisma } from "@prisma/client";
 import { fillDocx, type FieldValues } from "@/lib/docx/fill";
 import { sealDocx, type SealArt } from "@/lib/docx/seal";
@@ -115,6 +116,20 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
     repairJobs: { where: { finishedAt: { not: null } }, orderBy: { finishedAt: "desc" }, take: 1, include: { engineer: true } },
     milestones: { orderBy: { seq: "asc" } },
   } });
+  // 检测费报价单 (流程简化 §5.3, 朱总 2026-12-19): the customer did not accept the quote — from then on the QTTH prints as
+  // the quotation of the inspection fee, one line a machine (0 when nothing is charged); the quote lines themselves stay on the order.
+  const declined = want === "04" ? await prisma.quoteDecline.findUnique({ where: { serviceOrderId: o.id } }) : null;
+  if (declined) {
+    const fees = (declined.fees as { assetCode: string; amount: number }[] | null) ?? [];
+    const rate = Number(doc.entity.vatRate);
+    o.lines = o.assets.map((x, i) => {
+      const a = x.asset, amount = round2(Number(fees.find((f) => f.assetCode === a.code)?.amount ?? 0));
+      const text = feeLineText({ code: a.code, brand: a.model?.series.brand.name, model: a.model ? `${a.model.series.name} ${a.model.code}` : a.type ?? undefined, serial: a.serialNumber ?? undefined });
+      return { id: `fee${i}`, serviceOrderId: o.id, lineNo: i + 1, assetCode: a.code, partId: null, part: null, description: text.descriptionEn, descriptionLocal: text.descriptionLocal, qty: 1, unit: "ครั้ง", unitPrice: amount, amount, customerDocNo: null, leadDays: null, costRef: null, unitCost: null, costEst: false, charge: null };
+    }) as unknown as typeof o.lines;
+    const sub = round2(o.lines.reduce((s, l) => s + Number(l.amount), 0));
+    Object.assign(o, { subtotal: sub, vatAmount: round2(sub * rate), total: round2(sub * (1 + rate)) });
+  }
   const c = o.customer;
   const party = partyFields(c, o.plant, o.reportedBy);
   const equipment = equipmentRows(o.assets.map((x) => x.asset), o.plant?.name);

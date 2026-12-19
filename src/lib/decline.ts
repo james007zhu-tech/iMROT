@@ -2,7 +2,7 @@
  * 客户拒绝报价 (朱总 2026-11-09, mockup docs/mockups/quote-decline-v0.1.html). Pure rules shared by the server, the pages
  * and the tests:
  *  - only orders with machines (维修 / 合作维修 / 维保) are declined; a trade quote that is turned down is simply cancelled;
- *  - the inspection fee is charged by default, per machine, before VAT; waiving it needs a reason (internal only);
+ *  - the inspection fee is what Sales writes per machine, before VAT; it may be 0 (流程简化 §10 Q3) — then nothing is invoiced;
  *  - the order closes once the machine is back with the customer (a signed DNTH, when an ERTH took it into our workshop)
  *    and the fee is invoiced (TITH) or waived;
  *  - undo (the customer changes their mind) only while no DNTH or TITH has been issued after the decline.
@@ -26,17 +26,20 @@ export function declineBlocker(o: { mode: string; status: string }): string | nu
   return null;
 }
 
-/** Validates the decline form: a reason, the customer's reply, and either a fee for every machine or a waiver reason. */
-export function declineInputError(d: { reason?: string; attachments: number; waived: boolean; waivedReason?: string; fees: DeclineFee[]; assetCodes: string[] }): string | null {
+/**
+ * Validates the decline form (流程简化 §5.3, 朱总 2026-12-19: 只在钱和法律上拦): a reason is all it needs. The customer's
+ * reply is kept when there is one; the inspection fee is what Sales writes per machine and may be 0 — nothing is
+ * invoiced then, and no reason is asked.
+ */
+export function declineInputError(d: { reason?: string; attachments?: number; waived?: boolean; waivedReason?: string; fees: DeclineFee[]; assetCodes?: string[] }): string | null {
   if (!d.reason || !DECLINE_REASONS.includes(d.reason as DeclineReason)) return "DECLINE_REASON_REQUIRED";
-  if (d.attachments < 1) return "DECLINE_REPLY_REQUIRED";
-  if (d.waived) return d.waivedReason?.trim() ? null : "FEE_WAIVE_REASON_REQUIRED";
-  for (const code of d.assetCodes) {
-    const f = d.fees.find((x) => x.assetCode === code);
-    if (!f || !(Number(f.amount) > 0)) return `FEE_REQUIRED:${code}`;
-  }
+  for (const f of d.fees) if (!(Number(f.amount) >= 0)) return `FEE_INVALID:${f.assetCode}`;
   return null;
 }
+
+/** Where the machine stands once it has gone back unrepaired — Sales says which when declining. */
+export const AFTER_RETURN = ["WAIT_PICKUP", "IN_SERVICE"] as const;
+export type AfterReturn = (typeof AFTER_RETURN)[number];
 
 export interface DeclineShape {
   status: string;

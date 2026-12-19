@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createCustomerAtIntake } from "@/server/crm";
+import { createCustomerAtIntake, plantAtIntake } from "@/server/crm";
 import { assetBySerial, attachProjectAsset } from "@/server/asset-first";
 import { ScopedSelect } from "@/components/ScopedSelect";
 import { parsePower } from "@/lib/power";
@@ -51,6 +51,7 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
       const power = parsePower(txt("ratedPowerKw")); // "2x4" = a double-axis module, two axes of 4 kW
       // a model the library does not have yet is added to it here, from the same form
       const model = modelCode ? (await ensureModel({ brand: txt("brand") ?? "", series: txt("series") ?? "", modelCode, assetType: txt("type"), ratedPowerKw: power.kw, axes: power.axes, ratedVoltageV: num("ratedVoltageV"), ratedCurrentA: num("ratedCurrentA"), actorId: me.id })).model : null;
+      const custId = await customerOf(String(form.get("customerId") ?? ""), me.code);
       const asset = await onboardAsset({
         createdByEmployeeCode: me.code,
         type: form.get("type") as "VFD",
@@ -58,8 +59,8 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
         initialStatus: form.get("initialStatus") as "IN_SERVICE",
         serialNumber: serial || undefined, noSerial,
         modelId: model?.id,
-        customerId: await customerOf(String(form.get("customerId") ?? ""), me.code),
-        plantId: txt("plantId"),
+        customerId: custId,
+        plantId: await plantAtIntake({ actorCode: me.code, customerId: custId, value: txt("plantId") }),
         location: txt("location"),
         responsibleEmployeeId: txt("responsibleEmployeeId"),
         customerAssetNo: txt("customerAssetNo"),
@@ -98,7 +99,7 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
             <ModelPicker models={models.map((m) => ({ brand: m.series.brand.name, series: m.series.name, code: m.code }))} inputCls={inputCls} labels={{ brand: u("brand"), series: u("series"), model: u("modelCodeLabel"), unknown: u("modelNotInLibrary") }} />
             <Field label={u("serialLabel")} required><SerialInput inputCls={inputCls} initial={serial0 ?? ""} noSerialLabel={u("noSerial")} noSerialHint={u("noSerialHint")} text={u("serialExists", { serial: "{serial}", code: "{code}", where: "{where}" })} /></Field>
             <Field label={t("customer")} required><select name="customerId" required data-add="" defaultValue={customerId ?? ""} className={inputCls}><option value="">—</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><span className="text-xs text-navy/60">{u("customerAddHint")}</span></Field>
-            <Field label={u("plantWorkshop")}><ScopedSelect name="plantId" follow="customerId" className={inputCls} options={customers.flatMap((c) => c.plants.map((p) => ({ value: p.id, scope: c.id, label: `${p.code} ${p.name}`, wide: `${c.name} · ${p.code} ${p.name}` })))} /></Field>
+            <Field label={u("plantWorkshop")}><ScopedSelect name="plantId" follow="customerId" add className={inputCls} options={customers.flatMap((c) => c.plants.map((p) => ({ value: p.id, scope: c.id, label: `${p.code} ${p.name}`, wide: `${c.name} · ${p.code} ${p.name}` })))} /><span className="text-xs text-navy/60">{u("plantAddHint")}</span></Field>
             <Field label={u("locationPosition")} required><input name="location" required className={inputCls} /></Field>
             <Field label={t("responsible")} required><select name="responsibleEmployeeId" required className={inputCls}><option value="">—</option>{employees.map((e) => <option key={e.id} value={e.id}>{e.code} {e.name}</option>)}</select></Field>
             <Field label={t("customerAssetNo")}><input name="customerAssetNo" className={inputCls} /></Field>

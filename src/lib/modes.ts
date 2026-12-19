@@ -44,6 +44,8 @@ export const isConsultingMode = (m: string | null | undefined): boolean => m ===
 export const billsBeforeTax = (m: string | null | undefined): boolean => m === "REPAIR" || m === "PARTNER_REPAIR" || m === "MAINTENANCE" || m === "SERVICE_CONSULTING";
 /** 简易维修 is offered on our own repairs only: a partner repair, a project and trade keep the customer's PO. */
 export const simpleFlowAllowed = (m: string | null | undefined): boolean => m === "REPAIR";
+/** 客户确认接受订单 (流程简化 §5.0, 朱总 2026-12-19): one click says the customer agreed — no PO of theirs needed — on our own repairs and on partner repairs alike. */
+export const agreeAllowed = (m: string | null | undefined): boolean => m === "REPAIR" || m === "PARTNER_REPAIR";
 /** Orders opened as customer + item lines (no machine): trade, and 服务咨询 whose lines are the services asked for. */
 export const isItemMode = (m: string | null | undefined): boolean => isTradeMode(m) || isConsultingMode(m);
 

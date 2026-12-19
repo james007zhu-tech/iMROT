@@ -6,7 +6,7 @@ import { saveUpload } from "@/lib/uploads";
 import { guarded } from "@/lib/action-result";
 import { Card, Field, Grid, Table, inputCls } from "@/components/ui";
 import { StepPage, atts, loadOrder, num, str } from "../_shell";
-import { simpleFlowAllowed } from "@/lib/modes";
+import { agreeAllowed } from "@/lib/modes";
 import { btnPrimary } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function Confirm({ params, searchParams }: { params: Promis
   // proforma invoice, the PO form when they sent a PO of their own. Either way the PFTH becomes what is owed.
   const intl = order.mode === "INTERNATIONAL_TRADE";
   const pf = intl ? order.documents?.find((d) => d.type === "PF")?.no : undefined;
-  const simple = simpleFlowAllowed(order.mode) || intl;
+  const simple = agreeAllowed(order.mode) || intl;
   async function agree(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -66,7 +66,7 @@ export default async function Confirm({ params, searchParams }: { params: Promis
   return (
     <StepPage order={order} title={u(intl ? "step_confirmPfi" : simple ? "step_confirmOrAgree" : "step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={simple ? "" : u("confirmStart")}>
       {simple && <Card title={intl ? u("pfAgreeTitle", { no: pf ?? "PFTH" }) : u("agreeTitle")} accent>
-        <p className="text-sm">{u(intl ? "pfAgreeSay" : "agreeSay")}</p>
+        <p className="text-sm">{u(intl ? "pfAgreeSay" : order.mode === "PARTNER_REPAIR" ? "agreeSayPartner" : "agreeSay")}</p>
         <form action={agree} data-nodraft className="mt-3 space-y-3">
           <Grid>
             <Field label={u("agreeHow")}><input name="how" placeholder={u("agreeHowPh")} className={inputCls} /></Field>

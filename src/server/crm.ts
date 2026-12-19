@@ -158,6 +158,27 @@ export async function moveCustomerFile(input: { code: string; actorCode: string;
  * 继续"). Only the name is needed; the record says it was opened at intake so that Sales completes it (tax ID, address,
  * contacts) on the customer page. A customer of the same name is used instead of a second one. MD, Sales, Engineer.
  */
+/**
+ * 工厂 / 车间不在名单里：当场加 (朱总 2026-12-19: "这里需要可以添加，这台设备是属于炼胶的"). The plant drop-down posts
+ * "new:<name>" for a workshop typed on the spot; it is added to that customer with the next free P-number. The same
+ * name is never added twice. Whoever may file a machine may add its workshop (engineer, Sales, MD).
+ */
+export async function plantAtIntake(input: { actorCode: string; customerId: string; value?: string | null }): Promise<string | undefined> {
+  const v = (input.value ?? "").trim();
+  if (!v.startsWith("new:")) return v || undefined;
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
+  const name = v.slice(4).trim().replace(/\s+/g, " ").slice(0, 80);
+  if (!name || !input.customerId) throw new Error("INVALID_INPUT:plant");
+  const plants = await prisma.plant.findMany({ where: { customerId: input.customerId }, select: { id: true, code: true, name: true } });
+  const same = plants.find((p) => p.name.trim().toLowerCase() === name.toLowerCase() || `${p.code} ${p.name}`.trim().toLowerCase() === name.toLowerCase());
+  if (same) return same.id;
+  const n = Math.max(0, ...plants.map((p) => Number(/^P(\d+)$/i.exec(p.code)?.[1] ?? 0))) + 1;
+  const made = await prisma.plant.create({ data: { customerId: input.customerId, code: `P${n}`, name } });
+  await audit(actor.id, "PLANT_CREATE", `${made.code} ${name}`, { customerId: input.customerId, atIntake: true });
+  return made.id;
+}
+
 export async function createCustomerAtIntake(input: { actorCode: string; name: string }): Promise<{ id: string; code: string; name: string; existed: boolean }> {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (!hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");

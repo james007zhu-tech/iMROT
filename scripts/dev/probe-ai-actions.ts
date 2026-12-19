@@ -31,12 +31,15 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
   const o2 = await prisma.serviceOrder.findUniqueOrThrow({ where: { no } });
   check("set_quote prices the order, zero VAT on export, status QUOTE_PENDING", o2.status === "QUOTE_PENDING" && Number(o2.total) === 6000 && Number(o2.vatAmount) === 0, q.summary);
   // 国际贸易 (2026-11-30): CIF puts five costs on us — the PO is not confirmed while they are missing, and the assistant can add them
-  const early = await runAction("confirm_customer_po", { no, customerRef: `PO-${tag}` }, ctx).catch((e) => String(e.message));
+  // 客户确认 is a person's call (流程简化 §10 Q4): the action is parked and runs when the colleague taps the card
+  const earlyCard = await runAction("confirm_customer_po", { no, customerRef: `PO-${tag}` }, ctx);
+  check("confirming a customer PO waits for the person's tap", !!earlyCard.pending && (await prisma.serviceOrder.findUniqueOrThrow({ where: { no } })).status !== "IN_PROGRESS", String(earlyCard.pending));
+  const early = await decideAction(earlyCard.pending!, ctx.employeeCode, true).catch((e) => String(e.message));
   check("a CIF order without the Incoterm's cost lines: the PO is refused with what is missing", /INCOTERM_CHARGES:.*MAIN_CARRIAGE/.test(String(early)), String(early).slice(0, 80));
   const goods = { description: "SINAMICS G120 PM240-2 7.5kW 6SL3210-1PE21-8UL0", qty: 4, unit: "pcs", unitPrice: 1500, unitCost: 1100 };
   await runAction("set_quote", { no, lines: [goods, ...["INLAND", "EXPORT_CLEARANCE", "ORIGIN_CHARGES", "MAIN_CARRIAGE", "INSURANCE"].map((charge) => ({ description: charge, qty: 1, unit: "lot", unitPrice: 100, unitCost: 100, charge }))] }, ctx);
   check("set_quote writes the Incoterm's costs as their own lines", (await prisma.quoteLine.count({ where: { serviceOrder: { no }, charge: { not: null } } })) === 5 && Number((await prisma.serviceOrder.findUniqueOrThrow({ where: { no } })).total) === 6500);
-  await runAction("confirm_customer_po", { no, customerRef: `PO-${tag}` }, ctx);
+  await decideAction((await runAction("confirm_customer_po", { no, customerRef: `PO-${tag}` }, ctx)).pending!, ctx.employeeCode, true);
   const pf = await runAction("issue_proforma", { no }, ctx).catch((e) => ({ ok: undefined, summary: String(e.message) }));
   const chain = (await documentChain(no)) as { documents: { no: string; type: string }[] };
   check("customer PO starts the work; the pro-forma is in the document chain", (await prisma.serviceOrder.findUniqueOrThrow({ where: { no } })).status === "IN_PROGRESS" && chain.documents.some((d) => d.type === "PF"), `${pf.summary} · chain ${chain.documents.map((d) => d.no).join(" → ")}`);

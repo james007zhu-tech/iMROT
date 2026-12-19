@@ -16,7 +16,7 @@ import type { Prisma, ServiceOrderStatus } from "@prisma/client";
 import { canTransitionOrder } from "@/lib/lifecycle";
 import { quoteMayGoOut } from "@/lib/margin";
 import { autoInquiryForOrder, raisePurchaseOrdersForOrder } from "@/server/purchasing";
-import { MODES, OPEN_MODES, TRADE_QUOTE_TEMPLATE, isTradeMode, isConsultingMode, isItemMode, quoteJustCancels, kindFor, modeFromKind, modeNeedsAsset, requestLinesFrom, simpleFlowAllowed, billsBeforeTax } from "@/lib/modes";
+import { MODES, OPEN_MODES, TRADE_QUOTE_TEMPLATE, isTradeMode, isConsultingMode, isItemMode, quoteJustCancels, kindFor, modeFromKind, modeNeedsAsset, requestLinesFrom, agreeAllowed, simpleFlowAllowed, billsBeforeTax } from "@/lib/modes";
 import { declineCloseBlockers } from "@/lib/decline";
 import { declineShapeOf } from "@/server/decline";
 
@@ -292,7 +292,7 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
   if (input.agreed) {
     // 国际贸易 (朱总 2026-11-30: "客户确认 PFI 或下 PO"): the customer may simply confirm the proforma invoice — one click, no PO
     // number of theirs. That is not the simple repair route: the export order walks its own steps either way.
-    if (!simpleFlowAllowed(o.mode) && !intl) throw new Error(`SIMPLE_NOT_FOR_MODE:${o.no}`);
+    if (!agreeAllowed(o.mode) && !intl) throw new Error(`SIMPLE_NOT_FOR_MODE:${o.no}`);
     input = { ...input, customerRef: undefined, poLines: await poLinesFromQuote(o.no) };
   }
   if (intl) { // what the Incoterm asks for is on the PFTH before the customer is held to it

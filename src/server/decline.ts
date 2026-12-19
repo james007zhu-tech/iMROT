@@ -9,16 +9,19 @@ import { can } from "@/lib/caps";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
-import { declineBlocker, declineInputError, feeLineText, feeTotal, undoDeclineBlocker, type DeclineFee, type DeclineShape } from "@/lib/decline";
+import { declineBlocker, declineInputError, feeLineText, feeTotal, undoDeclineBlocker, type AfterReturn, type DeclineFee, type DeclineShape } from "@/lib/decline";
 
 type Att = { name: string; url: string; kind?: string };
 
 export interface DeclineInput {
   no: string; actorCode: string;
   reason: string; note?: string; toldAt?: Date; contactId?: string;
-  waived: boolean; waivedReason?: string;
+  /** no fee at all (the same as every fee 0); `waivedReason` is optional and internal */
+  waived?: boolean; waivedReason?: string;
   fees: DeclineFee[];
-  attachments: Att[]; /// the customer's reply — required
+  attachments?: Att[]; /// the customer's reply, when there is one
+  /** 设备退回后的状态 (流程简化 §5.3): 在役 → the machines are IN_SERVICE again from now; 待客户取回 (default) → as they are */
+  afterReturn?: AfterReturn;
 }
 
 export async function declineQuote(d: DeclineInput) {
@@ -31,7 +34,7 @@ export async function declineQuote(d: DeclineInput) {
   if (blocked) throw new Error(`${blocked}:${order.no}`);
   const codes = order.assets.map((l) => l.asset.code);
   const fees = d.waived ? [] : codes.map((c) => ({ assetCode: c, amount: Math.round(Number(d.fees.find((f) => f.assetCode === c)?.amount ?? 0) * 100) / 100 }));
-  const bad = declineInputError({ reason: d.reason, attachments: d.attachments.length, waived: d.waived, waivedReason: d.waivedReason, fees, assetCodes: codes });
+  const bad = declineInputError({ reason: d.reason, fees });
   if (bad) throw new Error(bad);
   if (d.contactId) {
     const c = await prisma.contact.findUnique({ where: { id: d.contactId } });
@@ -39,15 +42,17 @@ export async function declineQuote(d: DeclineInput) {
   }
   const toldAt = d.toldAt ?? new Date();
   const total = feeTotal(fees);
+  const waived = !!d.waived || total === 0, files = d.attachments ?? [];
+  const back = d.afterReturn === "IN_SERVICE";
   return prisma.$transaction(async (tx) => {
     const decline = await tx.quoteDecline.create({
-      data: { serviceOrderId: order.id, reason: d.reason, note: d.note ?? null, toldAt, contactId: d.contactId ?? null, fees: fees as Prisma.InputJsonValue, waivedReason: d.waived ? d.waivedReason!.trim() : null, actorId: actor.id },
+      data: { serviceOrderId: order.id, reason: d.reason, note: d.note ?? null, toldAt, contactId: d.contactId ?? null, fees: (waived ? [] : fees) as Prisma.InputJsonValue, waivedReason: waived ? d.waivedReason?.trim() || null : null, actorId: actor.id },
     });
     const kept = (order.attachments as Att[] | null) ?? [];
     await tx.serviceOrder.update({
       where: { id: order.id },
       // locked like an accepted order: no new prices, purchase inquiries or purchase orders from here on
-      data: { status: "DECLINED", lockedAt: new Date(), lockedById: actor.id, attachments: [...kept, ...d.attachments.map((a) => ({ ...a, kind: "DECLINE" }))] as Prisma.InputJsonValue },
+      data: { status: "DECLINED", lockedAt: new Date(), lockedById: actor.id, attachments: [...kept, ...files.map((a) => ({ ...a, kind: "DECLINE" }))] as Prisma.InputJsonValue },
     });
     await tx.purchaseInquiry.updateMany({ where: { serviceOrderId: order.id, status: { in: ["OPEN", "COMPARED"] } }, data: { status: "CANCELLED" } });
     for (const l of order.assets) {
@@ -55,10 +60,11 @@ export async function declineQuote(d: DeclineInput) {
       await tx.assetEvent.create({
         data: { assetId: l.assetId, type: "QUOTE_DECLINED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: order.no, occurredAt: toldAt,
           summary: [d.reason, d.note].filter(Boolean).join(" · "),
-          payload: { reason: d.reason, fee, currency: order.currency, waived: d.waived, statusFrom: l.asset.status, statusTo: l.asset.status } as Prisma.InputJsonValue },
+          payload: { reason: d.reason, fee, currency: order.currency, waived, afterReturn: d.afterReturn ?? "WAIT_PICKUP", statusFrom: l.asset.status, statusTo: back ? "IN_SERVICE" : l.asset.status } as Prisma.InputJsonValue },
       });
+      if (back && l.asset.status !== "IN_SERVICE") await tx.asset.update({ where: { id: l.assetId }, data: { status: "IN_SERVICE" } });
     }
-    await audit(actor.id, "QUOTE_DECLINED", order.no, { reason: d.reason, feeTotal: total, waived: d.waived, waivedReason: d.waived ? d.waivedReason : undefined }, tx);
+    await audit(actor.id, "QUOTE_DECLINED", order.no, { reason: d.reason, feeTotal: total, waived, waivedReason: waived ? d.waivedReason : undefined, afterReturn: d.afterReturn ?? "WAIT_PICKUP", reply: files.length }, tx);
     return decline;
   });
 }

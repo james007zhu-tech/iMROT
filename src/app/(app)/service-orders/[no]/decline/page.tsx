@@ -37,7 +37,7 @@ export default async function Decline({ params, searchParams }: { params: Promis
       const o = await loadOrder(no);
       await declineQuote({
         no, actorCode: me.code, reason: String(f.get("reason") ?? ""), note: str(f, "declineNote"), toldAt: dayNow(str(f, "toldAt")), contactId: str(f, "contactId"),
-        waived: f.get("fee") === "waive", waivedReason: str(f, "waivedReason"),
+        waivedReason: str(f, "waivedReason"), afterReturn: f.get("afterReturn") === "IN_SERVICE" ? "IN_SERVICE" : "WAIT_PICKUP",
         fees: o.assets.map((l) => ({ assetCode: l.asset.code, amount: Number(f.get(`fee_${l.asset.code}`) || 0) })),
         attachments: atts(f),
       });
@@ -65,18 +65,7 @@ export default async function Decline({ params, searchParams }: { params: Promis
           </Card>
 
           <Card title={u("inspectionFee")}>
-            <div className="group/fee space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="cursor-pointer rounded-lg border border-navy/30 bg-white p-3 text-sm has-[:checked]:border-blue has-[:checked]:ring-2 has-[:checked]:ring-blue/20">
-                  <input type="radio" name="fee" value="charge" defaultChecked className="mr-2" /><b className="text-navy">{u("feeCharge")}</b>
-                  <span className="mt-1 block text-xs text-navy/70">{u("feeChargeHint")}</span>
-                </label>
-                <label className="cursor-pointer rounded-lg border border-navy/30 bg-white p-3 text-sm has-[:checked]:border-blue has-[:checked]:ring-2 has-[:checked]:ring-blue/20">
-                  <input type="radio" name="fee" value="waive" id="feeWaive" className="mr-2" /><b className="text-navy">{u("feeWaive")}</b>
-                  <span className="mt-1 block text-xs text-navy/70">{u("feeWaiveHint")}</span>
-                </label>
-              </div>
-              <div className="group-has-[#feeWaive:checked]/fee:hidden">
+            <p className="text-sm text-navy/80">{u("feeAnyHint")}</p>
                 <Table head={[t("asset"), u("model"), "S/N", `${u("inspectionFee")} ${order.currency} · ${u("exVat")}`]}>
                   {order.assets.map((l) => {
                     const a = l.asset;
@@ -86,17 +75,13 @@ export default async function Decline({ params, searchParams }: { params: Promis
                         <td className="font-mono">{a.code}</td>
                         <td>{a.model ? `${a.model.series.brand.name} ${a.model.series.name} · ${a.model.code}` : a.type}</td>
                         <td className="font-mono">{a.serialNumber}</td>
-                        <td><input name={`fee_${a.code}`} type="number" min="0" step="0.01" defaultValue={pre > 0 ? pre.toFixed(2) : ""} placeholder="1500.00" className={`${inputCls} text-right`} /></td>
+                        <td><input name={`fee_${a.code}`} type="number" min="0" step="0.01" defaultValue={pre > 0 ? pre.toFixed(2) : ""} placeholder="0.00" className={`${inputCls} text-right`} /></td>
                       </tr>
                     );
                   })}
                 </Table>
-                <p className="mt-1 text-xs text-navy/70">{u("feeVatNote")}</p>
-              </div>
-              <div className="hidden group-has-[#feeWaive:checked]/fee:block">
-                <Field label={u("feeWaivedReason")} required><input name="waivedReason" placeholder={u("feeWaivedReasonPh")} className={inputCls} /></Field>
-              </div>
-            </div>
+            <p className="mt-1 text-xs text-navy/70">{u("feeVatNote")}</p>
+            <Field label={u("feeZeroWhy")}><input name="waivedReason" placeholder={u("feeWaivedReasonPh")} className={inputCls} /></Field>
           </Card>
 
           <Card title={u("machineReturn")}>
@@ -110,6 +95,8 @@ export default async function Decline({ params, searchParams }: { params: Promis
                 <p className="font-semibold text-navy">{u("returnNeeded")}</p>
               </div>
             ) : <p className="text-sm text-navy/80">{u("returnNotNeeded")}</p>}
+            <Field label={u("afterReturn")}><select name="afterReturn" defaultValue="WAIT_PICKUP" className={`${inputCls} max-w-xs`}><option value="WAIT_PICKUP">{u("afterReturn_WAIT_PICKUP")}</option><option value="IN_SERVICE">{u("afterReturn_IN_SERVICE")}</option></select></Field>
+            {order.mode === "PARTNER_REPAIR" && <p className="text-xs text-navy/70">{u("declinePartnerHint")}</p>}
           </Card>
         </form>
       )}

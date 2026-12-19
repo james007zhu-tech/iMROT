@@ -50,9 +50,8 @@ async function main() {
   await refused(() => advanceServiceOrder(o.no, "CANCELLED", md.code), /USE_DECLINE/, "plain cancel of a machine quote refused");
   await refused(() => advanceServiceOrder(o.no, "DECLINED", md.code), /USE_DECLINE/, "DECLINED only through the decline form");
   const base = { no: o.no, actorCode: md.code, reason: "PRICE", note: "over budget, buying new", contactId: contact.id, waived: false, fees: [{ assetCode: vfd.code, amount: 1500 }], attachments: reply };
-  await refused(() => declineQuote({ ...base, attachments: [] }), /DECLINE_REPLY_REQUIRED/, "no customer reply → refused");
-  await refused(() => declineQuote({ ...base, fees: [] }), /FEE_REQUIRED/, "charged but no fee → refused");
-  await refused(() => declineQuote({ ...base, waived: true, fees: [] }), /FEE_WAIVE_REASON_REQUIRED/, "waived without a reason → refused");
+  await refused(() => declineQuote({ ...base, reason: "" }), /DECLINE_REASON_REQUIRED/, "no reason → refused");
+  await refused(() => declineQuote({ ...base, fees: [{ assetCode: vfd.code, amount: -5 }] }), /FEE_INVALID/, "a negative fee → refused");
 
   console.log("3. declined: locked, inquiry-free, machine status untouched; undo and decline again");
   await declineQuote(base);

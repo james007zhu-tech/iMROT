@@ -17,11 +17,11 @@ describe("客户拒绝报价 (2026-11-09)", () => {
     const ok = { reason: "PRICE", attachments: 1, waived: false, fees: [{ assetCode: "A", amount: 1500 }], assetCodes: ["A"] };
     expect(declineInputError(ok)).toBeNull();
     expect(declineInputError({ ...ok, reason: "" })).toBe("DECLINE_REASON_REQUIRED");
-    expect(declineInputError({ ...ok, attachments: 0 })).toBe("DECLINE_REPLY_REQUIRED");
-    expect(declineInputError({ ...ok, assetCodes: ["A", "B"] })).toBe("FEE_REQUIRED:B");
-    expect(declineInputError({ ...ok, fees: [{ assetCode: "A", amount: 0 }] })).toBe("FEE_REQUIRED:A");
-    expect(declineInputError({ ...ok, waived: true, fees: [] })).toBe("FEE_WAIVE_REASON_REQUIRED");
-    expect(declineInputError({ ...ok, waived: true, waivedReason: "老客户", fees: [] })).toBeNull();
+    // 流程简化 §5.3: the reply is optional, the fee may be 0, no reason is asked for charging nothing
+    expect(declineInputError({ ...ok, attachments: 0 })).toBeNull();
+    expect(declineInputError({ ...ok, fees: [{ assetCode: "A", amount: 0 }] })).toBeNull();
+    expect(declineInputError({ ...ok, fees: [] })).toBeNull();
+    expect(declineInputError({ ...ok, fees: [{ assetCode: "A", amount: -1 }] })).toBe("FEE_INVALID:A");
     expect(feeTotal([{ assetCode: "A", amount: 1500 }, { assetCode: "B", amount: 999.995 }])).toBe(2500);
   });
   it("closes once the machine is back and the fee invoiced or waived", () => {

@@ -29,7 +29,7 @@ import { pdfAvailable } from "@/server/office";
 import { marginFloor, modeRules } from "@/server/modes";
 import { RepairModeBox } from "@/components/RepairModeBox";
 import { isRepairPair, modeChangeState } from "@/server/repair-mode";
-import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, billsBeforeTax, simpleFlowAllowed } from "@/lib/modes";
+import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, billsBeforeTax, simpleFlowAllowed, agreeAllowed } from "@/lib/modes";
 import { exportCloseBlockers, incotermLine, missingExportDocs, requiredExportDocs, type TradeTerms } from "@/lib/export";
 import { advanceOpen } from "@/server/export";
 import { invoiceDue, nextMilestone, type ProjectInfo } from "@/lib/project";
@@ -124,7 +124,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   if (earlyNow && seeInv && !also.includes("invoice") && primary !== "invoice") also.push("invoice");
   // 成本决算 (朱总 2026-11-28): before the invoice the real cost is settled — the step says so and opens on that card
   const settleFirst = false as boolean; // 成本认可不挡开票 (朱总 2026-12-18) — was: finance recognises the cost before the invoice; // finance's step; Sales see 开票 and the page says the cost waits
-  const stepLabel = (s: StepKey) => (intlOrder && s === "quote" ? u("step_pfi") : intlOrder && s === "confirm" ? u("step_confirmPfi") : intlOrder && s === "payment" ? u(shape.advanceOpen ? "step_advance" : "step_balance") : s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && simpleFlowAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
+  const stepLabel = (s: StepKey) => (intlOrder && s === "quote" ? u("step_pfi") : intlOrder && s === "confirm" ? u("step_confirmPfi") : intlOrder && s === "payment" ? u(shape.advanceOpen ? "step_advance" : "step_balance") : s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && agreeAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
   const hrefOf = (s: StepKey) => (s === "buy" ? buyHref : s === "invoice" && settleFirst ? `${stepHref(order.no, s)}#cost` : stepHref(order.no, s));
   // a quote for machines is declined (its own step), not cancelled; a declined order closes from its own card
   const transitions = dec ? [] : ORDER_TRANSITIONS[order.status as OrderStatus].filter((s) => (s !== "CLOSED" || mayClose) && s === "CLOSED" || (s === "CANCELLED" && !(order.status === "QUOTE_PENDING" && !quoteJustCancels(order.mode))));
@@ -243,7 +243,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       {shape.advanceOpen && adv && <Alert>{u("advanceWaits", { amount: `${adv.currency} ${adv.open.toLocaleString("en-US", { minimumFractionDigits: 2 })}`, no: adv.pfNo ?? "PFTH" })} <Link href={`/service-orders/${no}/payment`} className="font-semibold underline">{u("step_advance")} →</Link></Alert>}
       {order.status === "ACCEPTANCE_PENDING" && order.mode !== "DOMESTIC_TRADE" && order.mode !== "INTERNATIONAL_TRADE" && !(order.acceptSheet as { files?: unknown[] } | null)?.files?.length && <Alert>{u(order.simpleFlow ? "waitsHandover" : "waitsAcceptSheet")} <Link href={`/service-orders/${no}/accept`} className="font-semibold underline">{u(order.simpleFlow ? "step_handover" : "acceptSheetUpload")}</Link></Alert>}
       {order.poStaleAt && !dec && <Alert>{u("poStale")} {can.confirmPo(me) && <Link href={`/service-orders/${no}/confirm`} className="font-semibold underline">{u("poStaleGo")}</Link>}</Alert>}
-      {dec && <Alert>{u("declinedBanner", { date: localIso(dec.toldAt)!.slice(0, 10), reason: u(`declineReason_${dec.reason}`) })}{dec.note ? ` ${dec.note}` : ""} · {!seePrice ? "" : dec.waivedReason ? u("feeWaivedLine", { reason: dec.waivedReason }) : u("feeLine", { amount: `${order.currency} ${feeTotal(decFees).toFixed(2)}` })}</Alert>}
+      {dec && <Alert>{u("declinedBanner", { date: localIso(dec.toldAt)!.slice(0, 10), reason: u(`declineReason_${dec.reason}`) })}{dec.note ? ` ${dec.note}` : ""} · {!seePrice ? "" : feeTotal(decFees) === 0 ? u("feeWaivedLine", { reason: dec.waivedReason ? `：${dec.waivedReason}` : "" }) : u("feeLine", { amount: `${order.currency} ${feeTotal(decFees).toFixed(2)}` })}</Alert>}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">
