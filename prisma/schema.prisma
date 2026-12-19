@@ -203,6 +203,7 @@ model Employee {
   inquiries          PurchaseInquiry[]      @relation("InquiryRequester")
   purchaseOrders     PurchaseOrder[]        @relation("PoCreator")
   milestones         SubcontractMilestone[] @relation("MilestoneBy")
+  poFollowUps  PoFollowUp[]
   supplierRatings    SupplierRating[]       @relation("RatingBy")
   salariesApproved   SalaryRecord[]         @relation("SalaryApprover")
   salariesCreated    SalaryRecord[]         @relation("SalaryCreator")
@@ -1480,6 +1481,7 @@ model PurchaseOrder {
 
   receipts   StockMovement[]
   milestones SubcontractMilestone[]
+  followUps  PoFollowUp[]
   invoices   SupplierInvoice[]
   ratings    SupplierRating[]
 
@@ -1496,6 +1498,20 @@ enum PartnerStage {
   RETURNED /// written by the 外协返回 IBTH
   RETEST_PASSED /// our own retest
   RETEST_FAILED /// back to the partner under the POTH warranty
+}
+
+/// 每日跟进记录 (流程简化 §5.2, 朱总 2026-12-19): a line the KAM writes on a SUBCONTRACT POTH on a day the partner reported nothing — one sentence, photos optional.
+model PoFollowUp {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  at              DateTime      @default(now())
+  note            String
+  attachments     Json?
+  byId            String
+  by              Employee      @relation(fields: [byId], references: [id])
+
+  @@index([purchaseOrderId, at])
 }
 
 /// SRM progress on a SUBCONTRACT POTH — internal only, never shown to the customer (decided 2026-11-08).

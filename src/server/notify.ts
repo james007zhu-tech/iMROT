@@ -238,6 +238,12 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     for (const j of await prisma.repairJob.findMany({ where: { pendingStart: true, finishedAt: null, serviceOrder: { status: "IN_PROGRESS" }, ...(lead ? {} : { OR: [{ engineerId: me.id }, { serviceOrder: { assigneeId: me.id } }] }) }, select: { no: true, startedAt: true, serviceOrder: { select: { no: true, customer: { select: { name: true, shortName: true } } } } }, take: 30 }))
       push("repairReady", Math.min(0, daysUntil(j.startedAt ?? today, today)), j.no, `/service-orders/${j.serviceOrder.no}/repair`, j.serviceOrder.customer.shortName || j.serviceOrder.customer.name);
   } catch (e) { console.warn(`[repair] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 合作维修每日跟进 (流程简化 §5.2): a partner order with no news today → its KAM; every machine 完成 → arrange the one trip
+  if (hasRole(me, "MD", "SALES", "PURCHASING")) try {
+    const w = await (await import("@/server/partner-flow")).partnerWatch(mine, today);
+    for (const q of w.quiet) push("partnerQuiet", -q.days, q.no, `/purchasing/orders/${q.no}`, q.who);
+    for (const q of w.done) push("partnerDone", 0, q.no, `/purchasing/orders/${q.no}`, q.who);
+  } catch (e) { console.warn(`[partner] notices: ${(e as Error).message.slice(0, 200)}`); }
   // INTH 的有效性 = 是否已生成 QTTH (开发说明 §3.5): an issued inspection report of our own repair whose order still has no quote after a day — the 维修主管 (and the MD) hear of it
   if (lead || (me as { repairLead?: boolean }).repairLead) try {
     const late = await prisma.inspection.findMany({ where: { draft: false, serviceOrder: { mode: "REPAIR", status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, lines: { none: {} } } }, select: { no: true, serviceOrder: { select: { customer: { select: { name: true, shortName: true } } } } }, take: 30 });

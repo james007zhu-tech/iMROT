@@ -323,7 +323,10 @@ export async function addMilestone(input: z.input<typeof MilestoneInput>) {
   if (!link) throw new Error(`ASSET_NOT_ON_ORDER:${d.assetCode}`);
   if (custodyOf(assetStages(po, link.assetId)) !== "AT_PARTNER") throw new Error(`NOT_AT_PARTNER:${d.assetCode}`);
   if (!MANUAL_STAGES.includes(d.stage)) throw new Error(`STAGE_NOT_MANUAL:${d.stage}`);
-  return prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage: d.stage, at: d.at ?? new Date(), note: d.note, attachments: d.attachments as Prisma.InputJsonValue | undefined, byId: actor.id } });
+  const made = await prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage: d.stage, at: d.at ?? new Date(), note: d.note, attachments: d.attachments as Prisma.InputJsonValue | undefined, byId: actor.id } });
+  // 完成 entered by a colleague on the partner's word counts as the partner's own (流程简化 §5.2): the order is made ready the same way
+  const ready = d.stage === "COMPLETED" ? await (await import("@/server/partner-flow")).readyIfAllDone(po.no).catch(() => null) : null;
+  return Object.assign(made, { ready });
 }
 
 export const ReturnInput = z.object({
@@ -408,12 +411,14 @@ export async function recordRetest(input: { poNo: string; actorCode: string; ass
   });
 }
 
-/** DNTH may go out for a partner order only after our retest passed on every machine. */
+/** DNTH may go out for a partner order only when the partner has finished every machine (完成), or our own retest passed. */
 export async function partnerDeliveryBlockers(orderId: string): Promise<string[]> {
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: orderId }, include: { assets: { include: { asset: { select: { code: true } } } } } });
   if (order.mode !== "PARTNER_REPAIR") return [];
   const ms = await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { serviceOrderId: order.id } }, orderBy: { at: "asc" }, select: { assetId: true, stage: true } });
-  return order.assets.filter((a) => custodyOf(ms.filter((m) => m.assetId === a.assetId).map((m) => m.stage as PartnerStageKind)) !== "PASSED").map((a) => a.asset.code);
+  // 我方不复测 (朱总 2026-12-19, 开发说明 §10 Q2): the partner's 完成 — with its test report or video — is what lets the machine go; a retest we did ourselves still counts
+  const { partnerDone } = await import("@/server/partner-flow");
+  return order.assets.filter((a) => !partnerDone(ms.filter((m) => m.assetId === a.assetId).map((m) => m.stage))).map((a) => a.asset.code);
 }
 
 // ───────────── changes: 追加费用 / 工期变更 ─────────────

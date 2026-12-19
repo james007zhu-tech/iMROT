@@ -136,6 +136,14 @@ export async function afterRepairSigned(orderNo: string, engineerCode: string): 
   if (o.mode !== "REPAIR" || o.simpleFlow || !["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(o.status)) return out;
   const done = (id: string) => o.repairJobs.some((j) => j.assetId === id && j.kind !== "MAINTENANCE" && j.finishedAt) && !o.repairJobs.some((j) => j.assetId === id && j.kind !== "MAINTENANCE" && !j.finishedAt);
   if (!o.assets.length || !o.assets.every((l) => done(l.assetId))) return out; // other machines of the order are still on the bench
+  return deliverAndInvoice(o.no, engineerCode);
+}
+
+/** The DNTH for everything due, and the IVTH with it (随货请款). Also the end of a partner repair (server/partner-flow.ts). */
+export async function deliverAndInvoice(orderNo: string, engineerCode: string): Promise<{ dn: string | null; iv: string | null; notes: string[] }> {
+  const out = { dn: null as string | null, iv: null as string | null, notes: [] as string[] };
+  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: orderNo }, include: { deliveries: { select: { no: true, status: true } }, invoices: { select: { no: true, cancelledAt: true } }, customer: { select: { invoiceWithDelivery: true } } } });
+  if (o.simpleFlow || !["IN_PROGRESS", "ACCEPTANCE_PENDING"].includes(o.status)) return out;
   const live = o.deliveries.find((d) => d.status === "ISSUED" || d.status === "SIGNED");
   if (live) out.dn = live.no;
   else try {

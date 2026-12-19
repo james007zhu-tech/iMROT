@@ -334,7 +334,9 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
   // 国际贸易: the PO brings the proforma invoice PFTH — the export order's invoice (src/server/export.ts)
   if (o.mode === "INTERNATIONAL_TRADE") await (await import("@/server/export")).issueProforma(o.no, input.actorCode);
   // 流程图: 客户回签 → 按 PRTH 生成 POTH (one draft PO per compared inquiry; purchasing confirms and sends it)
-  await raisePurchaseOrdersForOrder(o.no, input.actorCode);
+  const raised = await raisePurchaseOrdersForOrder(o.no, input.actorCode);
+  // 合作维修 (流程简化 §5.2): the POTH from the partner's quote goes to the MD at once — one tap on the phone, then it is the partner's
+  if (o.mode === "PARTNER_REPAIR" && raised.length) await (await import("@/server/partner-flow")).askApprovalBySystem(raised).catch((e) => console.warn(`[po] approval not asked for ${o.no}: ${(e as Error).message.slice(0, 160)}`));
   // 自修: the RPTH of every machine is opened now — its number exists, the engineer is told, the work starts when the parts are in hand
   if (o.mode === "REPAIR") await (await import("@/server/repair-start")).openRepairJobs(o.no).catch((e) => console.warn(`[repair] not opened for ${o.no}: ${(e as Error).message.slice(0, 160)}`));
   return started;

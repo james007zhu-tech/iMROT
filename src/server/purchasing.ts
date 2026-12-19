@@ -434,7 +434,10 @@ export async function decidePurchaseOrder(input: { no: string; actorCode: string
   if (po.status !== "DRAFT" || !po.approvalAskedAt) throw new Error(`PO_NOT_WAITING:${po.no}`);
   if (!input.approve && !input.note?.trim()) throw new Error("REASON_REQUIRED");
   await audit(actor.id, input.approve ? "PO_APPROVED" : "PO_REFUSED", po.no, { total: Number(po.total), note: input.note });
-  return prisma.purchaseOrder.update({ where: { id: po.id }, data: input.approve ? { approvedAt: new Date(), approvedBy: actor.code, approvalNote: input.note?.trim() || null } : { approvalAskedAt: null, approvalNote: input.note!.trim() } });
+  const saved = await prisma.purchaseOrder.update({ where: { id: po.id }, data: input.approve ? { approvedAt: new Date(), approvedBy: actor.code, approvalNote: input.note?.trim() || null } : { approvalAskedAt: null, approvalNote: input.note!.trim() } });
+  // 合作维修 (流程简化 §5.2): approved → sent by itself; the partner sees the order in its portal and starts
+  if (input.approve && saved.kind === "SUBCONTRACT" && (await (await import("@/server/partner-flow")).sendAfterApproval(saved.no))) return prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } });
+  return saved;
 }
 /** Approved → sent to the supplier. */
 export async function sendPurchaseOrder(input: { no: string; actorCode: string }) {

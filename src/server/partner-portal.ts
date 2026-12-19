@@ -14,6 +14,7 @@
  * one-time link — nobody at DCiT sets or sees it. Not built yet: progress on the POTH, delivery notes, invoices.
  */
 import { partnerQuoteOpen, quoteFromPartner } from "@/server/auto-quote";
+import { cycleOf, partnerDone } from "@/server/partner-flow";
 import { intakeMediaOf } from "@/server/slm-docs";
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -87,7 +88,7 @@ export async function acceptPartnerInvite(token: string, password: string) {
 
 // ── the partner's side ──
 const MINE = (me: Me): Prisma.PurchaseInquiryWhereInput => ({ supplierId: me.supplierId, kind: "SUBCONTRACT", status: { not: "CANCELLED" } });
-const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true } }, serviceOrder: { select: { status: true, quoteSentAt: true, quoteSource: true, lockedAt: true } } };
+const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true, expectedAt: true, warrantyDays: true, milestones: { orderBy: { at: "asc" as const }, select: { assetId: true, stage: true, at: true, note: true, attachments: true } } } }, serviceOrder: { select: { status: true, quoteSentAt: true, quoteSource: true, lockedAt: true } } };
 /** The inquiries written for this partner, newest first — and nothing of who the machines belong to. */
 export async function partnerInquiries(me: Me) {
   const rows = await prisma.purchaseInquiry.findMany({ where: MINE(me), orderBy: { createdAt: "desc" }, take: 100, select: PICK });
@@ -118,6 +119,8 @@ export async function partnerMayRead(me: { supplierId: string }, name: string): 
   const url = `/api/uploads/${name}`;
   const mine = await prisma.purchaseInquiry.findMany({ where: { supplierId: me.supplierId, kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 300, select: { handover: true, lines: true, serviceOrderId: true } });
   for (const q of mine) if (Object.values(await photosOf(q)).some((list) => list.some((p) => p.url === url))) return true;
+  // what the partner itself attached to its progress on its own orders
+  for (const m of await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { supplierId: me.supplierId, kind: "SUBCONTRACT" }, attachments: { not: Prisma.AnyNull } }, orderBy: { createdAt: "desc" }, take: 400, select: { attachments: true } })) if (((m.attachments as { url?: string }[] | null) ?? []).some((f) => f.url === url)) return true;
   return false;
 }
 type Row = Prisma.PurchaseInquiryGetPayload<{ select: typeof PICK }>;
@@ -135,16 +138,40 @@ function view(q: Row, me: Me) {
     no: q.no, status: q.status, state, createdAt: q.createdAt, neededBy: q.neededBy, note: q.note, lines,
     handover: h ? { at: h.at, place: h.place, deliveredBy: h.deliveredBy, receivedBy: h.receivedBy, ack: h.ack ?? null, items: h.items.map((i) => ({ assetCode: i.assetCode, serial: i.serial, accessories: i.accessories, condition: i.condition })) } : null,
     quote: quote ? { id: quote.id, selected: taken, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number }[], at: quote.createdAt } : null,
-    orders: q.orders,
+    // 流程简化 §5.2: an order that is sent is the partner's to work on — each machine with where it stands (its own stages only)
+    orders: q.orders.map((o) => ({ no: o.no, status: o.status, expectedAt: o.expectedAt, warrantyDays: o.warrantyDays, sent: o.status === "SENT" || o.status === "PARTIAL" || o.status === "RECEIVED",
+      machines: (h?.items ?? []).map((it) => { const ms = o.milestones.filter((m) => m.assetId === it.assetId), c = cycleOf(ms.map((m) => m.stage)); const mine = ms.slice(ms.length - c.length);
+        return { assetCode: it.assetCode, serial: it.serial, here: c.length > 0 && !c.includes("RETURNED"), done: partnerDone(ms.map((m) => m.stage)), back: c.includes("RETURNED"),
+          steps: mine.filter((m) => m.stage !== "SENT" && m.stage !== "RETURNED" && !m.stage.startsWith("RETEST")).map((m) => ({ stage: m.stage, at: m.at, note: (m.note ?? "").replace(/\s*— .*$/, ""), files: ((m.attachments as { name: string; url: string }[] | null) ?? []).map((f) => ({ name: f.name, url: f.url })) })) }; }) })),
   };
 }
 export type PartnerInquiry = ReturnType<typeof view>;
 
+/**
+ * No hand-over was written by us (the PRTH came from the ERTH by itself): it is written now from what the ERTH holds —
+ * each machine with its serial number, its intake photos and accessories — received by the partner's own sign-in.
+ * Nothing happens when one exists, or when a machine has no ERTH photo to go with (then a colleague enters it by hand).
+ */
+async function handoverByPartner(me: Me, inquiryId: string) {
+  const q = await prisma.purchaseInquiry.findUnique({ where: { id: inquiryId }, select: { no: true, handover: true, lines: true, status: true, serviceOrder: { select: { no: true, mode: true, lockedAt: true } } } });
+  if (!q || q.handover || !q.serviceOrder || q.serviceOrder.mode !== "PARTNER_REPAIR" || q.serviceOrder.lockedAt || !["OPEN", "COMPARED"].includes(q.status)) return;
+  const codes = ((q.lines as { assetCode?: string }[] | null) ?? []).map((l) => l?.assetCode).filter((c): c is string => !!c);
+  if (!codes.length) return;
+  const [d, supplier] = await Promise.all([desk(), prisma.supplier.findUniqueOrThrow({ where: { id: me.supplierId }, select: { name: true } })]);
+  const acc = new Map<string, string>();
+  for (const e of await prisma.assetEvent.findMany({ where: { type: "RECEIVED_WORKSHOP", asset: { code: { in: codes } } }, orderBy: { createdAt: "asc" }, select: { payload: true, asset: { select: { code: true } } } })) acc.set(e.asset.code, String((e.payload as { accessories?: string } | null)?.accessories ?? ""));
+  await (await import("@/server/srm")).handOverToPartner({ no: q.serviceOrder.no, actorCode: d.code, supplierId: me.supplierId, deliveredBy: "DCiT", receivedBy: me.name, at: new Date(), place: supplier.name, note: `received in the partner portal by ${me.login}`, items: codes.map((assetCode) => ({ assetCode, photos: [], accessories: acc.get(assetCode) || undefined })) })
+    .catch((e) => console.warn(`[handover] not written for ${q.no}: ${(e as Error).message.slice(0, 160)}`));
+}
+
 /** "We have the machines": the partner's own confirmation of the hand-over, once. */
 export async function ackHandover(me: Me, no: string) {
   const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, select: { id: true, no: true, handover: true } });
-  const h = q?.handover as unknown as (Handover & { ack?: HandoverAck }) | null;
-  if (!q || !h) throw new Error("PARTNER_NO_HANDOVER");
+  let h = q?.handover as unknown as (Handover & { ack?: HandoverAck }) | null;
+  if (!q) throw new Error("PARTNER_NO_HANDOVER");
+  // 流程简化 (开发说明 §4.2): the PRTH reached the portal straight from our ERTH — the partner saying "we have the machines" is the hand-over
+  if (!h) { await handoverByPartner(me, q.id); h = (await prisma.purchaseInquiry.findUniqueOrThrow({ where: { id: q.id }, select: { handover: true } })).handover as unknown as (Handover & { ack?: HandoverAck }) | null; }
+  if (!h) throw new Error("PARTNER_NO_HANDOVER");
   if (h.ack) return h.ack;
   const ack: HandoverAck = { by: me.login, name: me.name, at: new Date().toISOString() };
   await prisma.purchaseInquiry.update({ where: { id: q.id }, data: { handover: { ...h, ack } as unknown as Prisma.InputJsonValue } });
@@ -170,6 +197,8 @@ export async function submitPartnerQuote(me: Me, no: string, input: { lines: Par
   if (warranty != null && (!Number.isInteger(warranty) || warranty < 0 || warranty > 1825)) throw new Error("PARTNER_QUOTE_WARRANTY");
   const cannot = asked.filter((l) => !priced.some((p) => p.lineNo === l.lineNo)).map((l) => l.lineNo);
   const solution = [clean(input.findings), cannot.length ? `Cannot repair: line ${cannot.join(", ")}` : undefined].filter(Boolean).join("\n") || undefined;
+  // a quote is given on a machine the partner has in its hands: with no hand-over on file, quoting writes and confirms it
+  if (!(await prisma.purchaseInquiry.findUnique({ where: { id: q.id }, select: { handover: true } }))?.handover) await ackHandover(me, q.no).catch(() => null);
   const d = await desk();
   const old = q.quotes.filter((x) => x.portalLogin).map((x) => x.id);
   const made = await writeSupplierQuote({ inquiryNo: q.no, actorCode: d.code, supplierId: me.supplierId, quoteNo: clean(input.quoteNo), quoteDate: new Date(), currency: supplier.currency ?? "THB", leadTimeDays: days, warrantyDays: warranty,

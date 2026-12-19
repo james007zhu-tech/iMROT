@@ -115,12 +115,15 @@ async function main() {
   const rev = await revisePurchaseOrder({ poNo: po.no, actorCode: md.code, reason: "bearing seized", customerConsent: "customer e-mail 2026-11-09 OK", lines: [{ description: "Rewind + bearings", qty: 1, unit: "set", unitPrice: 6600 }] });
   ord = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } });
   assert(rev.version === 2 && Number(rev.subtotal) === 6600 && Number(ord.costTotal) === 6600 && Number(ord.marginPct) === 0.34, `POTH v2 6600; order cost 6600, margin 34 %`);
-  await addMilestone({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, stage: "COMPLETED", note: "test report RR-T-1" });
-
-  console.log("6. DNTH blocked, return with accessory check, retest fail → rework → pass");
   const plan = await deliveryPlan(o.no);
   const all = Object.fromEntries(plan.lines.map((l) => [l.key, l.expected - l.deliveredBefore]));
-  await refused(() => issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), delivered: all }), /RETEST_NOT_PASSED/, "no DNTH while the machine is at the partner");
+  await refused(() => issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), delivered: all }), /RETEST_NOT_PASSED/, "no DNTH while the partner is still working on the machine");
+  // 流程简化 第 6 步 (2026-12-19): the partner's 完成 makes the order ready — the DNTH and the IVTH are written at once, our own retest is no longer asked for
+  const fin0 = await addMilestone({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, stage: "COMPLETED", note: "test report RR-T-1" });
+  const autoDn = await prisma.deliveryNote.findFirstOrThrow({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } });
+  assert(fin0.ready?.dn === autoDn.no && (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).status === "ACCEPTANCE_PENDING", `完成 → the system wrote ${autoDn.no}; the order waits for the customer`);
+
+  console.log("6. return with accessory check; a retest of our own may still be done: fail → rework → pass");
   await refused(() => returnFromPartner({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, returned: "Fan cover × 1" }), /ACCESSORIES_MISSING:Terminal box×1/, "a missing terminal box refuses the return");
   const back1 = await returnFromPartner({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, partnerSigned: "Somchai" });
   assert((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).status === "RECEIVED", `${back1.no} back; POTH RECEIVED`);
@@ -157,7 +160,7 @@ async function main() {
   console.log("8. DNTH, acceptance, warranty-until");
   const miss = await missingForAcceptance(o.no);
   assert(miss.length === 1 && miss[0] === "DNTH", `only the DNTH is missing (${miss.join(",")})`);
-  const dn = await issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), delivered: all });
+  const dn = autoDn;
   await signDelivery({ no: dn.no, actorCode: md.code, signedBy: "Khun Receiver" });
   assert(!(await missingForAcceptance(o.no)).length, "complete: QTTH INTH POTH OBTH IBTH retest ERTH DNTH");
   await recordAcceptance({ serviceOrderNo: o.no, actorCode: md.code, status: "ACCEPTED", deliverables: [{ deliverable: "Motor runs", result: "OK" }], acceptedAt: new Date("2026-11-20") });

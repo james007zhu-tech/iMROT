@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { currentPartner } from "@/server/auth";
 import { ackHandover, partnerInquiry, submitPartnerQuote } from "@/server/partner-portal";
+import { partnerProgress } from "@/server/partner-flow";
+import { saveUpload } from "@/lib/uploads";
 import { PendingButton } from "@/components/PendingButton";
 import { errorCode } from "@/lib/errors";
 
@@ -29,6 +31,17 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
     } catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}&d=${encodeURIComponent(c.split(":").slice(1).join(":").slice(0, 40))}`); }
     redirect(`/partner/inquiries/${no}?ok=1`);
   }
+  async function progress(form: FormData) {
+    "use server";
+    const me = await currentPartner();
+    try {
+      const files: { name: string; url: string }[] = [];
+      for (const x of form.getAll("files")) if (x instanceof File && x.size > 0) files.push({ ...(await saveUpload(x, "pt")), name: x.name });
+      await partnerProgress(me, no, { assetCode: String(form.get("assetCode") ?? ""), stage: String(form.get("stage") ?? ""), note: String(form.get("note") ?? ""), link: String(form.get("link") ?? ""), files });
+    } catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}#work`); }
+    redirect(`/partner/inquiries/${no}?ok=2#work`);
+  }
+  const STAGES = ["ARRIVED", "DISASSEMBLED", "REPAIRING", "TESTING", "COMPLETED"] as const;
   const box = "mt-1 w-full rounded border px-3 py-2.5 text-base font-normal", lab = "block text-sm font-semibold";
   const priceOf = (lineNo: number) => q.quote?.lines.find((l) => l.lineNo === lineNo)?.unitPrice;
   return (
@@ -55,7 +68,8 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
             {q.handover.ack ? <p className="mt-1 text-sm font-semibold text-[#1F8A4C]">✓ {u("ptAcked", { name: q.handover.ack.name, at: fmt(q.handover.ack.at) })}</p>
               : <form action={ack} className="mt-2"><p className="mb-2 text-sm">{u("ptAckAsk", { n: q.handover.items.length })}</p><PendingButton className="rounded-lg bg-navy px-4 py-2.5 font-semibold text-white" pending="…">{u("ptAckGo")}</PendingButton></form>}
           </>
-        ) : <p className="mt-1 text-sm text-navy/70">{u("ptNoHandover")}</p>}
+        ) : open ? <form action={ack} className="mt-2"><p className="mb-2 text-sm">{u("ptAckAsk", { n: q.lines.length })}</p><PendingButton className="rounded-lg bg-navy px-4 py-2.5 font-semibold text-white" pending="…">{u("ptAckGo")}</PendingButton></form>
+          : <p className="mt-1 text-sm text-navy/70">{u("ptNoHandover")}</p>}
       </section>
 
       <section className="rounded-lg border bg-white p-3">
@@ -81,6 +95,27 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
           </form>
         ) : <p className="mt-2 text-sm text-navy/70">{u("ptQuoteClosed")}</p>}
       </section>
+      {q.orders.filter((o) => o.sent).map((o) => (
+        <section key={o.no} id="work" className="rounded-lg border border-blue/50 bg-white p-3">
+          <h2 className="font-semibold">{u("ptWorkTitle")} <span className="font-mono">{o.no}</span></h2>
+          <p className="mt-1 text-sm">{u("ptWorkSay")}{o.expectedAt ? ` · ${u("ptNeededBy", { date: fmt(o.expectedAt).split(",")[0] })}` : ""}</p>
+          {ok === "2" && <p className="mt-2 rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] p-2 text-sm font-semibold text-[#1F8A4C]">{u("ptProgressSaved")}</p>}
+          {e && e.startsWith("PARTNER_") && <p className="mt-2 text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: d ?? "" }) : e}</p>}
+          <ul className="mt-2 space-y-3">{o.machines.map((m) => (
+            <li key={m.assetCode} className="rounded-lg bg-[#F4F7FB] p-2.5 text-sm">
+              <div className="font-semibold"><span className="font-mono">{m.assetCode}</span> · S/N {m.serial} {m.back ? <span className="ml-1 text-[#1F8A4C]">✓ {u("ptCollected")}</span> : m.done ? <span className="ml-1 text-[#1F8A4C]">✓ {u("ptDone")}</span> : null}</div>
+              {m.steps.length > 0 && <ol className="mt-1 space-y-1 text-[13px] text-navy/80">{m.steps.map((x, i) => <li key={i}>{fmt(x.at)} · <b>{u(`stage_${x.stage}`)}</b>{x.note ? ` · ${x.note}` : ""}{x.files.length ? <span className="ml-1"><ReportFiles bare files={x.files.filter((f) => f.url.startsWith("/api/uploads/"))} title="" via="/api/partner/files" />{x.files.filter((f) => !f.url.startsWith("/api/uploads/")).map((f) => <a key={f.url} href={f.url} className="ml-1 text-blue underline">{f.name}</a>)}</span> : null}</li>)}</ol>}
+              {m.here && !m.done && <form action={progress} className="mt-2 space-y-2">
+                <input type="hidden" name="assetCode" value={m.assetCode} />
+                <div className="grid grid-cols-2 gap-2"><label className={lab}>{u("ptStage")}<select name="stage" defaultValue={STAGES[Math.min(m.steps.length, STAGES.length - 1)]} className={box}>{STAGES.map((k) => <option key={k} value={k}>{u(`stage_${k}`)}</option>)}</select></label>
+                  <label className={lab}>{u("ptPhotos")}<input name="files" type="file" multiple accept="image/*,video/*,application/pdf" className={box} /></label></div>
+                <label className={lab}>{u("ptProgressNote")}<input name="note" className={box} /></label>
+                <label className={lab}>{u("ptVideoLink")}<input name="link" inputMode="url" placeholder="https://" className={box} /></label>
+                <PendingButton className="w-full rounded-lg bg-navy py-3 font-bold text-white" pending={u("reqSending")}>{u("ptProgressGo")}</PendingButton>
+                <p className="text-xs text-navy/65">{u("ptDoneNeeds")}</p>
+              </form>}
+            </li>))}</ul>
+        </section>))}
     </div>
   );
 }

@@ -4,8 +4,10 @@ import { can, hasRole } from "@/lib/caps";
 import { FxDoc } from "@/components/FxDoc";
 import { docRateNote } from "@/server/fx";
 import { fxMark } from "@/lib/fx-label";
-import { localIso } from "@/lib/dates";
 import Link from "next/link";
+import { addPoFollowUp, collectFromPartner, cycleOf, partnerDone } from "@/server/partner-flow";
+import { saveUpload } from "@/lib/uploads";
+import { localIso } from "@/lib/dates";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
@@ -34,6 +36,18 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
   if (!po) notFound();
   const lines = po.lines as PoLine[];
   const openPo = po.status !== "RECEIVED" && po.status !== "CANCELLED";
+  // 合作维修 (流程简化 §5.2): where each machine stands at the partner, the follow-up lines, and the one-tap collection
+  const sub = po.kind === "SUBCONTRACT" ? await prisma.purchaseOrder.findUnique({ where: { no }, select: { milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true, at: true, note: true, attachments: true } }, followUps: { orderBy: { at: "desc" }, take: 30, select: { id: true, at: true, note: true, attachments: true, by: { select: { name: true } } } }, serviceOrder: { select: { assets: { select: { assetId: true, asset: { select: { code: true, serialNumber: true } } } } } } } }) : null;
+  const machines = (sub?.serviceOrder?.assets ?? []).map((a) => { const ms = sub!.milestones.filter((m) => m.assetId === a.assetId), c = cycleOf(ms.map((m) => m.stage)); return { code: a.asset.code, serial: a.asset.serialNumber, here: c.length > 0 && !c.includes("RETURNED"), done: partnerDone(ms.map((m) => m.stage)), back: c.includes("RETURNED"), steps: ms.slice(ms.length - c.length).filter((m) => m.stage !== "SENT") }; });
+  const toCollect = machines.filter((m) => m.here);
+  async function followUp(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const files: { name: string; url: string }[] = []; for (const x of f.getAll("files")) if (x instanceof File && x.size > 0) files.push({ ...(await saveUpload(x, "fu")), name: x.name }); await addPoFollowUp({ poNo: no, actorCode: me.code, note: String(f.get("note") ?? ""), attachments: files }); return { ok: no, to: `/purchasing/orders/${no}` }; }, `/purchasing/orders/${no}`);
+  }
+  async function collect(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const r = await collectFromPartner({ poNo: no, actorCode: me.code, serials: f.getAll("serial").map(String) }); return { ok: r.ibNo, to: `/purchasing/orders/${no}` }; }, `/purchasing/orders/${no}`);
+  }
   async function markSent() {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await sendPurchaseOrder({ no, actorCode: me.code }); return { ok: no, to: `/purchasing/orders/${no}` }; }, `/purchasing/orders/${no}`);
@@ -98,6 +112,22 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
       <Flash ok={ok} error={error?.startsWith("UNKNOWN_SKU") ? undefined : error} />
       {seeCost && po.fxRateToCny != null && <FxDoc kind="po" no={po.no} back={`/purchasing/orders/${po.no}`} canEdit={can.finance(me)} currency={po.currency} current={Number(po.fxRateToCny)} note={await docRateNote(po.no, po)} />}
       {error?.startsWith("UNKNOWN_SKU") && <Alert>{u("unknownSku", { list: error.split(":").slice(1).join(":") })} {error.split(":").slice(1).join(":").split(",").map((s) => <Link key={s} href={`/parts/new?vendor=${encodeURIComponent(s.replace(/^[A-Z]{2,4}-/, ""))}&back=/purchasing/orders/${po.no}`} className="ml-2 underline">＋ {s}</Link>)}</Alert>}
+      {sub && machines.length > 0 && po.status !== "DRAFT" && <Card title={u("pfTitle")} accent={toCollect.length > 0}>
+        <ul className="space-y-2 text-sm">{machines.map((m) => (
+          <li key={m.code} className="rounded-lg border px-3 py-2"><b className="font-mono">{m.code}</b> · S/N {m.serial} · <span className={m.done ? "font-semibold text-[#1F8A4C]" : "text-navy/75"}>{u(m.back ? "pfBack" : m.done ? "pfDone" : m.here ? "pfWorking" : "pfNotThere")}</span>
+            {m.steps.length > 0 && <ol className="mt-1 space-y-0.5 text-[13px] text-navy/75">{m.steps.map((x, i) => <li key={i}>{localIso(x.at)!.slice(0, 16).replace("T", " ")} · <b>{u(`stage_${x.stage}`)}</b>{x.note ? ` · ${x.note}` : ""}{((x.attachments as { name: string; url: string }[] | null) ?? []).map((f) => <a key={f.url} href={f.url} target="_blank" className="ml-2 text-blue underline">{f.name}</a>)}</li>)}</ol>}
+          </li>))}</ul>
+        {toCollect.length > 0 && toCollect.every((m) => m.done) && <form action={collect} data-nodraft className="mt-3 space-y-2 rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] p-3 text-sm">
+          <p className="font-semibold text-[#1F8A4C]">{u("pfCollectSay")}</p>
+          {toCollect.map((m) => <label key={m.code} className="flex items-center gap-2"><input type="checkbox" name="serial" value={m.code} required /><span>{u("pfSerialOk")} <b className="font-mono">{m.code}</b> · S/N {m.serial}</span></label>)}
+          <button className={btnBlue}>{u("pfCollectBtn")}</button>
+        </form>}
+        <div className="mt-3">
+          <div className="text-[13px] font-semibold text-navy">{u("pfFollowTitle")}</div>
+          {sub.followUps.length > 0 && <ul className="mt-1 space-y-1 text-[13px]">{sub.followUps.map((x) => <li key={x.id}>{localIso(x.at)!.slice(0, 16).replace("T", " ")} · {x.by.name} · {x.note}{((x.attachments as { name: string; url: string }[] | null) ?? []).map((f) => <a key={f.url} href={f.url} target="_blank" className="ml-2 text-blue underline">{f.name}</a>)}</li>)}</ul>}
+          {openPo && <form action={followUp} data-nodraft className="mt-2 flex flex-wrap items-end gap-2"><input name="note" required placeholder={u("pfFollowPh")} className={`${inputCls} min-w-0 flex-1`} /><input name="files" type="file" multiple accept="image/*" className="max-w-[12rem] text-xs" /><button className={btnGhost}>{u("pfFollowBtn")}</button></form>}
+        </div>
+      </Card>}
       <Card title={u("poHeader")}>
         <div className="grid gap-2 text-sm md:grid-cols-4">
           <div><span className="text-navy/60">{u("supplier")}</span><br /><b>{po.supplier.name}</b>{po.supplier.contactName ? <span className="block text-xs text-navy/70">{po.supplier.contactName}{po.supplier.phone ? ` · ${po.supplier.phone}` : ""}</span> : null}</div>
