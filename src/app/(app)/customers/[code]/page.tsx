@@ -1,3 +1,4 @@
+import { LocationPicker } from "@/components/LocationPicker";
 import { Icon } from "@/components/Icon";
 import { inquiryPapers } from "@/server/er-refs";
 import { can, hasRole } from "@/lib/caps";
@@ -43,6 +44,14 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const me0 = await currentEmployee();
   const mayMoney = can.customerMoney(me0), mayEdit0 = can.customers(me0); // 工程师、主管: name, plants, site contacts, machines, their own orders — no tax id, terms, receivables
   const oScope = await orderScope(me0);
+  const maySetLoc = hasRole(me0, "MD", "SALES");
+  async function setLoc(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const { setLocation } = await import("@/server/customer-map"); const kind = String(f.get("kind")) === "PLANT" ? "PLANT" : "CUSTOMER";
+      // the plant or the customer must be this page's own
+      const id = String(f.get("id")); const mine = kind === "PLANT" ? await prisma.plant.count({ where: { id, customer: { code } } }) : await prisma.customer.count({ where: { id, code } }); if (!mine) throw new Error("NO_PERMISSION");
+      await setLocation({ actorCode: me.code, kind, id, link: String(f.get("link") ?? "") }); return { ok: code, to: `/customers/${code}#location` }; }, `/customers/${code}`);
+  }
   const c = await prisma.customer.findUnique({ where: { code }, include: { plants: true, contacts: { include: { plant: true } }, assets: { include: { model: true, plant: true }, orderBy: { code: "asc" }, take: 100 }, _count: { select: { assets: true } }, serviceOrders: { where: oScope, orderBy: { reportedAt: "desc" }, take: 20 }, entity: true } });
   const byPlant = c ? (await prisma.asset.groupBy({ by: ["plantId"], where: { customerId: c.id }, _count: { _all: true } })).map((g) => ({ name: c.plants.find((p) => p.id === g.plantId)?.name ?? "—", n: g._count._all })).sort((a, b) => b.n - a.n) : [];
   if (!c) notFound();
@@ -202,6 +211,15 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         slots={[{ kind: "DBD", label: u("paperDBD"), hint: u("paperDBDHint") }, { kind: "PP20", label: u("paperPP20"), hint: u("paperPP20Hint") }, { kind: "BANK_BOOK", label: u("paperBank"), hint: u("paperBankHint") }]}
         other={{ kind: "OTHER", label: u("paperOther") }} add={mayEdit ? addPaper : undefined} move={mayEdit ? movePaper : undefined}
         labels={{ missing: u("slotMissing"), addTo: u("paperAddTo"), save: u("paperSave"), moveTo: u("slotMoveTo"), move: u("slotMove"), pick: u("slotPick") }} />}
+      {/* 位置 (开发说明 §13.6): where the customer and each plant is on the map — a pasted map link, typed coordinates, or a tap on the small map */}
+      <div id="location"><Card title={u("cmLocTitle")}>
+        <ul className="space-y-3 text-sm">{[{ kind: "CUSTOMER" as const, id: c.id, name: u("cmLocCompany"), lat: c.lat, lng: c.lng, conf: c.locationConfidence, src: c.locationSource }, ...c.plants.map((p) => ({ kind: "PLANT" as const, id: p.id, name: `${p.code} · ${p.name}`, lat: p.lat, lng: p.lng, conf: p.locationConfidence, src: p.locationSource }))].map((x) => (
+          <li key={x.id} className="rounded-lg border border-hair p-2.5" data-loc={x.kind}>
+            <div className="flex flex-wrap items-baseline gap-2"><b>{x.name}</b>{x.lat != null && x.lng != null ? <><a href={`https://www.google.com/maps?q=${x.lat},${x.lng}`} target="_blank" rel="noreferrer" className="font-mono text-xs text-blue hover:underline">{x.lat}, {x.lng}</a><Tag>{u(`cmConf_${x.conf ?? "MEDIUM"}`)}</Tag>{x.src ? <span className="text-xs text-navy/60">{x.src}</span> : null}</> : <span className="text-navy/60">{u(x.conf === "NONE" ? "cmConf_NONE" : "cmLocNone")}</span>}</div>
+            {maySetLoc && <form action={setLoc} className="mt-2 flex flex-wrap items-start gap-2"><input type="hidden" name="kind" value={x.kind} /><input type="hidden" name="id" value={x.id} /><LocationPicker lat={x.lat} lng={x.lng} labels={{ ph: u("cmLocPh"), onMap: u("cmLocOnMap"), tap: u("cmLocTap") }} /><button className={btnGhost}>{t("save")}</button></form>}
+          </li>))}</ul>
+        <p className="mt-2 text-xs text-navy/65">{u("cmLocSay")}</p>
+      </Card></div>
       <Card title={u("plants")}>
         <Table head={[u("plantCode"), u("plantName"), t("address"), u("accessNotes")]}>
           {c.plants.map((p) => <tr key={p.id}><td className="font-mono">{p.code}</td><td>{p.name}</td><td>{p.address ?? ""}</td><td>{p.accessNotes ?? ""}</td></tr>)}

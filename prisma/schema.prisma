@@ -353,6 +353,12 @@ model AuditLog {
 // ───────────────────────── CRM ─────────────────────────
 
 model Customer {
+  /// 客户地图 (开发说明 §13): where it is. locationSource = how the point was found (import note, map link, province centre);
+  /// locationConfidence = HIGH | MEDIUM | LOW | NONE | CONFIRMED (a person set it) — LOW draws hollow, NONE is not drawn
+  lat                Float?
+  lng                Float?
+  locationSource     String?
+  locationConfidence String?
   salesId           String? /// 负责销售 (需求清单 v4 V4-P0-02, P1-21): the Sales person who sees this customer and to whom orders opened by engineers go; empty = the MD only
   sales             Employee?   @relation("CustomerSales", fields: [salesId], references: [id])
   id                String      @id @default(cuid())
@@ -408,6 +414,12 @@ model Customer {
 /// A customer's factory. The smallest unit an asset belongs to.
 model Plant {
   id          String   @id @default(cuid())
+  /// 客户地图 (开发说明 §13): where it is. locationSource = how the point was found (import note, map link, province centre);
+  /// locationConfidence = HIGH | MEDIUM | LOW | NONE | CONFIRMED (a person set it) — LOW draws hollow, NONE is not drawn
+  lat                Float?
+  lng                Float?
+  locationSource     String?
+  locationConfidence String?
   customerId  String
   customer    Customer @relation(fields: [customerId], references: [id])
   code        String /// P1, P2 — unique within the customer
@@ -1321,6 +1333,8 @@ enum StockKind {
 
 /// Suppliers — master data numbered like customers: STH + YYMM + 3-digit serial (decided 2026-11-08).
 model Supplier {
+  lat                Float? /// 客户地图 §13.2: the partner layer
+  lng                Float?
   routingRules RepairRoutingRule[]
   id           String              @id @default(cuid())
   code         String?             @unique /// STH2611001 — optional only so databases with suppliers from before 2026-11-08 can upgrade; db:seed numbers them, new ones always get one

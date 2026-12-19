@@ -36,3 +36,13 @@ export async function importPriceListAction(code: string, f: FormData) {
     return { ok: `PL:${r.version}:${r.rows}`, to: `/suppliers/${code}#pricelist` };
   }, `/suppliers/${code}`);
 }
+
+/** 客户地图 §13.2: where the partner is (the partner layer). */
+export async function setPartnerLocationAction(code: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee();
+    const { prisma } = await import("@/lib/db");
+    const s = await prisma.supplier.findUniqueOrThrow({ where: { code }, select: { id: true } });
+    await (await import("@/server/customer-map")).setLocation({ actorCode: me.code, kind: "SUPPLIER", id: s.id, link: String(f.get("link") ?? "") });
+  }, `/suppliers/${code}`);
+}

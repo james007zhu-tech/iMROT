@@ -1,0 +1,121 @@
+/**
+ * 客户地图 (开发说明 §13, 验收 25–36): the five numbers of a site follow a machine through the documents — 待维修 → 已入库 →
+ * 在供应商处 → 维修完成, never two at once; the drill-down list has exactly the machines of the number; a machine held
+ * too long turns its site orange; positions come from a pasted link, the coordinates table or — hollow — the province.
+ *   set -a && . ./.env && set +a && BUSINESS_CLOSURE=on npx tsx scripts/dev/probe-customer-map.ts
+ */
+import { prisma } from "../../src/lib/db";
+import { onboardAsset } from "../../src/server/alm";
+import { createCustomerAtIntake } from "../../src/server/crm";
+import { receiveEquipment, setQuoteLines } from "../../src/server/slm-docs";
+import { confirmCustomerPo, createServiceOrder } from "../../src/server/slm";
+import { decidePurchaseOrder } from "../../src/server/purchasing";
+import { routeIntake, setRoutingRule } from "../../src/server/intake-route";
+import { submitPartnerQuote } from "../../src/server/partner-portal";
+import { collectFromPartner, partnerProgress } from "../../src/server/partner-flow";
+import { devices, importCoords, mapData, periodOf, setLocation } from "../../src/server/customer-map";
+import { deviceRows } from "../../src/server/customer-map-list";
+import { metricById } from "../../src/lib/metrics";
+
+const assert = (ok: unknown, what: string) => { if (!ok) throw new Error(`CUSTOMER-MAP FAIL: ${what}`); console.log(`  ok  ${what}`); };
+const fails = async (f: () => Promise<unknown>) => f().then(() => "ran", (e) => (e as Error).message.split(":")[0]);
+const stamp = String(Date.now()).slice(-6);
+const shot = (n: string) => [{ name: `${n}.jpg`, url: `/api/uploads/probe-${n}-${stamp}.jpg`, kind: "ER_PHOTO" }];
+
+async function main() {
+  const md = await prisma.employee.findFirstOrThrow({ where: { role: "MD", active: true } });
+  const eng = await prisma.employee.findFirstOrThrow({ where: { role: "ENGINEER", active: true, kind: "CARBON" } });
+  const sales = await prisma.employee.findFirstOrThrow({ where: { role: "SALES", active: true, kind: "CARBON" } });
+  const hr = await prisma.employee.findFirst({ where: { role: "HR", active: true, extraRoles: { isEmpty: true } } });
+  const partner = await prisma.supplier.create({ data: { code: `STHM${stamp}`, name: `Probe Map Partner ${stamp} Co., Ltd.`, isPartner: true, capabilities: ["MOTOR"], currency: "THB", lat: 12.93, lng: 101.02 } as never });
+  const login = await prisma.supplierLogin.create({ data: { supplierId: partner.id, name: "Khun Map", login: `${partner.code}-1`, passwordHash: "x" } });
+  const pme = { id: login.id, login: login.login, name: login.name, supplierId: partner.id };
+  const before = await prisma.repairRoutingRule.findMany();
+  await setRoutingRule({ actorCode: md.code, assetType: "MOTOR", mode: "PARTNER", supplierId: partner.id });
+  try {
+    const c = await createCustomerAtIntake({ actorCode: eng.code, name: `Probe Map ${stamp} Customer Co., Ltd.` });
+    await prisma.customer.update({ where: { id: c.id }, data: { salesId: sales.id, taxId: `0105${stamp}6601`, branchCode: "00000", addressEn: "7 Moo 4, Map Kha, Nikhom Phatthana, Rayong 21180" } });
+    const plant = await prisma.plant.create({ data: { customerId: c.id, code: "P1", name: "Mixing" } as never });
+    const mine = async (now = new Date(), f: Record<string, unknown> = {}) => (await mapData(md, { customerCode: c.code, ...f } as never, now))!;
+    const siteOf = async (now?: Date, f?: Record<string, unknown>) => (await mine(now, f)).sites.find((s) => s.key === plant.id);
+
+    console.log("验收 25、29、30、36：点的位置——府中心（空心）→ 粘贴地图链接（实心、人工确认）；点的大小看在用变频器");
+    for (let i = 0; i < 3; i++) await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `MV${stamp}-${i}`, customerId: c.id, plantId: plant.id, initialStatus: "IN_SERVICE" });
+    const spare = await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `MV${stamp}-S`, customerId: c.id, plantId: plant.id, initialStatus: "SPARE" });
+    let s = (await siteOf())!;
+    assert(s.n.drives === 3 && s.located === "PROVINCE" && s.hollow && Math.abs(s.lat! - 12.6814) < 1e-6 && (await mine()).rough.some((x) => x.key === plant.id), "3 台在役变频器（备用的不算）；工厂和客户都没有坐标、地址在罗勇府 → 点在罗勇府中心，空心，记在「位置不准」里");
+    assert((await fails(() => setLocation({ actorCode: eng.code, kind: "PLANT", id: plant.id, link: "12.7, 101.1" }))) === "NO_PERMISSION" && (await fails(() => setLocation({ actorCode: md.code, kind: "PLANT", id: plant.id, link: "not a link" }))) === "MAP_LINK_UNREADABLE", "工程师不能改位置；读不出位置的链接被拒");
+    await setLocation({ actorCode: sales.code, kind: "PLANT", id: plant.id, link: "https://www.google.com/maps/place/Probe+Plant/@12.9001,101.0502,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d12.901234!4d101.054321" });
+    s = (await siteOf())!;
+    assert(s.located === "SITE" && !s.hollow && s.confidence === "CONFIRMED" && s.lat === 12.901234 && s.lng === 101.054321 && !(await mine()).rough.some((x) => x.key === plant.id), "销售在工厂上粘贴 Google 地图链接 → 点移到链接里图钉的位置，变实心，记为人工确认");
+
+    console.log("验收 26：一台设备在各个时刻只落在一个数字里");
+    const w = await onboardAsset({ createdByEmployeeCode: eng.code, type: "VFD", serialNumber: `MW${stamp}`, customerId: c.id, plantId: plant.id, initialStatus: "IN_SERVICE" });
+    await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c.id, mode: "REPAIR", assetCodes: [w.code], reportedSymptom: "trips on start" });
+    const n = async (now?: Date, f?: Record<string, unknown>) => { const x = (await siteOf(now, f))!.n; return `${x.waiting}/${x.inhouse}/${x.partner}/${x.done}`; };
+    assert((await n()) === "1/0/0/0", "报修了、设备还没进门：待维修 1");
+    const m1 = await onboardAsset({ createdByEmployeeCode: eng.code, type: "MOTOR", serialNumber: `MM${stamp}-1`, customerId: c.id, plantId: plant.id });
+    const m2 = await onboardAsset({ createdByEmployeeCode: eng.code, type: "MOTOR", serialNumber: `MM${stamp}-2`, customerId: c.id, plantId: plant.id });
+    const ev = await receiveEquipment({ actorCode: eng.code, items: [{ assetCode: m1.code, fault: "noise", attachments: shot("m1") }, { assetCode: m2.code, fault: "burnt", attachments: shot("m2") }] });
+    const r = (await routeIntake({ erNo: ev.sourceDocNo!, actorCode: eng.code })).routed[0], no = r.orderNo, pr = r.prth!;
+    assert((await n()) === "1/2/0/0", "两台电机进门（接收单）：已入库 2");
+    await submitPartnerQuote(pme, pr, { lines: [{ lineNo: 1, price: 2000 }, { lineNo: 2, price: 3000 }], leadTimeDays: 7, warrantyDays: 90 });
+    assert((await n()) === "1/0/2/0", "合作伙伴签收（交接）：在供应商处 2，已入库 0");
+    const q = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { lines: { orderBy: { lineNo: "asc" } } } });
+    await setQuoteLines({ serviceOrderNo: no, actorCode: sales.code, warrantyDays: 90, lines: q.lines.map((l) => ({ assetCode: l.assetCode ?? undefined, description: l.description, descriptionLocal: l.descriptionLocal ?? undefined, qty: 1, unit: "set", unitPrice: Number(l.unitPrice) })) });
+    await confirmCustomerPo({ no, actorCode: sales.code, poLines: [], agreed: true });
+    const po = await prisma.purchaseOrder.findFirstOrThrow({ where: { serviceOrder: { no } } });
+    await decidePurchaseOrder({ no: po.no, actorCode: md.code, approve: true });
+    assert((await n()) === "1/0/2/0", "采购单发出后仍是：在供应商处 2");
+
+    console.log("验收 27：点「在供应商处 2」→ 清单正好 2 行，有送出日期、天数和询价单、采购单的链接；同一个网址参数结果相同");
+    const list = await deviceRows(md, { state: "partner", site: plant.id });
+    assert(list.rows.length === 2 && list.rows.every((x) => x.since && x.days === 0 && x.docs.prth?.no === pr && x.docs.poth?.no === po.no && x.docs.er?.no === ev.sourceDocNo && x.docs.qt?.no === no && x.holder === partner.name) && list.title.includes("Mixing"), "清单 2 行：送出日期、天数、接收单 / 询价单 / 业务单 / 采购单都能点");
+    assert(JSON.stringify((await deviceRows(sales, { state: "partner", site: plant.id })).rows.map((x) => x.assetCode)) === JSON.stringify(list.rows.map((x) => x.assetCode)) && (await deviceRows(md, { state: "inhouse", site: plant.id })).rows.length === 0 && (await deviceRows(md, { state: "drives", site: plant.id })).rows.length === (await siteOf())!.n.drives, "另一个人用同样的参数打开，结果相同；「在用变频器」清单的台数和地图上的数字一致");
+    assert(!JSON.stringify(list.rows).match(/unitPrice|amount|2000|3000/), "清单里没有金额");
+
+    console.log("验收 28：在供应商处超过 30 天 → 工厂点变橙色，排在「要处理的」前面");
+    assert((await siteOf())!.color === "blue", "都在期限内：蓝色");
+    const later = new Date(Date.now() + 31 * 86_400_000), board = await mine(later);
+    const st = board.sites.find((x) => x.key === plant.id)!;
+    assert(st.color === "orange" && st.late >= 2 && board.todo[0].state === "partner" && board.todo[0].days === 31 && board.todo.some((x) => x.assetCode === w.code && x.state === "waiting"), "31 天后：橙色；「要处理的」里在供应商处的两台排最前，报修超过 3 天还没进门的那台也在");
+
+    console.log("验收 26（续）、33：维修完成 → 取回之后才算；时间段只影响「维修完成」");
+    await partnerProgress(pme, pr, { assetCode: m1.code, stage: "COMPLETED", note: "ok", files: [{ name: "report.pdf", url: `/api/uploads/pt-r1-${stamp}.pdf` }] });
+    await partnerProgress(pme, pr, { assetCode: m2.code, stage: "COMPLETED", link: "https://example.com/v/t2" });
+    assert((await prisma.deliveryNote.count({ where: { serviceOrder: { no }, status: "ISSUED" } })) === 1 && (await n()) === "1/0/2/0", "合作伙伴报完成、送货单已开出，但设备还没取回：仍然算在供应商处，不算维修完成");
+    await collectFromPartner({ poNo: po.no, actorCode: sales.code, serials: [m1.code, m2.code] });
+    assert((await n()) === "1/0/0/2", "点「已从合作伙伴取回」之后：在供应商处 0，维修完成 2");
+    const lastYear = periodOf("custom", `${new Date().getFullYear() - 1}-01-01`, `${new Date().getFullYear() - 1}-12-31`);
+    assert((await n(undefined, { from: lastYear.from, to: lastYear.to })) === "1/0/0/0" && (await n(undefined, periodOf("month"))) === "1/0/0/2", "时间段换成去年：维修完成 0，其余不变；本月：2");
+    const all = await devices(md, { customerCode: c.code });
+    assert(new Set(all.filter((d) => d.state !== "done").map((d) => d.assetCode)).size === all.filter((d) => d.state !== "done").length && (await siteOf())!.n.drives >= 3 && !!spare, "每台设备只出现在一个「现在」的数字里");
+
+    console.log("验收 31：角色");
+    assert((await mapData(md, { customerCode: c.code }))!.partners.some((p) => p.code === partner.code && p.lat === 12.93) && (await mapData(eng, { customerCode: c.code }))!.partners.length === 0, "MD 看得到合作伙伴图层（含位置）；工程师看不到");
+    if (hr) assert((await mapData(hr, {})) === null && (await devices(hr, {})).length === 0, "HR 打不开看板"); else console.log("  --  本地没有纯 HR 账号，这一条跳过");
+    const bot = await prisma.employee.findFirst({ where: { kind: "SILICON", active: true, role: "SALES" } });
+    if (bot) assert(!(await mapData(bot, {}))!.sites.some((x) => x.customerId === c.id), "硅基 KAM 只看到分给它的客户"); else console.log("  --  本地没有硅基 KAM，这一条跳过");
+
+    console.log("验收 35：导入客户坐标表");
+    const c2 = await createCustomerAtIntake({ actorCode: eng.code, name: `Probe Map ${stamp} Second Co., Ltd.` }), c3 = await createCustomerAtIntake({ actorCode: eng.code, name: `Probe Map ${stamp} Third Co., Ltd.` });
+    for (const x of [c2, c3]) await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `MX${stamp}-${x.id.slice(-4)}`, customerId: x.id, initialStatus: "IN_SERVICE" });
+    await setLocation({ actorCode: md.code, kind: "CUSTOMER", id: c.id, link: "12.5, 101.5" });
+    const csv = `cth,customer,taxid,plants,assets,lat,lng,source,confidence,note,hollow_on_map\n${c.code},A,,1,4,13.1,101.1,map,高,,no\n${c2.code},B,,0,1,13.2,100.9,district,低,office,yes\n${c3.code},C,,0,1,,,,无,no address,\nCTH0000000,D,,0,1,13,101,map,高,,no`;
+    assert((await fails(() => importCoords({ actorCode: sales.code, csv }))) === "MD_ONLY" && (await fails(() => importCoords({ actorCode: md.code, csv: csv + "\nCTHX,E,,0,1,abc,1,,高,," }))) === "COORDS_CSV_ROWS", "只有 MD 能导入；有读不出的行整份不导入");
+    const imp = await importCoords({ actorCode: md.code, csv });
+    const [k1, k2, k3] = await Promise.all([c.id, c2.id, c3.id].map((id) => prisma.customer.findUniqueOrThrow({ where: { id } })));
+    assert(imp.written === 2 && imp.unknown.join() === "CTH0000000" && imp.kept.join() === c.code && k1.lat === 12.5 && k1.locationConfidence === "CONFIRMED" && k2.locationConfidence === "LOW" && k2.lat === 13.2 && k3.locationConfidence === "NONE" && k3.lat === null, "写入 2 家；不在系统里的编号列出来；人工确认过的位置没有被覆盖");
+    const b2 = (await mapData(md, {}))!;
+    assert(b2.sites.find((x) => x.customerId === c2.id)!.hollow && b2.unlocated.some((x) => x.customerId === c3.id) && b2.sites.filter((x) => x.customerId === c2.id).length === 1, "「低」的点画成空心；「无」的进「没定位」清单；一家客户一个点");
+
+    console.log("验收 34：经营概览的三个数");
+    const avg = await metricById("avg_days_report_to_accept")!.run(prisma as never, {}, undefined), rev = await metricById("revenue_per_month")!.run(prisma as never, { months: 12 }, undefined);
+    assert(avg.values[0] >= 0 && rev.unit === "THB", `报修到验收平均天数不再是负数（${avg.values[0]}）；每月开票收入用泰铢`);
+    console.log("CUSTOMER-MAP PROBE OK");
+  } finally {
+    await prisma.repairRoutingRule.deleteMany({});
+    for (const r of before) await prisma.repairRoutingRule.create({ data: { assetType: r.assetType, mode: r.mode, supplierId: r.supplierId, updatedBy: r.updatedBy } });
+  }
+}
+main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());

@@ -6,7 +6,8 @@ import { prisma } from "@/lib/db";
 import { averageScore, ratingScore } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
-import { importPriceListAction, saveNoteAction, savePartnerAction } from "./actions";
+import { importPriceListAction, saveNoteAction, savePartnerAction, setPartnerLocationAction } from "./actions";
+import { LocationPicker } from "@/components/LocationPicker";
 import { currentPriceList, priceListVersions } from "@/server/price-list";
 import { oddRows } from "@/lib/price-list";
 import { hasRole } from "@/lib/caps";
@@ -101,6 +102,11 @@ export default async function SupplierPage({ params, searchParams }: { params: P
           <button className={btnPrimary}>{t("save")}</button>
         </form>
       </Card>
+      {mayEdit && s.isPartner && <Card title={u("cmLocTitle")}>
+        <div className="flex flex-wrap items-baseline gap-2 text-sm">{s.lat != null && s.lng != null ? <a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`} target="_blank" rel="noreferrer" className="font-mono text-xs text-blue hover:underline">{s.lat}, {s.lng}</a> : <span className="text-navy/60">{u("cmLocNone")}</span>}</div>
+        <form action={setPartnerLocationAction.bind(null, code)} className="mt-2 flex flex-wrap items-start gap-2"><LocationPicker lat={s.lat} lng={s.lng} labels={{ ph: u("cmLocPh"), onMap: u("cmLocOnMap"), tap: u("cmLocTap") }} /><button className={btnGhost}>{t("save")}</button></form>
+        <p className="mt-2 text-xs text-navy/65">{u("cmLocPartnerSay")}</p>
+      </Card>}
       {mayEdit && s.isPartner && <div id="pricelist"><Card title={u("priceList")}>
         {priceList ? <>
           <p className="text-sm font-semibold">{u("plVersion", { v: priceList.version, date: day(priceList.validFrom), n: priceList.items.length })} · {priceList.currency}</p>

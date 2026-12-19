@@ -10,7 +10,7 @@ export const DEFAULT_SPEC: DashboardSpec = {
   widgets: [
     { metric: "open_orders", chart: "kpi", w: 1 }, { metric: "assets_in_service", chart: "kpi", w: 1 }, { metric: "receivables_outstanding", chart: "kpi", w: 1 }, { metric: "avg_days_report_to_accept", chart: "kpi", w: 1 },
     { metric: "orders_per_month", chart: "bar", w: 2 }, { metric: "orders_by_status", chart: "donut", w: 2 },
-    { metric: "revenue_cny_per_month", chart: "line", w: 2 }, { metric: "assets_by_customer", chart: "bar", w: 2 },
+    { metric: "revenue_per_month", chart: "line", w: 2 }, { metric: "assets_by_customer", chart: "bar", w: 2 },
   ],
 };
 
