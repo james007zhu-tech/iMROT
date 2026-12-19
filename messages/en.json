@@ -464,7 +464,11 @@
     "draftCheck": "Draft restored: check the amount",
     "knowledgeAll": "All {n}",
     "portalRegister": "Register as a new customer",
-    "draftBox": "Drafts"
+    "draftBox": "Drafts",
+    "ssSearch": "Search — name, code, model or serial; part of it is enough",
+    "ssNone": "Nothing found. Try another spelling or fewer characters",
+    "ssMore": "{n} more not listed — keep typing to narrow down",
+    "close": "Close"
   },
   "ai": {
     "title": "AI assistant",

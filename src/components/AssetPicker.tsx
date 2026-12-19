@@ -17,6 +17,8 @@ export function AssetPicker({ formId, customers, initial, labels }: { formId: st
   const [rows, setRows] = useState<PickAsset[]>(initial ? [initial] : []);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const partial = useRef(true); // false once a customer's whole list is loaded: then the panel's own loose match is enough
   const known = useRef(new Map<string, PickAsset>(initial ? [[initial.code, initial]] : []));
   const first = codes[0] ? known.current.get(codes[0]) : undefined;
 
@@ -28,6 +30,7 @@ export function AssetPicker({ formId, customers, initial, labels }: { formId: st
       fetch(`/api/assets/pick?customer=${encodeURIComponent(cust)}&q=${encodeURIComponent(q.trim())}`, { signal: ctl.signal }).then((r) => r.json()).then((j: { total: number; rows: PickAsset[] }) => {
         for (const a of j.rows) known.current.set(a.code, a);
         setRows(j.rows); setTotal(j.total); setBusy(false);
+        if (!q.trim()) partial.current = !cust || j.total > j.rows.length;
         if (j.rows.length === 1 && (q.trim() || j.total === 1)) setCodes((c) => (c[0] === j.rows[0].code ? c : [j.rows[0].code, ...c.slice(1)]));
       }).catch(() => setBusy(false));
     }, q ? 250 : 0);
@@ -48,10 +51,19 @@ export function AssetPicker({ formId, customers, initial, labels }: { formId: st
     return () => { serial?.removeEventListener("change", on); loc?.removeEventListener("change", on); };
   }, [formId]);
 
+  // 能搜索的下拉菜单 (SelectSearch): what is typed in the machine list's panel searches the server too, when the list on
+  // the page is only part of the customer's machines (or no customer is chosen)
+  useEffect(() => {
+    const el = wrap.current; if (!el) return;
+    const on = (e: Event) => { const t = e.target; if (t instanceof HTMLSelectElement && t.name === "assetCodes" && (partial.current || !(e as CustomEvent<string>).detail)) setQ((e as CustomEvent<string>).detail ?? ""); };
+    el.addEventListener("ss:query", on);
+    return () => el.removeEventListener("ss:query", on);
+  }, []);
+
   const box = "w-full rounded-md border px-2.5 py-2 text-sm";
   const opt = (a: PickAsset) => <option key={a.code} value={a.code}>{cust ? `${a.code} · ${a.model || "—"} · ${a.location || "—"} · S/N ${a.serial}` : a.label}</option>;
   return (
-    <div className="space-y-2">
+    <div ref={wrap} className="space-y-2">
       {labels.pickCustomer && <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <label className="flex flex-col gap-1 text-[13px]"><span className="text-navy/80">{labels.pickCustomer}</span>
           <select name="pickCustomer" value={cust} onChange={(e) => chooseCustomer(e.target.value)} className={box}><option value="">{labels.allCustomers ?? "—"}</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.n})</option>)}</select></label>
@@ -64,7 +76,7 @@ export function AssetPicker({ formId, customers, initial, labels }: { formId: st
         return (
         <div key={i} className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <label className="flex flex-col gap-1 text-[13px]"><span className="text-navy/80">{labels.asset}{i === 0 && <span className="text-alert"> *</span>}</span>
-            <select name="assetCodes" required={i === 0} value={c} onChange={(e) => setCodes(codes.map((x, j) => (j === i ? e.target.value : x)))} className={box}>
+            <select name="assetCodes" data-search required={i === 0} value={c} onChange={(e) => setCodes(codes.map((x, j) => (j === i ? e.target.value : x)))} className={box}>
               <option value="">—</option>
               {chosen && !list.some((a) => a.code === c) && <option value={c}>{chosen.label}</option>}
               {cust ? grouped(list).map(([plant, l]) => <optgroup key={plant} label={plant}>{l.map(opt)}</optgroup>) : list.map(opt)}

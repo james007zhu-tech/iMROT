@@ -464,7 +464,11 @@
     "draftCheck": "已恢复草稿，请核对金额",
     "knowledgeAll": "全部 {n} 条",
     "portalRegister": "新客户注册",
-    "draftBox": "草稿箱"
+    "draftBox": "草稿箱",
+    "ssSearch": "搜索：名称、编号、型号、序列号都可以，不用打全",
+    "ssNone": "没有找到。换个写法试试，或少打几个字",
+    "ssMore": "还有 {n} 项没有列出，继续输入可以缩小范围",
+    "close": "关闭"
   },
   "ai": {
     "title": "AI 助手",

@@ -16,6 +16,7 @@ import { MenuGuard } from "@/components/MenuGuard";
 import { DraftKeeper } from "@/components/DraftKeeper";
 import { MenuFit } from "@/components/MenuFit";
 import { PathTrack } from "@/components/PathTrack";
+import { SelectSearch } from "@/components/SelectSearch";
 import { FileShare } from "@/components/FileShare";
 import { draftCount } from "@/server/drafts";
 import { NavTrail } from "@/components/BackLink";
@@ -65,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </Link>
             <MessageCenter open={ledger.open} done={ledger.done} mangoCount={mangoCount} md={hasRole(me, "MD")} /><Link href="/me" title={c("me")} className="hidden rounded-full border border-hair px-3 py-1 text-navy hover:bg-tint md:inline"><Icon name="user" /> {c("me")} · {me.name}</Link><form action={out} className="hidden md:block"><button className="text-blue">{c("signOut")}</button></form></div>
         </header>
-        <main className="p-4 pb-24 md:p-6 md:pb-24">{refused ? <div className="rounded-xl border bg-white p-8 text-center text-sm text-navy">{c("noAccess", { roles: ownersOf(here ?? "") })}</div> : <Suspense><NavTrail /><DraftKeeper labels={{ found: c("draftFound", { time: "{time}" }), drop: c("draftDrop"), offer: c("draftOffer", { time: "{time}" }), restore: c("draftRestore"), check: c("draftCheck") }} /><MenuFit /><Suspense fallback={null}><PathTrack /></Suspense><FileShare /><MenuGuard items={guardItems} message={c("noAccess", { roles: "{roles}" })}>{children}</MenuGuard></Suspense>}</main>
+        <main className="p-4 pb-24 md:p-6 md:pb-24">{refused ? <div className="rounded-xl border bg-white p-8 text-center text-sm text-navy">{c("noAccess", { roles: ownersOf(here ?? "") })}</div> : <Suspense><NavTrail /><DraftKeeper labels={{ found: c("draftFound", { time: "{time}" }), drop: c("draftDrop"), offer: c("draftOffer", { time: "{time}" }), restore: c("draftRestore"), check: c("draftCheck") }} /><MenuFit /><Suspense fallback={null}><PathTrack /></Suspense><SelectSearch labels={{ search: c("ssSearch"), none: c("ssNone"), more: c("ssMore", { n: "{n}" }), close: c("close") }} /><FileShare /><MenuGuard items={guardItems} message={c("noAccess", { roles: "{roles}" })}>{children}</MenuGuard></Suspense>}</main>
       </div>
       <Suspense><PhoneTables more={c("oneMoreLine")} /></Suspense>
       <AiAssistant scope="staff" />
