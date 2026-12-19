@@ -5,7 +5,7 @@
  * does not carry is typed by hand (and one of ours confirms it). Freight is chosen once for the trip.
  */
 import { useMemo, useState } from "react";
-import { REPAIR_CHOICES, freightShares, powerKw, priceOf, type MotorSpec, type PriceItem, type RepairChoice } from "@/lib/price-list";
+import { REPAIR_CHOICES, freightShares, hpOf, powerKw, priceOf, type MotorSpec, type PriceItem, type RepairChoice } from "@/lib/price-list";
 
 type Line = { lineNo: number; description: string };
 type Saved = { lineNo: number; spec?: MotorSpec; items?: { choice: string; label?: string; price: number; manual: boolean }[] };
@@ -18,12 +18,12 @@ export function PartnerPriceForm({ lines, list, saved, freightSaved, cur, t }: {
     const ticks: St["ticks"] = {}, typed: St["typed"] = {};
     for (const i of s?.items ?? []) if (i.choice !== "other") { ticks[i.choice as RepairChoice] = true; if (i.manual) typed[i.choice as RepairChoice] = String(i.price); }
     const others = (s?.items ?? []).filter((i) => i.choice === "other").map((i) => ({ label: i.label ?? "", price: String(i.price) }));
-    return { cannot: false, kw: sp.powerKw ? String(sp.powerKw) : "", rpm: sp.rpm ? String(sp.rpm) : "", frame: sp.frame ?? "", bde: sp.bearingDe ?? "", bnde: sp.bearingNde ?? "", special: !!sp.special, ticks, typed, others: [...others, { label: "", price: "" }] };
+    return { cannot: saved.some((x) => x.items?.length) && !s?.items?.length, kw: sp.hp ? `${sp.hp}HP` : sp.powerKw ? String(sp.powerKw) : "", rpm: sp.rpm ? String(sp.rpm) : "", frame: sp.frame ?? "", bde: sp.bearingDe ?? "", bnde: sp.bearingNde ?? "", special: !!sp.special, ticks, typed, others: [...others, { label: "", price: "" }] };
   }));
   const freights = list.filter((i) => i.group === "freight");
   const [freight, setFreight] = useState(freightSaved ?? "");
   const up = (i: number, f: (s: St) => St) => setSt((all) => all.map((s, k) => (k === i ? f(s) : s)));
-  const specOf = (s: St): MotorSpec => ({ powerKw: powerKw(s.kw), rpm: Number(s.rpm) || null, frame: s.frame || null, bearingDe: s.bde || null, bearingNde: s.bnde || null, special: s.special });
+  const specOf = (s: St): MotorSpec => ({ powerKw: powerKw(s.kw), hp: hpOf(s.kw), rpm: Number(s.rpm) || null, frame: s.frame || null, bearingDe: s.bde || null, bearingNde: s.bnde || null, special: s.special });
   const calc = useMemo(() => {
     const repaired = st.filter((s) => !s.cannot).length;
     const shares = freightShares(freights.find((f) => f.name === freight)?.price ?? 0, repaired);

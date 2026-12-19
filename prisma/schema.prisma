@@ -1532,6 +1532,7 @@ model SupplierPriceItem {
   keyValue    String
   poles       String?
   frameSeries String?
+  hp          String?
   unit        String
   price       Decimal           @db.Decimal(14, 2)
   note        String?

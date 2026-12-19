@@ -21,7 +21,7 @@ export async function importPriceList(input: { actorCode: string; supplierId: st
     const now = new Date();
     if (last) await tx.supplierPriceList.updateMany({ where: { supplierId: supplier.id, validTo: null }, data: { validTo: now } });
     const made = await tx.supplierPriceList.create({ data: { supplierId: supplier.id, version: (last?.version ?? 0) + 1, validFrom: now, currency: supplier.currency ?? "THB", note: input.note?.trim() || null, source: input.source as Prisma.InputJsonValue | undefined, importedById: actor.id,
-      items: { create: items.map((i) => ({ group: i.group, name: i.name, keyType: i.keyType, keyValue: i.keyValue, poles: i.poles ?? null, frameSeries: i.frameSeries ?? null, unit: i.unit, price: i.price, note: i.note ?? null })) } } });
+      items: { create: items.map((i) => ({ group: i.group, name: i.name, keyType: i.keyType, keyValue: i.keyValue, poles: i.poles ?? null, frameSeries: i.frameSeries ?? null, hp: i.hp ?? null, unit: i.unit, price: i.price, note: i.note ?? null })) } } });
     await audit(actor.id, "PRICE_LIST_IMPORTED", supplier.code ?? supplier.id, { version: made.version, rows: items.length }, tx);
     return { version: made.version, rows: items.length };
   });
@@ -31,7 +31,7 @@ export async function importPriceList(input: { actorCode: string; supplierId: st
 export async function currentPriceList(supplierId: string): Promise<{ id: string; version: number; validFrom: Date; currency: string; items: PriceItem[] } | null> {
   const l = await prisma.supplierPriceList.findFirst({ where: { supplierId, validTo: null }, orderBy: { version: "desc" }, include: { items: true } });
   if (!l) return null;
-  return { id: l.id, version: l.version, validFrom: l.validFrom, currency: l.currency, items: l.items.map((i) => ({ group: i.group, name: i.name, keyType: i.keyType, keyValue: i.keyValue, poles: i.poles, frameSeries: i.frameSeries, unit: i.unit, price: Number(i.price), note: i.note })) };
+  return { id: l.id, version: l.version, validFrom: l.validFrom, currency: l.currency, items: l.items.map((i) => ({ group: i.group, name: i.name, keyType: i.keyType, keyValue: i.keyValue, poles: i.poles, frameSeries: i.frameSeries, hp: i.hp, unit: i.unit, price: Number(i.price), note: i.note })) };
 }
 export async function priceListVersions(supplierId: string) {
   return prisma.supplierPriceList.findMany({ where: { supplierId }, orderBy: { version: "desc" }, select: { version: true, validFrom: true, validTo: true, note: true, _count: { select: { items: true } } } });

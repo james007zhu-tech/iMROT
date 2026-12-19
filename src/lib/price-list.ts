@@ -8,7 +8,7 @@
  *   · 轴承: by its type as printed; 风叶 / 接线柱 / 接线盒 / 风罩 / 端盖: by frame size and series (Y / Y2);
  *   · 运费: per trip, once for the whole PRTH, shared equally by its machines.
  */
-export type PriceItem = { group: string; name: string; keyType: string; keyValue: string; poles?: string | null; frameSeries?: string | null; unit: string; price: number; note?: string | null };
+export type PriceItem = { group: string; name: string; keyType: string; keyValue: string; poles?: string | null; frameSeries?: string | null; /** the rating in HP as the list writes it ("10HP"), for a plate that reads in HP */ hp?: string | null; unit: string; price: number; note?: string | null };
 export const ITEM_GROUPS = ["rewind", "bearing", "fan", "terminal_post", "terminal_box", "fan_cover", "end_cover", "freight"] as const;
 export type ItemGroup = (typeof ITEM_GROUPS)[number];
 /** What a partner may tick for one machine. The two bearings and the two end covers are ticked each on their own. */
@@ -22,12 +22,14 @@ export const CHOICE_TEXT: Record<RepairChoice, { en: string; th: string }> = {
   fan_cover: { en: "fan cover replacement", th: "เปลี่ยนฝาครอบใบพัด" }, end_cover_de: { en: "drive-end cover replacement", th: "เปลี่ยนฝาครอบด้านขับ" }, end_cover_nde: { en: "non-drive-end cover replacement", th: "เปลี่ยนฝาครอบด้านท้าย" },
 };
 
-export type MotorSpec = { powerKw?: number | null; rpm?: number | null; frame?: string | null; bearingDe?: string | null; bearingNde?: string | null; /** DC, high-voltage, submersible, geared, crane … — the list's own exclusions */ special?: boolean };
+export type MotorSpec = { powerKw?: number | null; /** the plate's HP, when it was read in HP */ hp?: number | null; rpm?: number | null; frame?: string | null; bearingDe?: string | null; bearingNde?: string | null; /** DC, high-voltage, submersible, geared, crane … — the list's own exclusions */ special?: boolean };
 
 export const HP_TO_KW = 0.7457;
 /** the usual rated powers of AC motors, kW */
 const STANDARD_KW = [0.18, 0.25, 0.37, 0.55, 0.75, 1.1, 1.5, 2.2, 3, 3.7, 4, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250, 315, 355, 400];
 /** "10HP" / "10 hp" → kW rounded to the usual plate figure (two decimals); a number is taken as kW. */
+/** The HP figure of a rating typed in HP ("10HP" → 10); null when it was typed in kW. */
+export const hpOf = (v: string | null | undefined): number | null => { const m = /^\s*([\d.,]+)\s*hp\s*$/i.exec(v ?? ""); const n = m ? Number(m[1].replace(",", ".")) : NaN; return n > 0 ? n : null; };
 export function powerKw(v: string | number | null | undefined): number | null {
   if (v == null || v === "") return null;
   if (typeof v === "number") return Number.isFinite(v) && v > 0 ? v : null;
@@ -70,7 +72,10 @@ export function priceOf(list: PriceItem[], spec: MotorSpec, choice: RepairChoice
     if (!kw || !poles) return none(kw ? `${kw} kW` : "", "NO_SPEC");
     const col = rewindColumn(poles);
     if (!col) return none(`${kw} kW · ${poles}P`, "SPECIAL");
-    const hit = list.find((i) => i.group === "rewind" && Math.abs(Number(i.keyValue) - kw) < 1e-6 && (i.poles ?? "").toUpperCase() === col);
+    // a plate in HP is looked up by the list's own HP column first (125 HP is the list's 90 kW row); two rows with the same HP → by kW
+    const byHp = spec.hp ? list.filter((i) => i.group === "rewind" && (i.poles ?? "").toUpperCase() === col && parseFloat(i.hp ?? "") === spec.hp) : [];
+    const hit = byHp.length === 1 ? byHp[0] : list.find((i) => i.group === "rewind" && Math.abs(Number(i.keyValue) - kw) < 1e-6 && (i.poles ?? "").toUpperCase() === col);
+    if (hit && byHp.length === 1) return { choice, group, key: `${hit.keyValue} kW · ${poles}P`, price: hit.price };
     return hit ? { choice, group, key: `${kw} kW · ${poles}P`, price: hit.price } : none(`${kw} kW · ${poles}P`, "NOT_LISTED");
   }
   if (group === "bearing") {
@@ -132,13 +137,13 @@ export function parsePriceCsv(text: string): { items: PriceItem[]; bad: number[]
   const cells = (l: string) => { const out: string[] = []; let cur = "", q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ",") { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); };
   const head = cells(rows[0]).map((h) => h.toLowerCase());
   const at = (n: string) => head.indexOf(n);
-  const col = { group: at("item_group"), name: at("item_name_zh"), keyType: at("key_type"), keyValue: at("key_value"), poles: at("poles"), series: at("frame_series"), unit: at("unit"), price: at("price_thb_ex_vat") >= 0 ? at("price_thb_ex_vat") : at("price"), note: at("note") };
+  const col = { hp: at("hp"), group: at("item_group"), name: at("item_name_zh"), keyType: at("key_type"), keyValue: at("key_value"), poles: at("poles"), series: at("frame_series"), unit: at("unit"), price: at("price_thb_ex_vat") >= 0 ? at("price_thb_ex_vat") : at("price"), note: at("note") };
   if (col.group < 0 || col.keyValue < 0 || col.price < 0) return { items: [], bad: [1] };
   const items: PriceItem[] = [], bad: number[] = [];
   rows.slice(1).forEach((l, i) => {
     const c = cells(l), group = c[col.group], price = Number(c[col.price]);
     if (!(ITEM_GROUPS as readonly string[]).includes(group) || !c[col.keyValue] || !(price > 0)) { bad.push(i + 2); return; }
-    items.push({ group, name: c[col.name] || group, keyType: c[col.keyType] || "", keyValue: c[col.keyValue], poles: c[col.poles] || null, frameSeries: c[col.series] || null, unit: c[col.unit] || "", price, note: col.note >= 0 ? c[col.note] || null : null });
+    items.push({ group, name: c[col.name] || group, keyType: c[col.keyType] || "", keyValue: c[col.keyValue], poles: c[col.poles] || null, frameSeries: c[col.series] || null, hp: col.hp >= 0 ? c[col.hp] || null : null, unit: c[col.unit] || "", price, note: col.note >= 0 ? c[col.note] || null : null });
   });
   return { items, bad };
 }

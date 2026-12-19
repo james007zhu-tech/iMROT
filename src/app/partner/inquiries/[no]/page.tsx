@@ -7,7 +7,7 @@ import { ackHandover, partnerInquiry, submitPartnerQuote } from "@/server/partne
 import { partnerProgress } from "@/server/partner-flow";
 import { currentPriceList } from "@/server/price-list";
 import { PartnerPriceForm } from "@/components/PartnerPriceForm";
-import { REPAIR_CHOICES, powerKw } from "@/lib/price-list";
+import { REPAIR_CHOICES, hpOf, powerKw } from "@/lib/price-list";
 import { saveUpload } from "@/lib/uploads";
 import { PendingButton } from "@/components/PendingButton";
 import { errorCode } from "@/lib/errors";
@@ -32,7 +32,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
     const txt = (k: string) => String(form.get(k) ?? "").trim();
     // 价目表报价: the machines by ticked items; the prices are worked out on the server from the list in force
     const items = form.get("byList") ? Array.from({ length: n }, (_, i) => ({ lineNo: Number(form.get(`line${i}`)), cannot: form.get(`cannot${i}`) === "on",
-      spec: { powerKw: powerKw(txt(`kw${i}`)), rpm: num(`rpm${i}`) ?? null, frame: txt(`frame${i}`) || null, bearingDe: txt(`bde${i}`) || null, bearingNde: txt(`bnde${i}`) || null, special: form.get(`special${i}`) === "on" },
+      spec: { powerKw: powerKw(txt(`kw${i}`)), hp: hpOf(txt(`kw${i}`)), rpm: num(`rpm${i}`) ?? null, frame: txt(`frame${i}`) || null, bearingDe: txt(`bde${i}`) || null, bearingNde: txt(`bnde${i}`) || null, special: form.get(`special${i}`) === "on" },
       ticks: REPAIR_CHOICES.filter((c) => form.get(`tick${i}_${c}`) === "on").map((c) => ({ choice: c, typed: num(`typed${i}_${c}`) })),
       others: Array.from({ length: Number(form.get(`no${i}`) ?? 0) }, (_, k) => ({ label: txt(`ol${i}_${k}`), price: num(`op${i}_${k}`) })) })) : undefined;
     try {

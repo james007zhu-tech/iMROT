@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameOf, freightShares, itemsTotal, parsePriceCsv, polesOf, powerKw, priceOf, scopeText, tickedItems, type PriceItem } from "./price-list";
+import { frameOf, freightShares, itemsTotal, parsePriceCsv, polesOf, powerKw, priceOf, scopeText, tickedItems, type PriceItem, hpOf } from "./price-list";
 
 // a small list of our own making — the shape of a partner's list, none of its figures
 const csv = `supplier_code,item_group,item_name_zh,key_type,key_value,hp,poles,frame_series,unit,price_thb_ex_vat,note
@@ -55,4 +55,13 @@ describe("price list", () => {
     expect(scopeText([]).en).toBe("Repair");
   });
   it("freight is shared by the machines", () => { expect(freightShares(1000, 2)).toEqual([500, 500]); expect(freightShares(1000, 3)).toEqual([333.33, 333.33, 333.34]); expect(freightShares(0, 2)).toEqual([0, 0]); });
+  it("a plate in HP is looked up by the list's HP column; the same HP twice falls back to kW", () => {
+    const l = parsePriceCsv(`supplier_code,item_group,item_name_zh,key_type,key_value,hp,poles,frame_series,unit,price_thb_ex_vat,note
+X,rewind,r,power_kw,90,125HP,4P,,台,32000,
+X,rewind,r,power_kw,18.5,25HP,4P,,台,6600,
+X,rewind,r,power_kw,19,25HP,4P,,台,8400,`).items;
+    expect(priceOf(l, { powerKw: powerKw("125HP"), hp: hpOf("125HP"), rpm: 1480 }, "rewind").price).toBe(32000);
+    expect(priceOf(l, { powerKw: powerKw("25HP"), hp: hpOf("25HP"), rpm: 1480 }, "rewind").price).toBe(6600);
+    expect(priceOf(l, { powerKw: powerKw("60HP"), hp: hpOf("60HP"), rpm: 1480 }, "rewind").why).toBe("NOT_LISTED");
+  });
 });
