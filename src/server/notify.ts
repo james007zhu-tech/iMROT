@@ -230,7 +230,15 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   // 报价已准备好 (朱总 2026-12-02): a trade order whose supplier is chosen and whose quote is drafted waits for Sales to look and send
   if (hasRole(me, "MD", "SALES")) try {
     for (const o of await prisma.serviceOrder.findMany({ where: { status: "RECEIVED", mode: "DOMESTIC_TRADE", quoteSentAt: null, lines: { some: {} }, ...mine }, select: { no: true, customer: { select: { name: true, shortName: true } } }, take: 30 })) push("quoteReady", 0, o.no, `/service-orders/${o.no}/quote`, o.customer.shortName || o.customer.name);
+    // 流程简化 第 3 步: a repair quote the system drafted from our INTH or the partner's quote waits for Sales the same way (待销售核验)
+    for (const o of await prisma.serviceOrder.findMany({ where: { status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, quoteSource: { not: null }, quoteSentAt: null, lines: { some: {} }, ...mine }, select: { no: true, customer: { select: { name: true, shortName: true } } }, take: 30 })) push("quoteReady", 0, o.no, `/service-orders/${o.no}/quote`, o.customer.shortName || o.customer.name);
   } catch (e) { console.warn(`[quote] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // INTH 的有效性 = 是否已生成 QTTH (开发说明 §3.5): an issued inspection report of our own repair whose order still has no quote after a day — the 维修主管 (and the MD) hear of it
+  if (lead || (me as { repairLead?: boolean }).repairLead) try {
+    const late = await prisma.inspection.findMany({ where: { draft: false, serviceOrder: { mode: "REPAIR", status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, lines: { none: {} } } }, select: { no: true, serviceOrder: { select: { customer: { select: { name: true, shortName: true } } } } }, take: 30 });
+    const issued = new Map((await prisma.document.findMany({ where: { no: { in: late.map((x) => x.no) }, voidedAt: null }, select: { no: true, issuedAt: true } })).map((x) => [x.no, x.issuedAt]));
+    for (const i of late) { const at = issued.get(i.no); if (at && daysUntil(at, today) <= -1) push("inthNoQuote", daysUntil(at, today), i.no, "/service-reports?kind=inspection&stage=submitted", i.serviceOrder?.customer.shortName || i.serviceOrder?.customer.name); }
+  } catch (e) { console.warn(`[inth] notices: ${(e as Error).message.slice(0, 200)}`); }
   // someone locked out, and money waiting for the MD's word, are never pushed off the list by a long tail of late items
   const first = (n: Notice) => n.kind.startsWith("portal") || n.kind === "quoteReady" || n.kind === "resetAsked" || n.kind === "payRelease" || n.kind === "voidAsked" || n.kind === "otApprove" || n.kind === "rcApprove" || n.kind === "fxApprove" || n.kind === "rcConfirm" || n.kind === "quoteCost" || n.kind === "leaveApprove" || n.kind === "expenseApprove" || n.kind === "payrollReview" || n.kind === "otLate" || n.kind === "payrollApprove" || n.kind.startsWith("toInvoice") || n.kind === "poApprove" || n.kind === "payApprove" || n.kind === "payConfirm";
   const sorted = sortNotices(out);

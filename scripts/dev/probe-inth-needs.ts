@@ -38,8 +38,8 @@ async function main() {
   assert((await prisma.purchaseInquiry.count({ where: { serviceOrder: { no: o.no } } })) === 0, "no PRTH from a draft");
 
   console.log("2. saved for real: stock checked, short part raises one PRTH");
-  const insp = await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "IGBT shorted", probableCause: "overcurrent", recommendation: "replace IGBT and fan",
-    needs: [{ kind: "PART", partSku: shortPart.sku, description: "IGBT module", qty: 2 }, { kind: "PART", partSku: inStock.sku, description: "Cooling fan", qty: 1 }, { kind: "LABOUR", description: "Repair and load test", qty: 6, unit: "h" }] });
+  const insp = await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "IGBT shorted", probableCause: "overcurrent", recommendation: "replace IGBT and fan", repairPlan: "replace IGBT and fan",
+    needs: [{ kind: "PART", partSku: shortPart.sku, description: "IGBT module", qty: 2, unitCost: 1500 }, { kind: "PART", partSku: inStock.sku, description: "Cooling fan", qty: 1, unitCost: 300 }, { kind: "LABOUR", description: "Repair and load test", qty: 6, unit: "h", unitCost: 200 }] });
   assert(insp.no === draft.no && !insp.draft, `the draft ${draft.no} became the real INTH`);
   const needs = insp.needs as InspectionNeed[];
   assert(needs[0].onHand === 0 && needs[0].short === 2, "IGBT: on hand 0, short 2");
@@ -58,7 +58,7 @@ async function main() {
 
   console.log("3. nothing short → no PRTH");
   const o2 = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "fan noise" });
-  await createInspection({ serviceOrderNo: o2.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan", needs: [{ kind: "PART", partSku: inStock.sku, description: "Cooling fan", qty: 2 }] });
+  await createInspection({ serviceOrderNo: o2.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan", repairPlan: "replace fan", needs: [{ kind: "PART", partSku: inStock.sku, description: "Cooling fan", qty: 2, unitCost: 300 }] });
   assert((await autoInquiryForOrder(o2.no, admin.code)) === null, "fan × 2 with 3 on hand → nothing to buy");
 
   console.log(`\nINTH NEEDS PASSED — ${insp.no} → ${pr}`);

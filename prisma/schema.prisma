@@ -991,6 +991,7 @@ model ServiceOrder {
   total              Decimal?           @db.Decimal(18, 2)
   totalCny           Decimal?           @db.Decimal(18, 2)
   quoteSentAt        DateTime?
+  quoteSource       String? /// 流程简化 第 3 步: the quote on this order was drafted by the system — "INTH" (our inspection's estimate) or "PRTH" (the partner's quote); cleared when a person saves the quote
   quoteConfirmedAt   DateTime?
   closedAt           DateTime?
   // ── margin gate (流程图: 毛利率不低于 50%，否则 MD 审批) ──
@@ -1112,6 +1113,8 @@ model Inspection {
   attachmentRefs String? /// photo / record IDs referred to in the evidence table (P1–P3, M1 …)
   needs          Json? /// internal only, never printed (rule 21): [{kind PART|LABOUR, partSku?, vendorPartNo?, description, descriptionLocal?, qty, unit, onHand?, short?}] — saved for real → stock checked, short parts raise a PRTH (flow step 3)
   draft          Boolean         @default(false) /// "save draft": number reserved, but no document, event or status change until saved for real
+  repairPlan     String? /// 预计维修方案 (流程简化 第 3 步): what we intend to do — required on a repair order's INTH, and the wording of its quote line
+  estimatedCost  Decimal?        @db.Decimal(14, 2) /// 预估成本: Σ needs qty × unitCost — the cost of the quote the system drafts from this INTH
 }
 
 enum RepairKind {

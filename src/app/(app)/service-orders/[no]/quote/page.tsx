@@ -70,6 +70,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   }
   const partner = order.mode === "PARTNER_REPAIR";
   const floor = await marginFloor(order.mode);
+  // 流程简化 第 3 步: a quote drafted from our INTH shows what it rests on — each report's plan and estimate
+  const autoPlans = order.quoteSource === "INTH" ? (await prisma.inspection.findMany({ where: { serviceOrderId: order.id, draft: false, estimatedCost: { not: null } }, orderBy: { no: "asc" }, select: { no: true, repairPlan: true, estimatedCost: true, asset: { select: { code: true } } } })).map((x) => ({ no: x.no, asset: x.asset.code, plan: x.repairPlan, cost: x.estimatedCost != null ? Number(x.estimatedCost) : null })) : [];
   const vatRate = Number((await prisma.legalEntity.findUnique({ where: { id: order.entityId }, select: { vatRate: true } }))?.vatRate ?? 0.07);
   const partnerCosts = partner ? await partnerCostByAsset(prisma, order.id) : new Map<string, number>();
   // 客户单据编号: the number the customer gave for each machine when they sent it through the portal (their repair list) — offered on the machine's line
@@ -176,6 +178,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {edit && order.priceHint && <Alert>{u("priceHintFrom")}：{order.priceHint}</Alert>}
           {seeCost && order.marginPct != null && Number(order.marginPct) < floor && <Alert>{u("marginBelowFloor", { pct: (Number(order.marginPct) * 100).toFixed(1), floor: Math.round(floor * 100) })}</Alert>}
           {seeCost && <BelowMinAlert rows={ROWS} floor={floor} label={u("belowMinNote", { list: "{list}" })} initial={below.map((x) => `#${x.n} ${x.price.toFixed(2)} < ${x.min.toFixed(2)}`).join("、")} />}
+          {order.quoteSource && !order.quoteSentAt && <p className="mb-2 rounded-lg border border-[#E0A93B] bg-[#FFF6DC] px-3 py-2 text-sm text-[#8A5200]">{u(order.quoteSource === "PRTH" ? "autoQuotePartner" : "autoQuoteInth", { pct: Math.round(floor * 100) })}</p>}
+          {autoPlans.length > 0 && <ul className="mb-2 space-y-1 text-xs text-navy/75">{autoPlans.map((x) => <li key={x.no}><Link href={`/doc/${x.no}`} className="font-mono text-blue underline">{x.no}</Link> · {x.asset}{seeCost && x.cost != null ? ` · ${u("estimatedCost")} ${x.cost.toFixed(2)}` : ""}{x.plan ? ` · ${x.plan}` : ""}</li>)}</ul>}
           {partner && seeHist && <p className="mb-2 text-xs text-navy/70">{u("partnerQuoteNote")}{[...partnerCosts].map(([a, c]) => ` · ${a}: ${c.toFixed(2)}`).join("")}</p>}
           <div className={`hidden gap-2 text-xs text-navy/70 xl:grid ${cols}`}><span>{t("asset")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{u("quoteCustomerDoc")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("quoteLeadDays")}</span>{seePrice && <span>{t("price")}</span>}{seeCost && <span>{u("unitCost")}</span>}{estCol && <span>{u("estCost")}</span>}</div>
           <RevealRows initial={Math.max(lines.length, 2)} addLabel={u("addLine")}>

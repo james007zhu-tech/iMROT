@@ -35,7 +35,7 @@ async function main() {
     const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [a.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "no output" });
     await advanceServiceOrder(o.no, "ASSIGNED", md.code, undefined, md.code);
     await receiveEquipment({ serviceOrderNo: o.no, assetCode: a.code, actorCode: md.code, sender: "customer's driver", accessories: "keypad × 1" });
-    await createInspection({ serviceOrderNo: o.no, assetCode: a.code, engineerCode: md.code, findings: "IGBT shorted" });
+    await createInspection({ serviceOrderNo: o.no, assetCode: a.code, engineerCode: md.code, findings: "IGBT shorted", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
     await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ assetCode: a.code, description: "Repair labour", descriptionLocal: "ค่าแรงซ่อม", qty: 1, unit: "job", unitPrice: 10000, unitCost: 2000 }] });
     if ((await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).status !== "QUOTE_PENDING") await advanceServiceOrder(o.no, "QUOTE_PENDING", md.code);
     return { a, o };

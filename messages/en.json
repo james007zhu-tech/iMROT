@@ -1322,7 +1322,7 @@
     "rpt29": "Repair return note IBTH",
     "needsTitle": "Parts and labour needed",
     "internalOnly": "internal, not on the report",
-    "needsHint": "What the repair will need, as judged at inspection. On save the system checks stock: short parts raise a PRTH automatically and are carried into the quote.",
+    "needsHint": "List the parts and hours the repair needs. Stock is checked when the report is saved; parts that are short are inquired and bought after the customer confirms the order.",
     "needPart": "Part",
     "needLabour": "Labour",
     "stockCheck": "Stock check",
@@ -3107,7 +3107,7 @@
     "inthStanding": "These machines already have their inspection report — open it to add to it, a second one is not written:",
     "inthOthers": "Inspection reports of the other machines on this order:",
     "err_INTH_EXISTS": "This machine already has inspection report {detail} for this stay — a second one cannot be written. Open {detail} and add to it",
-    "needsAmendHint": "Parts and hours found later are added or removed here — no second inspection report. Before the customer has agreed, short parts go to a purchase inquiry automatically; after that, tell sales to re-quote and purchasing to inquire.",
+    "needsAmendHint": "Parts and hours found later are added or removed here — no second report. While the quote has not gone to the customer, the system redrafts it from the new estimate; once it has, tell Sales to requote. Short parts are inquired and bought after the customer confirms.",
     "paidInFull": "Paid in full",
     "advancePct": "Advance %",
     "advancePctHint": "Received and receipted after the customer confirms; the purchase order does not go to the supplier before it is in. 0 = no advance.",
@@ -3516,7 +3516,7 @@
     "ptAckGo": "Received — serial numbers match",
     "ptNoHandover": "The machines have not been handed over yet. After the hand-over this shows who gave, who took, when and where.",
     "ptQuote": "Your quote",
-    "ptQuoteAccepted": "DCiT has accepted this quote (sent {at})",
+    "ptQuoteAccepted": "DCiT has taken this quote (entered {at}); it can no longer be changed.",
     "ptQuoteYours": "The quote you sent on {at}",
     "ptQuoteByDcit": "Entered for you by a DCiT colleague on {at}",
     "ptDaysN": "{n} days",
@@ -3536,7 +3536,7 @@
     "err_PARTNER_QUOTE_NOTHING": "Quote at least one machine.",
     "err_PARTNER_QUOTE_DAYS": "Enter the lead time (1 to 365 days).",
     "err_PARTNER_QUOTE_WARRANTY": "The warranty days are not valid.",
-    "err_PARTNER_QUOTE_FIXED": "DCiT has accepted this quote; it can no longer be changed.",
+    "err_PARTNER_QUOTE_FIXED": "DCiT has already used this quote for its customer; it can no longer be changed. Please contact DCiT.",
     "err_PARTNER_LOGIN_NAME": "Enter the person's name.",
     "err_SUPPLIER_INACTIVE": "This supplier is not active.",
     "ptByPortal": "entered by the partner",
@@ -3910,7 +3910,17 @@
     "err_ROUTE_PARTNER_NEEDS_PHOTO": "{detail} is for a partner: add its photos (nameplate, overview) in its box first, then save",
     "err_PARTNER_ALREADY_SET": "{detail} already has its partner",
     "err_PARTNER_PICK_CLOSED": "{detail} is closed; no partner can be chosen",
-    "err_ROUTE_NEEDS_ERTH": "These machines have no receiving note yet"
+    "err_ROUTE_NEEDS_ERTH": "These machines have no receiving note yet",
+    "repairPlan": "Repair plan",
+    "repairPlanPh": "What we intend to do: replace, repair, test",
+    "needUnitCost": "Est. unit cost",
+    "estimatedCost": "Estimated cost",
+    "needsCostHint": "Write the estimated unit cost on every row (parts: per unit; labour: per hour); a catalogue part with a cost in the system may be left empty. On submit the system drafts the quote from this cost for Sales to check.",
+    "err_INTH_PLAN_REQUIRED": "Please write the repair plan.",
+    "err_INTH_COST_REQUIRED": "Add at least one row of parts or labour with its estimated cost — the quote is drafted from it.",
+    "err_INTH_COST_ROWS": "These rows have no estimated cost yet: row {detail}.",
+    "autoQuoteInth": "The system drafted this quote from the inspection report's estimated cost (price = cost ÷ (1 − {pct}%)). Check it, change prices if needed; it goes to the customer only when you save.",
+    "autoQuotePartner": "The system drafted this quote from the partner's quote (price = cost ÷ (1 − {pct}%)). The partner's own figures are below — check both; it goes to the customer only when you save."
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4163,7 +4173,8 @@
     "also_unassigned": "no engineer yet",
     "also_termsRelease": "payment terms wait for you",
     "also_step": "this step is late too",
-    "also_other": "more on this order"
+    "also_other": "more on this order",
+    "k_inthNoQuote": "Inspection report issued over a day ago, still no quote: {ref} ({who})"
   },
   "reports": {
     "searchPh": "Report no., machine, serial, customer",
@@ -4175,7 +4186,12 @@
     "gistRepair": "Root cause",
     "gistMaintenance": "Hazards found",
     "draft": "draft",
-    "none": "No reports yet"
+    "none": "No reports yet",
+    "stage_all": "All",
+    "stage_todo": "To inspect",
+    "stage_submitted": "Submitted, no quote yet",
+    "stage_quoted": "Quoted",
+    "stageSubmittedHint": "These reports are issued but their orders have no quote yet. Normally the system drafts one on submit; open the ones left here and check the estimated cost."
   },
   "docs": {
     "new": "New: {name}",

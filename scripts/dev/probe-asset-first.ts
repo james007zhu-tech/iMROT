@@ -55,7 +55,7 @@ const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return
 
   // machine B gets its order: from then on its ERTH and INTH attach at once
   const o2 = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [b.code], mode: "REPAIR", reportedSymptom: "no display" });
-  const i2 = await createInspection({ assetCode: b.code, engineerCode: md.code, findings: "PSU dead" });
+  const i2 = await createInspection({ assetCode: b.code, engineerCode: md.code, findings: "PSU dead", repairPlan: "replace PSU", needs: [{ kind: "LABOUR", description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
   check("with an open QTTH, an INTH opened from the ATH goes under it by itself", i2.serviceOrderId === o2.id, `${i2.no} → ${o2.no}`);
   const wrong = await refused(() => relinkDoc({ docNo: i2.no, orderNo: o.no, actorCode: md.code }));
   check("a document cannot be moved to an order its machine is not on", wrong.startsWith("RELINK_ASSET_NOT_ON_ORDER"), wrong);

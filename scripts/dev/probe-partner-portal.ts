@@ -5,6 +5,7 @@
  *   BUSINESS_CLOSURE=on PROBE_DAYS_AHEAD=<n> npx tsx scripts/dev/probe-partner-portal.ts
  */
 import { prisma } from "../../src/lib/db";
+import { setQuoteLines } from "../../src/server/slm-docs";
 import { allocateNumber } from "../../src/lib/numbering-db";
 import { verifyPassword } from "../../src/lib/password";
 import { onboardAsset } from "../../src/server/alm";
@@ -67,12 +68,15 @@ async function main() {
   assert((await refused(() => submitPartnerQuote(me, inq.no, { ...q0, lines: [{ lineNo: 1, price: 4500 }] }))) === "PARTNER_QUOTE_LINE" && (await refused(() => submitPartnerQuote(me, inq.no, { ...q0, leadTimeDays: 0, lines: [{ lineNo: 1, price: 4500 }, { lineNo: 2, cannot: true }] }))) === "PARTNER_QUOTE_DAYS" && (await refused(() => submitPartnerQuote(other, inq.no, { ...q0, lines: [{ lineNo: 1, price: 1 }, { lineNo: 2, price: 1 }] }))) === "PARTNER_INQUIRY_UNKNOWN", "每台要有价格或「无法维修」；要有工期；别家不能在这张单上报价");
   const quote = await submitPartnerQuote(me, inq.no, { ...q0, lines: [{ lineNo: 1, price: 4500 }, { lineNo: 2, cannot: true }] });
   assert(Number(quote.subtotal) === 4500 && quote.portalLogin === acc.login && quote.warrantyDays === 90 && quote.solution!.includes("Cannot repair: line 2") && (await partnerInquiry(me, inq.no))!.state === "QUOTED", "报价进了比价表：一台 4500，一台无法维修，记着是谁在门户里填的");
-  assert((await partnerQuotesWaiting()).some((x) => x.inquiry.no === inq.no), "铃铛里提醒采购：合作伙伴自己报了价");
+  // 流程简化 第 3 步: the quote is taken as it is entered — nobody of ours confirms it first; the customer's quote is drafted for Sales
+  const drafted = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no }, include: { lines: true } });
+  assert(!(await partnerQuotesWaiting()).some((x) => x.inquiry.no === inq.no) && drafted.quoteSource === "PRTH" && drafted.lines.length === 1 && Number(drafted.lines[0].unitCost) === 4500 && !drafted.quoteSentAt, "不用我方先确认：报价单已经按它的报价起草好，等销售核验");
   const again = await submitPartnerQuote(me, inq.no, { ...q0, leadTimeDays: 10, lines: [{ lineNo: 1, price: 4200 }, { lineNo: 2, price: 3800 }] });
   const mine = await prisma.supplierQuote.findMany({ where: { inquiryId: inq.id } });
-  assert(mine.length === 1 && mine[0].id === again.id && Number(mine[0].subtotal) === 8000, "确认之前可以改：新的替掉旧的，比价表里只有一份");
-  await selectSupplierQuote({ inquiryNo: inq.no, quoteId: again.id, actorCode: buyer.code });
-  assert((await refused(() => submitPartnerQuote(me, inq.no, { ...q0, lines: [{ lineNo: 1, price: 1 }, { lineNo: 2, price: 1 }] }))) === "PARTNER_QUOTE_FIXED" && (await partnerInquiry(me, inq.no))!.state === "ACCEPTED" && !(await partnerQuotesWaiting()).some((x) => x.inquiry.no === inq.no), "我方确认之后不能再改；合作伙伴看到「已确认」；提醒消失");
+  assert(mine.length === 1 && mine[0].id === again.id && Number(mine[0].subtotal) === 8000, "报价发给客户之前可以改：新的替掉旧的，比价表里只有一份");
+  const d2 = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no }, include: { lines: { orderBy: { lineNo: "asc" } } } });
+  await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, warrantyDays: 90, lines: d2.lines.map((l) => ({ assetCode: l.assetCode ?? undefined, description: l.description, qty: 1, unit: "set", unitPrice: Number(l.unitPrice) })) });
+  assert((await refused(() => submitPartnerQuote(me, inq.no, { ...q0, lines: [{ lineNo: 1, price: 1 }, { lineNo: 2, price: 1 }] }))) === "PARTNER_QUOTE_FIXED" && (await partnerInquiry(me, inq.no))!.state === "ACCEPTED" && !(await partnerQuotesWaiting()).some((x) => x.inquiry.no === inq.no), "销售把报价发给客户之后不能再改；合作伙伴看到「已采用」");
 
   console.log("停用");
   await closePartnerLogin({ actorCode: buyer.code, loginId: me.id });

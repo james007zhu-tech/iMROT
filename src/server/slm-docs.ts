@@ -29,7 +29,7 @@ import { Prisma, type AssetStatus } from "@prisma/client";
 
 const TestRow = z.object({ key: z.string().optional(), test: z.string(), criterion: z.string().optional(), result: z.string().optional(), recordId: z.string().optional(), pass: z.boolean().optional() });
 /** What the repair will need, as the engineer sees it at inspection (internal, not on the report). */
-export const NeedRow = z.object({ kind: z.enum(["PART", "LABOUR"]), partSku: z.string().optional(), vendorPartNo: z.string().optional(), description: z.string().min(1), descriptionLocal: z.string().optional(), qty: z.number().positive(), unit: z.string().default("pcs") });
+export const NeedRow = z.object({ kind: z.enum(["PART", "LABOUR"]), partSku: z.string().optional(), vendorPartNo: z.string().optional(), description: z.string().min(1), descriptionLocal: z.string().optional(), qty: z.number().positive(), unit: z.string().default("pcs"), /** 预估成本 (流程简化 第 3 步): what one unit is expected to cost us — the inspector's estimate; empty on a catalogue part = the system's own cost */ unitCost: z.number().min(0).optional() });
 export type InspectionNeed = z.infer<typeof NeedRow> & { onHand?: number; short?: number };
 
 // ───────────── INTH ─────────────
@@ -45,6 +45,7 @@ export const InspectionInput = z.object({
   findings: z.string().optional(),
   probableCause: z.string().optional(),
   recommendation: z.string().optional(),
+  repairPlan: z.string().optional(),
   tests: z.array(TestRow).optional(),
   instruments: z.string().optional(),
   openIssues: z.string().optional(),
@@ -69,6 +70,23 @@ export async function checkNeedsStock(needs: z.infer<typeof NeedRow>[]): Promise
     out.push({ ...n, vendorPartNo: n.vendorPartNo ?? part.vendorPartNo, onHand, short: Math.max(0, n.qty - onHand) });
   }
   return out;
+}
+
+/**
+ * 预估成本 of the needs (流程简化 第 3 步): every row at what the inspector wrote; a catalogue part left empty at the system's
+ * own cost (next batch out, else the last purchase). Rows with neither are named — the report is not issued without them.
+ */
+export async function costNeeds<T extends { kind: string; partSku?: string; qty: number; unitCost?: number }>(needs: T[]): Promise<{ rows: T[]; total: number; missing: number[] }> {
+  const parts = await resolveParts(needs.map((n) => n.partSku).filter((x): x is string => !!x));
+  const fifo = await fifoOf([...parts.found.values()].map((x) => x.id));
+  const missing: number[] = [];
+  const rows = needs.map((n, i) => {
+    if (n.unitCost != null) return n;
+    const part = n.partSku ? parts.found.get(n.partSku.trim()) : undefined, sys = part ? systemCost(fifo.get(part.id))?.cost : undefined;
+    if (!sys) { missing.push(i + 1); return n; }
+    return { ...n, unitCost: sys };
+  });
+  return { rows, total: Math.round(rows.reduce((s, n) => s + n.qty * (n.unitCost ?? 0), 0) * 100) / 100, missing };
 }
 
 /**
@@ -106,13 +124,22 @@ export async function createInspection(input: z.input<typeof InspectionInput>) {
   { const standing = await standingInspection(asset.id, order?.id ?? null); if (standing) throw new Error(`INTH_EXISTS:${standing}`); } // one INTH per ERTH: the one that stands is corrected instead
   // A saved draft of this order and asset is continued (same INTH number); its blanks replace what was there.
   const open = await prisma.inspection.findFirst({ where: { serviceOrderId: order?.id ?? null, assetId: asset.id, draft: true }, orderBy: { no: "desc" } });
-  const needs = d.needs ? (d.draft ? d.needs : await checkNeedsStock(d.needs)) : undefined;
-  return prisma.$transaction(async (tx) => {
+  let needs = d.needs ? (d.draft ? d.needs : await checkNeedsStock(d.needs)) : undefined;
+  // 流程简化 第 3 步: our own repair is quoted from this report — it says what we will do and what that costs us
+  let estimatedCost: number | undefined;
+  if (!d.draft && order?.mode === "REPAIR") {
+    if (!d.repairPlan?.trim()) throw new Error("INTH_PLAN_REQUIRED");
+    const costed = await costNeeds(needs ?? []);
+    if (!costed.rows.length) throw new Error("INTH_COST_REQUIRED");
+    if (costed.missing.length) throw new Error(`INTH_COST_ROWS:${costed.missing.join("、")}`);
+    needs = costed.rows; estimatedCost = costed.total;
+  }
+  const made = await prisma.$transaction(async (tx) => {
     const v = <T,>(x: T | undefined) => (open ? (x ?? null) : x);
     const data = {
       engineerId: eng.id, inspectedAt: d.inspectedAt ?? open?.inspectedAt ?? undefined,
       symptoms: v(d.symptoms), conditions: v(d.conditions), findings: v(d.findings), probableCause: v(d.probableCause),
-      recommendation: v(d.recommendation), tests: (open ? d.tests ?? [] : d.tests) as Prisma.InputJsonValue | undefined, instruments: v(d.instruments),
+      recommendation: v(d.recommendation), repairPlan: v(d.repairPlan?.trim() || undefined), ...(estimatedCost != null ? { estimatedCost } : {}), tests: (open ? d.tests ?? [] : d.tests) as Prisma.InputJsonValue | undefined, instruments: v(d.instruments),
       openIssues: v(d.openIssues), conclusion: v(d.conclusion),
       attachments: (d.attachments?.length ? [...((open?.attachments as unknown[] | null) ?? []), ...d.attachments] : open?.attachments ?? undefined) as Prisma.InputJsonValue | undefined,
       location: v(d.location), attachmentRefs: v(d.attachmentRefs), draft: d.draft,
@@ -134,6 +161,9 @@ export async function createInspection(input: z.input<typeof InspectionInput>) {
     });
     return insp;
   });
+  // 流程简化 第 3 步 (开发说明 §3.4): the report is issued → the order's quote is drafted from its estimate and waits for Sales — whoever issued it, from whichever door
+  const drafted = estimatedCost != null && order ? await (await import("@/server/auto-quote")).quoteFromInspections(order.no, made.no).catch((e) => { console.warn(`[quote] not drafted from ${made.no}: ${(e as Error).message.slice(0, 160)}`); return null; }) : null;
+  return Object.assign(made, { drafted });
 }
 
 // ───────────── Quote lines on the QTTH ─────────────
@@ -298,6 +328,7 @@ export async function setQuoteLines(input: z.input<typeof QuoteLinesInput>) {
       data: {
         subtotal: t.subtotal, vatAmount: t.vatAmount, total: t.total, ...fxFields(fxr), totalCny: fx ? Math.round(t.total * Number(fx) * 100) / 100 : undefined,
         costTotal: cost, marginPct: pct, marginApproval: approval, marginApprovedById: null, marginApprovedAt: null, marginNote: null,
+        ...(itemsOnly ? {} : { quoteSource: null }), // a draft the system made is marked again by the system (server/auto-quote.ts); a person's quote carries no mark
         ...(d.warrantyDays !== undefined ? { warrantyDays: d.warrantyDays } : {}),
         // a revised quote is another cost picture: what finance / the MD recognised before no longer stands
         ...(order.costConfirmedAt ? { costConfirmedAt: null, costConfirmedBy: null, costActual: null, costDetail: Prisma.DbNull } : {}),

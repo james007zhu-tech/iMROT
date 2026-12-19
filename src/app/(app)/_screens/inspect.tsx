@@ -5,7 +5,6 @@ import { catchUpOrder } from "@/server/slm";
 import { createInspection, standingInspection, type InspectionNeed } from "@/server/slm-docs";
 import { amendInspection, editState } from "@/server/amend";
 import { ReportFiles } from "@/components/ReportFiles";
-import { autoInquiryForOrder } from "@/server/purchasing";
 import { RevealRows } from "@/components/RevealRows";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
@@ -60,6 +59,8 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
   const report = { symptom: order.reportedSymptom, alarm: order.reportedAlarm, orderId: order.id };
   const brief = briefCode ? await assetBriefing(briefCode, report) : null;
   const gaps = draft && !issued ? inspectionGaps({ ...draft, tests: dTests }) : [];
+  // 流程简化 第 3 步: on our own repair the report carries the plan and what it will cost — the quote is drafted from them
+  const ownRepair = (subject as { mode?: string | null }).mode === "REPAIR";
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   async function save(f: FormData) {
@@ -67,25 +68,26 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
     await guarded(async () => {
       const me = await currentEmployee();
       const tests = TESTS.map((k) => ({ test: str(f, `t_${k}`) ?? "", criterion: str(f, `c_${k}`), result: str(f, `r_${k}`), recordId: str(f, `id_${k}`), pass: f.get(`p_${k}`) ? f.get(`p_${k}`) === "yes" : undefined })).filter((x) => x.test && (x.criterion || x.result));
-      const needs = Array.from({ length: NEED_ROWS }, (_, i) => ({ kind: (str(f, `nk${i}`) ?? "PART") as "PART" | "LABOUR", partSku: str(f, `ns${i}`), description: str(f, `nd${i}`) ?? "", descriptionLocal: str(f, `nl${i}`), qty: num(f, `nq${i}`) ?? 0, unit: str(f, `nu${i}`) ?? "pcs" }))
+      const needs = Array.from({ length: NEED_ROWS }, (_, i) => ({ kind: (str(f, `nk${i}`) ?? "PART") as "PART" | "LABOUR", partSku: str(f, `ns${i}`), description: str(f, `nd${i}`) ?? "", descriptionLocal: str(f, `nl${i}`), qty: num(f, `nq${i}`) ?? 0, unit: str(f, `nu${i}`) ?? "pcs", unitCost: num(f, `nc${i}`) }))
         .map((n) => ({ ...n, description: n.description || n.partSku || "" })).filter((n) => n.description && n.qty > 0);
       if (editNo) { // an issued report: what it says is corrected, its parts and hours too (machine, inspector and time stay)
-        const saved = await amendInspection({ no: editNo, actorCode: me.code, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), attachmentRefs: str(f, "attachmentRefs"), tests, attachments: atts(f), needs });
+        const saved = await amendInspection({ no: editNo, actorCode: me.code, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), repairPlan: str(f, "repairPlan") ?? "", instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), attachmentRefs: str(f, "attachmentRefs"), tests, attachments: atts(f), needs });
         // parts added before the customer has agreed go to purchasing as at the first issue; afterwards the quote and the purchase are settled by people
-        const on = saved.needsChanged && saved.serviceOrderId ? await prisma.serviceOrder.findUnique({ where: { id: saved.serviceOrderId }, select: { no: true, status: true } }) : null;
-        const pr = on && ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"].includes(on.status) && needs.some((n) => n.kind === "PART") ? await autoInquiryForOrder(on.no, me.code) : null;
-        return { ok: pr ? `${editNo} → PRTH ${pr}` : editNo, to: self };
+        // 流程简化 第 3 步: no parts inquiry before the customer agrees; a corrected estimate redrafts the quote while it is still the system's own draft
+        const q = saved.drafted;
+        return { ok: q ? `${editNo} → ${q.orderNo}` : editNo, to: self };
       }
       const asDraft = f.get("draft") === "1"; // only the "save draft" button posts draft=1
       const cur = no ? await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { status: true } }) : null;
-      const i = await createInspection({ serviceOrderNo: no, assetCode: String(f.get("assetCode")), engineerCode: str(f, "engineerCode") ?? me.code, inspectedAt: str(f, "inspectedAt") ? new Date(str(f, "inspectedAt")!) : undefined, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), tests, attachments: atts(f), location: (str(f, "location") as "SITE" | undefined), attachmentRefs: str(f, "attachmentRefs"), needs, draft: asDraft });
+      const i = await createInspection({ serviceOrderNo: no, assetCode: String(f.get("assetCode")), engineerCode: str(f, "engineerCode") ?? me.code, inspectedAt: str(f, "inspectedAt") ? new Date(str(f, "inspectedAt")!) : undefined, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), repairPlan: str(f, "repairPlan"), instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), tests, attachments: atts(f), location: (str(f, "location") as "SITE" | undefined), attachmentRefs: str(f, "attachmentRefs"), needs, draft: asDraft });
       if (asDraft) return { ok: i.no, to: self };
       // opened from the ATH: the system may have found the machine's open QTTH — then the order moves exactly as if the INTH had been opened from it
       const linked = i.serviceOrderId ? await prisma.serviceOrder.findUnique({ where: { id: i.serviceOrderId }, select: { no: true, status: true } }) : null;
       if (!linked) return { ok: i.no, to: home };
       if ((cur ?? linked).status === "RECEIVED" || (cur ?? linked).status === "ASSIGNED") await catchUpOrder(linked.no, "DIAGNOSING", me.code, str(f, "engineerCode") ?? me.code);
-      const pr = needs.some((n) => n.kind === "PART") ? await autoInquiryForOrder(linked.no, str(f, "engineerCode") ?? me.code) : null; // flow step 3: short parts → PRTH
-      return { ok: pr ? `${i.no} → PRTH ${pr}` : no ? i.no : `${i.no} → ${linked.no}`, to: no ? `/service-orders/${no}` : home };
+      // 流程简化 第 3 步 (开发说明 §3.4, §3.6): the quote is drafted from the estimate and waits for Sales; parts are asked for after the customer agrees
+      const q = i.drafted;
+      return { ok: q ? `${i.no} → ${q.orderNo}` : no ? i.no : `${i.no} → ${linked.no}`, to: no ? `/service-orders/${no}` : home };
     }, self);
   }
   return (
@@ -111,6 +113,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
           <Field label={u("findings")} required><textarea name="findings" required rows={3} defaultValue={draft?.findings ?? ""} className={inputCls} /></Field>
           <Field label={t("probableCause")} required><input name="probableCause" required defaultValue={draft?.probableCause ?? ""} className={inputCls} /></Field>
           <Field label={u("recommendationAuth")} required><textarea name="recommendation" required rows={2} defaultValue={draft?.recommendation ?? ""} className={inputCls} /></Field>
+          {ownRepair && <Field label={u("repairPlan")} required><textarea name="repairPlan" required rows={2} defaultValue={draft?.repairPlan ?? ""} placeholder={u("repairPlanPh")} className={inputCls} /></Field>}
         </Card>
         <Card title={u("evidence")}>
           {/* one card per test on a phone (a five-column table left the pass box unreadable); a row on a desk */}
@@ -135,19 +138,21 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
         </Card>
         <Card title={<>{u("needsTitle")} <Tag>{u("internalOnly")}</Tag></>}>
           {!ro && <p className="text-xs text-navy/70">{u(issued ? "needsAmendHint" : "needsHint")}</p>}
+          {ownRepair && <p className="text-xs text-navy/70">{u("needsCostHint")}{draft?.estimatedCost != null ? <b className="ml-1">{u("estimatedCost")} {Number(draft.estimatedCost).toFixed(2)}</b> : null}</p>}
           {brief && !ro && <NeedChips formId="f" parts={brief.parts} label={u("briefModelParts")} onHandLabel={u("briefOnHand")} />}
           {!ro && <PartDropdown formId="f" sku="ns" name="nd" local="nl" unit="nu" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }}
             parts={partOptions.map((p) => { const own = brief?.parts.find((x) => x.sku === p.sku); return { sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit, onHand: own?.onHand, own: !!own }; })} />}
-          <div className="hidden grid-cols-[90px_170px_2fr_2fr_70px_70px_110px] gap-2 text-xs text-navy/70 md:grid"><span>{t("type")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("stockCheck")}</span></div>
+          <div className="hidden grid-cols-[90px_150px_2fr_2fr_70px_60px_100px_110px] gap-2 text-xs text-navy/70 md:grid"><span>{t("type")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("needUnitCost")}</span><span>{u("stockCheck")}</span></div>
           <RevealRows initial={issued ? Math.max(dNeeds.length, 1) : Math.max(dNeeds.length, 2)} addLabel={ro ? "" : u("addLine")} removeLabel={ro ? undefined : u("removeLine")}>
             {Array.from({ length: NEED_ROWS }, (_, i) => { const n = dNeeds[i]; return (
-              <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[90px_170px_2fr_2fr_70px_70px_110px]">
+              <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-[90px_150px_2fr_2fr_70px_60px_100px_110px]">
                 <select name={`nk${i}`} defaultValue={n?.kind ?? "PART"} className={inputCls}><option value="PART">{u("needPart")}</option><option value="LABOUR">{u("needLabour")}</option></select>
                 <input name={`ns${i}`} autoComplete="off" defaultValue={n?.partSku ?? ""} placeholder={u("pickPart")} className={`${inputCls} font-mono`} />
                 <input name={`nd${i}`} autoComplete="off" defaultValue={n?.description ?? ""} placeholder={u("pickPart")} className={inputCls} />
                 <input name={`nl${i}`} defaultValue={n?.descriptionLocal ?? ""} className={inputCls} />
                 <input name={`nq${i}`} type="number" step="0.5" min={0} defaultValue={n?.qty ?? ""} className={inputCls} />
                 <input name={`nu${i}`} defaultValue={n?.unit ?? (n?.kind === "LABOUR" ? "h" : "pcs")} className={inputCls} />
+                <input name={`nc${i}`} type="number" step="0.01" min={0} defaultValue={n?.unitCost ?? ""} placeholder={u("needUnitCost")} className={inputCls} />
                 <div className="self-center text-xs">{n?.short ? <Tag hot>{u("short", { n: n.short })}</Tag> : n?.onHand !== undefined ? <span className="text-navy/70">{u("onHand", { n: n.onHand })}</span> : <span className="text-navy/50">{u("checkedOnSave")}</span>}</div>
               </div>); })}
           </RevealRows>

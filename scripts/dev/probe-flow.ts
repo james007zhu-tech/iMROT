@@ -38,7 +38,7 @@ async function main() {
   {
     const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "trips F30001" });
     try {
-      await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan dead" });
+      await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan dead", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
       await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: part.sku, description: "Fan", qty: 1, unitPrice: 3000 }] });
       const s = (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).status;
       s === "QUOTE_PENDING" ? pass("P1 unassigned order can be inspected and quoted", `status ${s}`) : gap("P1 unassigned order: inspect+quote leaves status", `${s} (expected QUOTE_PENDING)`);
@@ -49,7 +49,7 @@ async function main() {
   {
     const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "noise" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
-    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "bearing" });
+    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "bearing", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
     try {
       await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: part.sku, description: "Fan at a loss", qty: 1, unitPrice: 900 }] });
@@ -64,7 +64,7 @@ async function main() {
   {
     const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "overheat" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
-    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan" });
+    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "fan", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
     await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: part.sku, description: "Fan", descriptionLocal: "พัดลม", qty: 1, unitPrice: 3000 }, { assetCode: vfd.code, description: "Labour", descriptionLocal: "ค่าแรง", qty: 1, unitPrice: 2000 }] });
     await advanceServiceOrder(o.no, "QUOTE_PENDING", admin.code);
@@ -126,7 +126,7 @@ async function main() {
   {
     const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "again" });
     await advanceServiceOrder(o.no, "ASSIGNED", admin.code, undefined, admin.code);
-    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "x" });
+    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "x", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
     await advanceServiceOrder(o.no, "DIAGNOSING", admin.code);
     await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, description: "Labour", qty: 1, unitPrice: 1000 }] });
     await advanceServiceOrder(o.no, "QUOTE_PENDING", admin.code);

@@ -48,7 +48,7 @@ async function main() {
   console.log("1. repair order, intake, INTH, close and reopen as 合作维修 (business modes 2026-11-09)");
   const r = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, assetCodes: [motor.code], mode: "REPAIR", reportedSymptom: "motor overheats", customerRef: `SECRETPO${stamp}`, attachments: [{ name: "rfq.pdf", url: "/uploads/x/rfq.pdf", kind: "INQUIRY" }] });
   const er = await receiveEquipment({ serviceOrderNo: r.no, assetCode: motor.code, actorCode: eng.code, accessories: "Fan cover × 1\nTerminal box × 1", condition: "dusty" });
-  await createInspection({ serviceOrderNo: r.no, assetCode: motor.code, engineerCode: eng.code, symptoms: "overheats at full load", findings: "winding insulation 0.3 MΩ", probableCause: "stator winding" });
+  await createInspection({ serviceOrderNo: r.no, assetCode: motor.code, engineerCode: eng.code, symptoms: "overheats at full load", findings: "winding insulation 0.3 MΩ", probableCause: "stator winding", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
   await refused(() => createSubcontractInquiry({ no: r.no, actorCode: eng.code }), /NOT_PARTNER_ORDER/, "no partner PRTH on a repair order");
   await refused(() => reopenAsPartner({ no: r.no, actorCode: eng.code, reason: " " }), /PARTNER_REASON_REQUIRED/, "reopening needs a reason");
   const o = await reopenAsPartner({ no: r.no, actorCode: eng.code, reason: "motor rewinding is not our trade" });

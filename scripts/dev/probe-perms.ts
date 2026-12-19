@@ -44,7 +44,7 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
     const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "TEST trips" });
     made.push(o.no);
     await advanceServiceOrder(o.no, "ASSIGNED", md.code, undefined, e1.code);
-    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: e1.code, findings: "fan dead" });
+    await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: e1.code, findings: "fan dead", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
 
     console.log("1. 数据范围");
     { const idv = (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).id;

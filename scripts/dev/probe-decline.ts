@@ -40,7 +40,7 @@ async function main() {
   const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, plantId: plant.id, assetCodes: [vfd.code], mode: "REPAIR", reportedSymptom: "F30001 overcurrent" });
   await advanceServiceOrder(o.no, "ASSIGNED", md.code, undefined, md.code);
   await receiveEquipment({ serviceOrderNo: o.no, assetCode: vfd.code, actorCode: md.code, sender: "customer truck", accessories: "BOP-2 panel × 1\nPower cable × 1\nManual × 1" });
-  await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: md.code, findings: "IGBT short", probableCause: "IGBT module failed" });
+  await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: md.code, findings: "IGBT short", probableCause: "IGBT module failed", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
   await advanceServiceOrder(o.no, "DIAGNOSING", md.code);
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ assetCode: vfd.code, description: "Replace IGBT module and test", descriptionLocal: "เปลี่ยนโมดูล IGBT และทดสอบ", qty: 1, unitPrice: 38500 }] });
   await advanceServiceOrder(o.no, "QUOTE_PENDING", md.code);

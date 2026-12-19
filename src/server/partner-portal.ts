@@ -13,6 +13,7 @@
  * Accounts are opened by the MD or purchasing (decision 6 of 11-30); the person sets their own password through a
  * one-time link — nobody at DCiT sets or sees it. Not built yet: progress on the POTH, delivery notes, invoices.
  */
+import { partnerQuoteOpen, quoteFromPartner } from "@/server/auto-quote";
 import { intakeMediaOf } from "@/server/slm-docs";
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -86,7 +87,7 @@ export async function acceptPartnerInvite(token: string, password: string) {
 
 // ── the partner's side ──
 const MINE = (me: Me): Prisma.PurchaseInquiryWhereInput => ({ supplierId: me.supplierId, kind: "SUBCONTRACT", status: { not: "CANCELLED" } });
-const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true } } };
+const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true } }, serviceOrder: { select: { status: true, quoteSentAt: true, quoteSource: true, lockedAt: true } } };
 /** The inquiries written for this partner, newest first — and nothing of who the machines belong to. */
 export async function partnerInquiries(me: Me) {
   const rows = await prisma.purchaseInquiry.findMany({ where: MINE(me), orderBy: { createdAt: "desc" }, take: 100, select: PICK });
@@ -126,11 +127,14 @@ function view(q: Row, me: Me) {
   const mine = q.quotes.filter((x) => x.supplierId === me.supplierId);
   const quote = mine.find((x) => x.selected) ?? mine[0] ?? null;
   // what stands between this inquiry and the next step, from the partner's chair
-  const state = q.status === "ORDERED" ? "ORDERED" : quote?.selected ? "ACCEPTED" : quote ? "QUOTED" : h && !h.ack ? "TO_CONFIRM" : "TO_QUOTE";
+  // 流程简化 第 3 步: the quote is taken into our draft as it is entered — "accepted" only once that draft has gone on (Sales sent the customer's quote)
+  const so = q.serviceOrder, still = !!so && ["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(so.status) && !so.quoteSentAt && !so.lockedAt && so.quoteSource === "PRTH";
+  const taken = !!quote?.selected && !still;
+  const state = q.status === "ORDERED" ? "ORDERED" : taken ? "ACCEPTED" : quote ? "QUOTED" : h && !h.ack ? "TO_CONFIRM" : "TO_QUOTE";
   return {
     no: q.no, status: q.status, state, createdAt: q.createdAt, neededBy: q.neededBy, note: q.note, lines,
     handover: h ? { at: h.at, place: h.place, deliveredBy: h.deliveredBy, receivedBy: h.receivedBy, ack: h.ack ?? null, items: h.items.map((i) => ({ assetCode: i.assetCode, serial: i.serial, accessories: i.accessories, condition: i.condition })) } : null,
-    quote: quote ? { id: quote.id, selected: quote.selected, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number }[], at: quote.createdAt } : null,
+    quote: quote ? { id: quote.id, selected: taken, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number }[], at: quote.createdAt } : null,
     orders: q.orders,
   };
 }
@@ -157,7 +161,8 @@ export async function submitPartnerQuote(me: Me, no: string, input: { lines: Par
   const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, include: { quotes: { where: { supplierId: me.supplierId } } } });
   const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id: me.supplierId }, select: { currency: true } });
   if (!q) throw new Error("PARTNER_INQUIRY_UNKNOWN");
-  if (q.status === "ORDERED" || q.quotes.some((x) => x.selected)) throw new Error("PARTNER_QUOTE_FIXED");
+  // 流程简化 第 3 步: the quote is taken as it is entered; it may still be changed while the customer's quote is the system's own draft
+  if (!(await partnerQuoteOpen(q.id))) throw new Error("PARTNER_QUOTE_FIXED");
   const asked = (q.lines as unknown as { lineNo: number; description: string; unit?: string }[]) ?? [];
   const priced = partnerQuoteLines(asked, input.lines);
   const days = input.leadTimeDays, warranty = input.warrantyDays;
@@ -169,9 +174,11 @@ export async function submitPartnerQuote(me: Me, no: string, input: { lines: Par
   const old = q.quotes.filter((x) => x.portalLogin).map((x) => x.id);
   const made = await writeSupplierQuote({ inquiryNo: q.no, actorCode: d.code, supplierId: me.supplierId, quoteNo: clean(input.quoteNo), quoteDate: new Date(), currency: supplier.currency ?? "THB", leadTimeDays: days, warrantyDays: warranty,
     solution, lines: priced.map((p) => { const l = asked.find((x) => x.lineNo === p.lineNo)!; return { lineNo: p.lineNo, description: l.description, qty: 1, unit: l.unit ?? "set", unitPrice: p.unitPrice }; }) }, me.login);
-  if (old.length) await prisma.supplierQuote.deleteMany({ where: { id: { in: old }, selected: false } }); // the partner's earlier entry is replaced by this one
+  if (old.length) await prisma.supplierQuote.deleteMany({ where: { id: { in: old } } }); // the partner's earlier entry is replaced by this one
   await audit(d.id, "PARTNER_QUOTE_ENTERED", q.no, { by: me.login, subtotal: Number(made.subtotal), machines: priced.length, cannot, replaced: old.length });
-  return made;
+  // the customer's quote is drafted at once (cost = this quote, price at the floor) and waits for Sales
+  const drafted = await quoteFromPartner(q.no, made.id).catch((e) => { console.warn(`[quote] not drafted from ${q.no}: ${(e as Error).message.slice(0, 160)}`); return null; });
+  return Object.assign(made, { drafted });
 }
 
 /** For the bell: quotes partners entered themselves that nobody has looked at (no quote chosen on the inquiry yet). */

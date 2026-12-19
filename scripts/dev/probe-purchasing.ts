@@ -28,7 +28,7 @@ async function main() {
   const part = await prisma.part.create({ data: { sku, vendorPartNo: "QY82P", name: "Mitsubishi QY82P output module" } }); // nothing in stock
 
   const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "output module dead" });
-  await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "QY82P output module failed" });
+  await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "QY82P output module failed", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: admin.code, lines: [{ assetCode: vfd.code, partSku: sku, description: "QY82P output module", descriptionLocal: "โมดูลเอาต์พุต QY82P", qty: 1, unitPrice: 20000 }, { assetCode: vfd.code, description: "Labour", descriptionLocal: "ค่าแรง", qty: 2, unitPrice: 1500, unit: "h" }] });
 
   console.log("1. PRTH from the order's short parts");

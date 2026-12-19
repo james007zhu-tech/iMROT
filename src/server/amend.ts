@@ -17,7 +17,7 @@ import { hasRole } from "@/lib/caps";
 import { audit } from "@/server/audit";
 import { isSettled } from "@/server/job-cost";
 import { finishGap, videoGap } from "@/lib/work-gate";
-import { parseAccessories, checkNeedsStock } from "@/server/slm-docs";
+import { parseAccessories, checkNeedsStock, costNeeds } from "@/server/slm-docs";
 
 type OrderLock = { id: string; no: string; status: string; lockedAt: Date | null } | null | undefined;
 const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING"];
@@ -94,28 +94,37 @@ export async function amendInspection(input: {
   instruments?: string; openIssues?: string; conclusion?: string; attachmentRefs?: string; tests?: Test[]; attachments?: Att[];
   /** 同一个 ERTH 只能有一个 INTH (朱总 2026-11-30): what is found later is added to the report that stands — its parts and hours too */
   needs?: Parameters<typeof checkNeedsStock>[0];
+  /** 预计维修方案 (流程简化 第 3 步); left out = as it was */
+  repairPlan?: string;
 }) {
-  const insp = await prisma.inspection.findUniqueOrThrow({ where: { no: input.no }, include: { serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } });
+  const insp = await prisma.inspection.findUniqueOrThrow({ where: { no: input.no }, include: { serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true, mode: true } } } });
   if (insp.draft) throw new Error(`REPORT_IS_DRAFT:${insp.no}`);
   const actor = await gate(input.actorCode, "IN", insp.no, insp.serviceOrder);
   if (!blank(input.findings)) throw new Error("REPORT_NEEDS_FINDINGS");
   const files = [...((insp.attachments as Att[] | null) ?? []), ...(input.attachments ?? [])];
   const say = { symptoms: blank(input.symptoms), conditions: blank(input.conditions), findings: blank(input.findings), probableCause: blank(input.probableCause), recommendation: blank(input.recommendation), instruments: blank(input.instruments), openIssues: blank(input.openIssues), conclusion: blank(input.conclusion), attachmentRefs: blank(input.attachmentRefs), tests: (input.tests ?? []) as unknown as Prisma.InputJsonValue };
+  if (input.repairPlan !== undefined) Object.assign(say, { repairPlan: blank(input.repairPlan) });
   const diff = changed(insp as unknown as Record<string, unknown>, say as Record<string, unknown>);
   if (input.attachments?.length) diff.attachments = [((insp.attachments as Att[] | null) ?? []).length, files.length];
-  const line = (n: { kind?: string; partSku?: string; description?: string; qty?: number; unit?: string }) => `${n.kind ?? "PART"} ${n.partSku ?? ""} ${n.description ?? ""} × ${n.qty ?? ""} ${n.unit ?? ""}`.replace(/\s+/g, " ").trim();
-  const needs = input.needs ? await checkNeedsStock(input.needs) : undefined;
+  const line = (n: { kind?: string; partSku?: string; description?: string; qty?: number; unit?: string; unitCost?: number }) => `${n.kind ?? "PART"} ${n.partSku ?? ""} ${n.description ?? ""} × ${n.qty ?? ""} ${n.unit ?? ""}${n.unitCost != null ? ` @ ${n.unitCost}` : ""}`.replace(/\s+/g, " ").trim();
+  let needs = input.needs ? await checkNeedsStock(input.needs) : undefined;
+  // our own repair: the estimate follows the corrected rows (every row costed → a new 预估成本; else the one that stood stays)
+  let estimatedCost: number | undefined;
+  if (needs && insp.serviceOrder?.mode === "REPAIR") { const c = await costNeeds(needs); if (c.rows.length && !c.missing.length) { needs = c.rows; estimatedCost = c.total; } }
   const was = ((insp.needs as Parameters<typeof line>[0][] | null) ?? []).map(line), now = needs?.map(line);
   const needsChanged = !!now && JSON.stringify(was) !== JSON.stringify(now);
   if (needsChanged) diff.needs = [was, now];
-  if (!Object.keys(diff).length) return Object.assign(insp, { needsChanged: false });
-  return prisma.$transaction(async (tx) => {
-    const saved = await tx.inspection.update({ where: { id: insp.id }, data: { ...say, attachments: files as unknown as Prisma.InputJsonValue, ...(needsChanged ? { needs: needs as unknown as Prisma.InputJsonValue } : {}) } });
+  if (!Object.keys(diff).length) return Object.assign(insp, { needsChanged: false, drafted: null });
+  const out = await prisma.$transaction(async (tx) => {
+    const saved = await tx.inspection.update({ where: { id: insp.id }, data: { ...say, attachments: files as unknown as Prisma.InputJsonValue, ...(needsChanged ? { needs: needs as unknown as Prisma.InputJsonValue, ...(estimatedCost != null ? { estimatedCost } : {}) } : {}) } });
     const ev = await tx.assetEvent.findFirst({ where: { sourceDocNo: insp.no, type: "INSPECTED" } });
     if (ev) await tx.assetEvent.update({ where: { id: ev.id }, data: { summary: `${saved.probableCause ?? saved.findings ?? ""}`, payload: { ...((ev.payload as object | null) ?? {}), findings: saved.findings, probableCause: saved.probableCause, recommendation: saved.recommendation, tests: input.tests ?? [], amendedAt: new Date() } as unknown as Prisma.InputJsonValue } });
     await audit(actor.id, "REPORT_AMENDED", insp.no, { order: insp.serviceOrder?.no, changed: diff } as Record<string, unknown>, tx);
     return Object.assign(saved, { needsChanged });
   });
+  // a corrected estimate redrafts the quote while it is still the system's own draft (server/auto-quote.ts)
+  const drafted = estimatedCost != null && insp.serviceOrder ? await (await import("@/server/auto-quote")).quoteFromInspections(insp.serviceOrder.no, insp.no).catch(() => null) : null;
+  return Object.assign(out, { drafted });
 }
 
 /** ERTH — its content lives on the machines' RECEIVED_WORKSHOP events, one per machine taken in */
