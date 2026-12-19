@@ -80,7 +80,8 @@ async function main() {
       console.log(`${okDraft ? "PASS" : "FAIL"} N-03 ${job.no} 08:30–20:00 drafts ${hours} h of overtime outside the shift, waiting for the approver`); if (!okDraft) process.exitCode = 1;
       await prisma.overtimeRequest.deleteMany({ where: { sourceNo: job.no } }); }
     const plan = await deliveryPlan(o.no);
-    const dn = await issueDelivery({ serviceOrderNo: o.no, actorCode: admin.code, deliverOn: new Date(), delivered: Object.fromEntries(plan.lines.map((l) => [l.key, l.expected - l.deliveredBefore])) } as never);
+    // 流程简化 第 5 步: the finished repair report already brought the DNTH — it is issued by hand only where there is none
+    const dn = (await prisma.deliveryNote.findFirst({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } })) ?? await issueDelivery({ serviceOrderNo: o.no, actorCode: admin.code, deliverOn: new Date(), delivered: Object.fromEntries(plan.lines.map((l) => [l.key, l.expected - l.deliveredBefore])) } as never);
     await signDelivery({ no: dn.no, actorCode: admin.code, signedBy: "Khun Probe" });
 { // 派修单 v5 P1-11: a repair order is not accepted without the customer's signed sheet — a phone signature does not replace it
       const { recordAcceptance: rawAccept } = await import("../../src/server/slm-docs");

@@ -301,7 +301,9 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
     const gaps = ex.proformaGaps(o.tradeTerms as never, ls.map((l) => ({ charge: l.charge, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })));
     if (gaps.length) throw new Error(`INCOTERM_CHARGES:${gaps.join(",")}`);
   }
-  const flow = { simpleFlow: !!input.agreed && simpleFlowAllowed(o.mode) }; // the last confirmation decides the route: a PO that arrives later puts the order on the full one
+  // 流程简化 第 5 步 (朱总 2026-12-19): the pick-up route of 11-29 is no longer taken — a repair ends on the DNTH and the IVTH the
+  // system writes when the engineer signs the report (server/repair-start.ts). Orders already on it keep it until confirmed again.
+  const flow = { simpleFlow: false }; // the last confirmation decides the route: a PO that arrives later puts the order on the full one
   const again = !!o.poStaleAt && o.status !== "QUOTE_PENDING"; // the quote changed during the work: the PO is confirmed again, the order stays where it is
   if (o.status !== "QUOTE_PENDING" && !again) throw new Error(`PO_ALREADY_CONFIRMED:${o.no}`);
   if (o.marginApproval === "NO_COST") throw new Error(`QUOTE_COST_MISSING:${o.no}`);
@@ -333,6 +335,8 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
   if (o.mode === "INTERNATIONAL_TRADE") await (await import("@/server/export")).issueProforma(o.no, input.actorCode);
   // 流程图: 客户回签 → 按 PRTH 生成 POTH (one draft PO per compared inquiry; purchasing confirms and sends it)
   await raisePurchaseOrdersForOrder(o.no, input.actorCode);
+  // 自修: the RPTH of every machine is opened now — its number exists, the engineer is told, the work starts when the parts are in hand
+  if (o.mode === "REPAIR") await (await import("@/server/repair-start")).openRepairJobs(o.no).catch((e) => console.warn(`[repair] not opened for ${o.no}: ${(e as Error).message.slice(0, 160)}`));
   return started;
 }
 

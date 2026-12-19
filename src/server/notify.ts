@@ -233,6 +233,11 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     // 流程简化 第 3 步: a repair quote the system drafted from our INTH or the partner's quote waits for Sales the same way (待销售核验)
     for (const o of await prisma.serviceOrder.findMany({ where: { status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, quoteSource: { not: null }, quoteSentAt: null, lines: { some: {} }, ...mine }, select: { no: true, customer: { select: { name: true, shortName: true } } }, take: 30 })) push("quoteReady", 0, o.no, `/service-orders/${o.no}/quote`, o.customer.shortName || o.customer.name);
   } catch (e) { console.warn(`[quote] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 这一单可以维修了 (流程简化 §5.1): a report the system opened at the customer's yes waits for its engineer to start — or for its parts
+  try {
+    for (const j of await prisma.repairJob.findMany({ where: { pendingStart: true, finishedAt: null, serviceOrder: { status: "IN_PROGRESS" }, ...(lead ? {} : { OR: [{ engineerId: me.id }, { serviceOrder: { assigneeId: me.id } }] }) }, select: { no: true, startedAt: true, serviceOrder: { select: { no: true, customer: { select: { name: true, shortName: true } } } } }, take: 30 }))
+      push("repairReady", Math.min(0, daysUntil(j.startedAt ?? today, today)), j.no, `/service-orders/${j.serviceOrder.no}/repair`, j.serviceOrder.customer.shortName || j.serviceOrder.customer.name);
+  } catch (e) { console.warn(`[repair] notices: ${(e as Error).message.slice(0, 200)}`); }
   // INTH 的有效性 = 是否已生成 QTTH (开发说明 §3.5): an issued inspection report of our own repair whose order still has no quote after a day — the 维修主管 (and the MD) hear of it
   if (lead || (me as { repairLead?: boolean }).repairLead) try {
     const late = await prisma.inspection.findMany({ where: { draft: false, serviceOrder: { mode: "REPAIR", status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, lines: { none: {} } } }, select: { no: true, serviceOrder: { select: { customer: { select: { name: true, shortName: true } } } } }, take: 30 });

@@ -17,6 +17,8 @@ import { Card, Field, Grid, Table, Tag, inputCls } from "@/components/ui";
 import { StepPage, atts, loadOrder, num, str } from "../_shell";
 import { WorkGate } from "../_gate";
 import { issueNeeds } from "@/server/scm";
+import { askForParts, materialsOf, startRepair } from "@/server/repair-start";
+import { Alert, btnPrimary, btnGhost } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 const TESTS = ["visual", "electrical", "noLoad", "load", "extra1"] as const;
@@ -35,12 +37,49 @@ export default async function Repair({ params, searchParams }: { params: Promise
   const ro = !!edit && !state!.editable, self = `/service-orders/${no}/repair${edit ? `?doc=${edit.no}` : ""}`;
   const gap = edit ? null : workGap(order, { maintenance: false, rework: order.acceptance?.status === "REJECTED" });
   if (gap) return <StepPage order={order} title={u("step_repair")} error={error} saveLabel=""><WorkGate no={no} gap={gap} work="repair" quoteDraft={(order.lines?.length ?? 0) > 0} /></StepPage>;
+  // 流程简化 第 5 步: reports the system opened at the customer's yes wait here — the parts against the store, and 开始维修 once every part is in hand
+  const pending = edit ? [] : order.repairJobs.filter((j) => j.pendingStart && !j.finishedAt && j.kind !== "MAINTENANCE");
+  const mats = pending.length ? await materialsOf(no) : null;
+  async function begin(f: FormData) {
+    "use server";
+    await guarded(async () => { const a = await currentEmployee(); await assertOrderAccess(a, no); const j = await startRepair({ orderNo: no, assetCode: String(f.get("assetCode") ?? ""), actorCode: a.code }); return { ok: j.no, to: `/service-orders/${no}/repair` }; }, `/service-orders/${no}/repair`);
+  }
+  async function askParts(f: FormData) {
+    "use server";
+    await guarded(async () => { const a = await currentEmployee(); await assertOrderAccess(a, no); const pr = await askForParts({ orderNo: no, actorCode: a.code, drop: f.getAll("drop").map((x) => Number(x)) }); return { ok: pr, to: `/service-orders/${no}/repair` }; }, `/service-orders/${no}/repair`);
+  }
+  const waitCard = mats && (
+    <Card title={u("matTitle")} accent>
+      <p className="text-sm">{u(mats.ready ? "matReady" : "matNotReady")}</p>
+      {mats.rows.length > 0 && <ul className="mt-2 space-y-1.5 text-sm">{mats.rows.map((r, i) => (
+        <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2">
+          <span className="min-w-0 flex-1"><b className="font-mono text-[13px]">{r.sku ?? "—"}</b> {r.description} × {r.qty} {r.unit}<span className="block text-xs text-navy/60">{r.assetCode}</span></span>
+          <Tag hot={r.state === "SHORT"}>{u(`mat_${r.state}`, { n: r.state === "SHORT" ? r.qty - r.issued - r.onHand : r.onHand })}</Tag>
+        </li>))}</ul>}
+      {mats.rows.length === 0 && <p className="mt-1 text-xs text-navy/60">{u("matNone")}</p>}
+      {mats.stage && <div className="mt-3 rounded-lg border border-[#E0A93B] bg-[#FFF6DC] px-3 py-2 text-sm text-[#8A5200]">
+        {u(`matStage_${mats.stage}`)}{mats.ref && <> · <Link href={`/doc/${mats.ref}`} className="font-mono underline">{mats.ref}</Link></>}
+        {mats.stage === "CONFIRM" && <form action={askParts} data-nodraft className="mt-2 space-y-1.5">
+          {mats.short.map((r, i) => <label key={i} className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="drop" value={i} /><span>{u("matDrop")} {r.sku ?? r.description} × {r.qty - r.issued - r.onHand}</span></label>)}
+          <button className={btnPrimary}>{u("matAskBtn")}</button>
+        </form>}
+      </div>}
+      <div className="mt-3 space-y-2">{pending.map((j) => { const code = order.assets.find((l) => l.assetId === j.assetId)?.asset.code ?? ""; return (
+        <form key={j.no} action={begin} data-nodraft className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-sm">
+          <input type="hidden" name="assetCode" value={code} />
+          <span className="min-w-0 flex-1"><b className="font-mono">{j.no}</b> · {code}</span>
+          <button disabled={!mats.ready} className={`${btnPrimary} disabled:cursor-not-allowed disabled:opacity-40`}>{u("matStartBtn")}</button>
+          {!mats.ready && <span className="w-full text-xs text-[#8A5200]">{u("matStartWhy", { list: mats.short.map((r) => `${r.sku ?? r.description} × ${r.qty - r.issued - r.onHand}`).join("、"), stage: u(`matStageShort_${mats.stage ?? "CONFIRM"}`) })}</span>}
+        </form>); })}</div>
+    </Card>);
+  const started = order.repairJobs.some((j) => !j.pendingStart && !j.finishedAt && j.kind !== "MAINTENANCE");
+  if (pending.length && !started) return <StepPage order={order} title={u("step_repair")} error={error} ok={ok} saveLabel="">{waitCard}</StepPage>;
   const engineers = await prisma.employee.findMany({ where: { active: true }, orderBy: { name: "asc" } });
   const catalogue = await prisma.part.findMany({ orderBy: { sku: "asc" }, take: 500, select: { sku: true, name: true, vendorPartNo: true, unit: true } });
   const outs = order.stockMovements.filter((m) => m.direction === "OUT" && m.kind === "PART" && m.part).map((m) => ({ ...m, part: m.part! }));
   const insp = order.inspections.at(-1);
   // An unfinished RPTH (saved as draft) is reopened here and saved onto the same number.
-  const draft = edit ?? openJob(order.repairJobs, { maintenance: false, orderStatus: order.status });
+  const draft = edit ?? openJob(order.repairJobs.filter((j) => !j.pendingStart), { maintenance: false, orderStatus: order.status });
   const dParts = (draft?.partsReplaced as { partSku: string; name?: string; qty: number; newSerial?: string; oldSerial?: string; obthNo?: string; oldDisposition?: string }[] | null) ?? [];
   // Parts: what the draft already holds, plus stock-outs made since that it does not list yet. Every prefilled row is shown.
   // …and the parts of the quote that have not left the store yet: the engineer corrects the quantity, never retypes (V4-P0-10)
@@ -54,6 +93,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
   const rest = [...sTests];
   const take = (pick: (x: (typeof sTests)[number], k: string, i: number) => boolean) => TESTS.forEach((k, i) => { if (dTests[i]) return; const at = rest.findIndex((x) => pick(x, k, i)); if (at >= 0) dTests[i] = rest.splice(at, 1)[0]; });
   take((x, k) => x.key === k); take((x, k, i) => !x.key && i < 4 && x.test === u(`test_${k}`)); take(() => true); // nothing saved is dropped
+  const autoNote = !edit && order.mode === "REPAIR" && !order.simpleFlow ? u("repairSignHint") : "";
   const editNo = edit?.no;
   async function save(f: FormData) {
     "use server";
@@ -79,14 +119,17 @@ export default async function Repair({ params, searchParams }: { params: Promise
       });
       const cur = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { status: true } });
       if (finished && cur.status === "IN_PROGRESS") await advanceServiceOrder(no, "ACCEPTANCE_PENDING", me.code);
-      return { ok: job.no, to: `/service-orders/${no}` };
+      const auto = (job as { auto?: { dn: string | null; iv: string | null; notes: string[] } | null }).auto;
+      return { ok: [job.no, auto?.dn, auto?.iv].filter(Boolean).join(" → ") + (auto?.notes.length ? ` · ${auto.notes.join(" · ")}` : ""), to: `/service-orders/${no}` };
     }, self);
   }
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   return (
     <StepPage order={order} title={edit ? <>{u("doc_RPTH")} <span className="font-mono">{edit.no}</span></> : u("step_repair")} badge={edit ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={edit ? [edit.no] : undefined}
-      kind={ro ? undefined : "repair"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintRepair")} brief={!edit} uploadTitle={u("upRepairTitle")} uploadHint={u("upRepairHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u("finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
+      kind={ro ? undefined : "repair"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintRepair")} brief={!edit} uploadTitle={u("upRepairTitle")} uploadHint={u("upRepairHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u(order.mode === "REPAIR" && !order.simpleFlow ? "finishAndSign" : "finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
       extraActions={edit ? <a href={`/api/documents/${edit.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a> : <button form="f" name="draft" value="1" formNoValidate className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">{u("saveDraft")}</button>}>
+      {waitCard}
+      {autoNote && <Alert>{autoNote}</Alert>}
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("basicInfo")}>
           <Grid>

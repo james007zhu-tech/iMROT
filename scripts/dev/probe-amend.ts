@@ -87,8 +87,10 @@ async function main() {
   console.log("3. 送货单不能重复开");
   const plan = await deliveryPlan(o.no);
   const all = Object.fromEntries(plan.lines.map((l) => [l.key, l.isService ? 0 : l.expected - l.deliveredBefore]));
-  assert((await deliveryDone(o.no)) === null, "before any delivery note the order is open for one");
-  const dn = await issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), contactId: contact.id, delivered: all });
+  // 流程简化 第 5 步: the engineer's finished report already brought the DNTH (and the IVTH); a second one is refused all the same
+  const auto = await prisma.deliveryNote.findFirst({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } });
+  assert(!!auto && (await deliveryDone(o.no))?.includes(auto.no), "the system issued the delivery note when the repair report was signed");
+  const dn = auto!;
   assert((await deliveryDone(o.no))?.[0] === dn.no, `${dn.no} carries everything: the order is no longer offered for a delivery note`);
   await refused(() => issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), contactId: contact.id, delivered: all, overrideReason: "again" }), /DELIVERY_ALREADY/, "a second delivery note is refused — even with an override reason from the MD");
   await refused(() => amendReceiving({ no: erNo, actorCode: md.code, sender: "driver", items: [{ assetCode: a.code, accessories: "keypad × 1", condition: "dusty, cover cracked", fault: "no output" }] }), /ERTH_ACCESSORIES_ON_DN/, "ERTH: accessories already returned on the delivery note are not changed");

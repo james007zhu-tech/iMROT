@@ -1142,6 +1142,7 @@ model RepairJob {
   kind            RepairKind
   location        RepairLocation @default(SITE)
   startedAt       DateTime?
+  pendingStart    Boolean        @default(false) /// 流程简化 第 5 步: opened by the system when the customer accepted — the number is reserved, the work has not started (开始维修 needs every part in hand)
   finishedAt      DateTime?
   confirmedFault  String?
   rootCause       String?

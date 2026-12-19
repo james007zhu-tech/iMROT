@@ -423,6 +423,14 @@ export async function createRepairJob(input: z.input<typeof RepairJobInput>) {
 
   // "Save draft" keeps working on the same unfinished RPTH / PMTH instead of opening a new number each time.
   const open = openJob(await prisma.repairJob.findMany({ where: { serviceOrderId: order.id, assetId: asset.id } }), { maintenance: d.kind === "MAINTENANCE", orderStatus: order.status, assetId: asset.id }) ?? null;
+  // 流程简化 第 5 步: a report the system opened waits for 开始维修 (every part in hand) — nothing is written on it before
+  // (the page asks for the button; from any other door — API, 芒果 — writing the report is the start, on the same condition)
+  if (open?.pendingStart) {
+    const m = await (await import("@/server/repair-start")).materialsOf(order.no);
+    if (!m.ready) throw new Error(`REPAIR_WAITS_PARTS:${m.short.map((r) => `${r.sku ?? r.description} ×${r.qty}`).join("、")}`);
+    await prisma.repairJob.update({ where: { id: open.id }, data: { pendingStart: false, startedAt: new Date() } });
+    await audit(eng.id, "REPAIR_STARTED", open.no, { order: order.no, by: "report" });
+  }
   if (d.escortContactId && !(await prisma.contact.findFirst({ where: { id: d.escortContactId, customerId: order.customerId } }))) throw new Error("ESCORT_NOT_CUSTOMER");
   // 最终测试视频 (朱总 2026-11-29: "可以是链接，但必须有"): no finished repair report without the video of the final test —
   // the link, or a video file among what is attached to this report
@@ -483,7 +491,9 @@ export async function createRepairJob(input: z.input<typeof RepairJobInput>) {
   // 现场超时自动生成加班草稿 (N-03): a finished report whose hours run outside the shift drafts the overtime for the
   // approver. It never stands in the way of the report itself.
   if (saved.finishedAt && saved.startedAt) await draftOvertimeFromWork({ employeeId: eng.id, start: saved.startedAt, end: saved.finishedAt, sourceNo: saved.no, serviceOrderNo: order.no }).catch((e) => console.error("[overtime] draft from", saved.no, (e as Error).message));
-  return saved;
+  // 工程师签字 (the finished report) → the DNTH and the IVTH are written by the system and go with the machine
+  const auto = saved.finishedAt && !maintenance ? await (await import("@/server/repair-start")).afterRepairSigned(order.no, eng.code).catch((e) => ({ dn: null, iv: null, notes: [(e as Error).message.slice(0, 120)] })) : null;
+  return Object.assign(saved, { auto });
 }
 
 // ───────────── Acceptance (templates 12 + 13) ─────────────

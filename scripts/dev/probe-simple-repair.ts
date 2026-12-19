@@ -48,6 +48,10 @@ async function main() {
   console.log("1. 客户已同意: one click, no PO number");
   const { a, o } = await mk("A");
   await confirmCustomerPo({ no: o.no, actorCode: md.code, poLines: [], agreed: true, note: "LINE" });
+  // 流程简化 第 5 步 (2026-12-19): a new confirmation no longer takes the pick-up route (the DNTH and the IVTH are written by the system);
+  // orders already on it keep it — this one is put on it by hand, as the orders confirmed before the change are
+  assert(!(await get(o.id)).simpleFlow, "a new one-click confirmation is on the full route now");
+  await prisma.serviceOrder.update({ where: { id: o.id }, data: { simpleFlow: true } });
   let r = await get(o.id);
   assert(r.status === "IN_PROGRESS" && r.simpleFlow && !r.customerRef && Array.isArray(r.poLines) && (r.poLines as unknown[]).length === 1, "the work starts: no PO number, the PO lines are the quote's, the order is on the simple route");
   assert((await prisma.auditLog.count({ where: { target: o.no, action: "PO_AGREED" } })) === 1, "who said the customer agreed is in the log");
@@ -55,7 +59,7 @@ async function main() {
   console.log("2. 最终测试视频: no finished repair report without it");
   await refused(() => job0(o.no, a.code, ""), /REPAIR_NEEDS_VIDEO/, "a repair report without the final test video is not finished");
   await refused(() => job0(o.no, a.code, "see the LINE group"), /REPAIR_VIDEO_LINK/, "a few words are not a link");
-  assert((await prisma.repairJob.count({ where: { serviceOrderId: o.id } })) === 0, "nothing was written by the refused tries");
+  assert((await prisma.repairJob.count({ where: { serviceOrderId: o.id, finishedAt: { not: null } } })) === 0, "nothing was finished by the refused tries");
 
   console.log("3. pick-up signature on the repair report: hand-over and acceptance in one, no DNTH");
   await job(o.no, a.code);
@@ -92,6 +96,7 @@ async function main() {
   console.log("4. an IVTH issued by mistake: the MD withdraws it, the order is 'accepted, not invoiced' again");
   const { a: b, o: p } = await mk("B");
   await confirmCustomerPo({ no: p.no, actorCode: md.code, poLines: [], agreed: true });
+  await prisma.serviceOrder.update({ where: { id: p.id }, data: { simpleFlow: true } });
   await job0(p.no, b.code, "", [{ name: "final-run.mp4", url: "/api/uploads/probe-final-run.mp4" }]); await advanceServiceOrder(p.no, "ACCEPTANCE_PENDING", md.code);
   assert(true, "a video file attached to the report stands in for the link");
   await attachAcceptSheet({ orderNos: [p.no], actorCode: md.code, files: [{ name: "signed.jpg", url: "/api/uploads/probe-simple2.jpg" }] });
