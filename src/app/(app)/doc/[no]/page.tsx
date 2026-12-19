@@ -1,4 +1,5 @@
 import { SealLink } from "@/components/SealLink";
+import { ordersOfDocs } from "@/server/doc-orders";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -63,6 +64,8 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
   const loc = (v: string) => (v === "WORKSHOP" ? u("locWorkshop") : u("locSite"));
   const names = can.customerNames(me);
   const order = doc.serviceOrder?.no;
+  // one ERTH can stand behind several orders (a motor to the partner, the rest to our bench): every one of them is linked
+  const orders = [...new Set([...(order ? [order] : []), ...((await ordersOfDocs([no])).get(no) ?? [])])];
 
   const rows: [string, React.ReactNode][] = [];           // the head of the paper
   const blocks: [string, string | null | undefined][] = []; // what was written
@@ -113,7 +116,7 @@ export default async function DocPage({ params }: { params: Promise<{ no: string
       <PageHeader back={{ href: listHref, label: n(place.nav) }} title={<span className="font-mono">{no}</span>} badge={<>{draft && <Tag hot>{u("draftTag")}</Tag>}{doc.voidedAt && <Tag hot>{u("docVoided")}</Tag>}</>}
         actions={<>
           {editHref && <Link href={editHref} className={btnGhost}>{u("continueDraft")}</Link>}
-          {order && <Link href={`/service-orders/${order}`} className={btnGhost}>{u("orderOverview")} {order}</Link>}
+          {orders.map((o) => <Link key={o} href={`/service-orders/${o}`} className={btnGhost}>{u("orderOverview")} {o}</Link>)}
           {!draft && <a href={`/api/documents/${no}/render?format=pdf`} className={btnGhost}>PDF</a>}
           {!draft && <SealLink no={no} />}
         </>} />

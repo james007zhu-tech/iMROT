@@ -3841,7 +3841,9 @@
     "err_AGENT_OFF_REASON": "停用要写原因",
     "err_NAME_REQUIRED": "请填名字",
     "sfNewHelp": "保存后在它的档案页生成工作钥匙。硅基员工不登录网页，没有邮箱、密码、证件和工资。",
-    "err_OPEN_UNTIL_PAST": "日期要在今天之后"
+    "err_OPEN_UNTIL_PAST": "日期要在今天之后",
+    "erOrder": "业务单",
+    "erNoOrder": "还没有开业务单"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -4799,8 +4801,8 @@
       "ROUTE_PARTNER": "电机交给 {partner} 修（合作维修）。现在开单，并给 {partner} 出询价单；设备交给对方时在询价单上登记交接",
       "ROUTE_PARTNER_NONE": "电机走合作维修，但还没有登记能修电机的合作伙伴",
       "ROUTE_NEEDS_SALES": "合作维修单由销售或 MD 开",
-      "ROUTE_REPAIR": "自己修，派给 {engineer}：这个品牌他一年内修过 {jobs} 台，手上有 {open} 张单",
-      "ROUTE_REPAIR_LOAD": "自己修，派给 {engineer}：他手上的单最少（{open} 张）",
+      "ROUTE_REPAIR": "自己修。建议派给 {engineer}：这个品牌他一年内修过 {jobs} 台，手上有 {open} 张单。派给谁由你定。",
+      "ROUTE_REPAIR_LOAD": "自己修。建议派给 {engineer}：他手上的单最少（{open} 张）。派给谁由你定。",
       "ROUTE_REPAIR_NOBODY": "自己修；还没有可派的工程师",
       "ROUTE_HAS_ORDER": "{code} 已经在 {no} 上",
       "BATCH_INTERNAL_SERIAL": "{n} 台铭牌上没读出序列号：铭牌上有的，请在下面填上；留空的用 DCiT 内部编号建档，建档后打印标签贴在设备上（以后也可以在设备页改成铭牌上的序列号）",
@@ -4837,7 +4839,7 @@
       "ONBOARD_BATCH": "只建档 {no} 台",
       "RECEIVE_BATCH": "到厂了，开 ERTH",
       "ROUTE_PARTNER": "开合作维修单，出询价单",
-      "ROUTE_REPAIR": "开维修单并派工",
+      "ROUTE_REPAIR": "开维修单",
       "ADVANCE_BATCH": "一次办到底",
       "PRINT_LABEL": "打印标签 {no}"
     },
@@ -4881,9 +4883,13 @@
       "sender": "谁送来的",
       "fault": "客户说的故障",
       "accessories": "随机附件（如：端子盒盖 × 1）",
-      "serial": "{what} 的序列号（铭牌上有就填，没有留空）"
+      "serial": "{what} 的序列号（铭牌上有就填，没有留空）",
+      "engineer": "派给谁（名字后面是手上的单数）",
+      "nobody": "先不派，以后在单上派"
     },
-    "unused": "另有 {n} 个文件我没有用上：{list}。它不是铭牌也不是单据；如果是这台设备的照片，建档后可以在设备页补传。"
+    "unused": "另有 {n} 个文件我没有用上：{list}。它不是铭牌也不是单据；如果是这台设备的照片，建档后可以在设备页补传。",
+    "assignedTo": "派给 {who}",
+    "notAssigned": "还没派工"
   },
   "flow": {
     "title": "每张单停在哪一步",

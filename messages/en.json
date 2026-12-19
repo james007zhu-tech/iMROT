@@ -3841,7 +3841,9 @@
     "err_AGENT_OFF_REASON": "Switching off needs a reason",
     "err_NAME_REQUIRED": "A name is required",
     "sfNewHelp": "After saving, make its work key on its file. A silicon employee does not sign in on the web: no e-mail, password, papers or salary.",
-    "err_OPEN_UNTIL_PAST": "The day must be after today"
+    "err_OPEN_UNTIL_PAST": "The day must be after today",
+    "erOrder": "Order",
+    "erNoOrder": "No order opened yet"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4799,8 +4801,8 @@
       "ROUTE_PARTNER": "Motors go to {partner} (partner repair). Open the order and write the inquiry for {partner} now; the hand-over is entered on the inquiry when the machines go",
       "ROUTE_PARTNER_NONE": "Motors go to a partner, but no partner is on file for motors yet",
       "ROUTE_NEEDS_SALES": "A partner-repair order is opened by sales or the MD",
-      "ROUTE_REPAIR": "Our own repair, for {engineer}: {jobs} of this make finished in the last year, {open} order(s) open",
-      "ROUTE_REPAIR_LOAD": "Our own repair, for {engineer}: the fewest orders open ({open})",
+      "ROUTE_REPAIR": "Our own repair. Suggested: {engineer} — {jobs} of this make repaired in the last year, {open} orders in hand. Whom to assign is yours to decide.",
+      "ROUTE_REPAIR_LOAD": "Our own repair. Suggested: {engineer} — the fewest orders in hand ({open}). Whom to assign is yours to decide.",
       "ROUTE_REPAIR_NOBODY": "Our own repair; no engineer to assign yet",
       "ROUTE_HAS_ORDER": "{code} is already on {no}",
       "BATCH_INTERNAL_SERIAL": "{n} plate(s) gave no serial number: if the plate has one, type it below; left empty, the machine is filed with a DCiT internal number and gets a label (the nameplate number can still be entered on the machine's page later)",
@@ -4837,7 +4839,7 @@
       "ONBOARD_BATCH": "File {no} only",
       "RECEIVE_BATCH": "They are here — issue the ERTH",
       "ROUTE_PARTNER": "Open partner order and inquiry",
-      "ROUTE_REPAIR": "Open the repair order and assign",
+      "ROUTE_REPAIR": "Open the repair order",
       "ADVANCE_BATCH": "Do it all",
       "PRINT_LABEL": "Print label {no}"
     },
@@ -4881,9 +4883,13 @@
       "sender": "Who brought them",
       "fault": "What the customer says is wrong",
       "accessories": "Accessories that came along (e.g. terminal box cover × 1)",
-      "serial": "Serial number of {what} (enter it if the plate has one, else leave empty)"
+      "serial": "Serial number of {what} (enter it if the plate has one, else leave empty)",
+      "engineer": "Assign to (orders in hand after the name)",
+      "nobody": "Nobody for now — assign on the order later"
     },
-    "unused": "{n} more file(s) I did not use: {list}. Not a nameplate or a paper; if it is a photo of the machine, add it on the machine's page after filing."
+    "unused": "{n} more file(s) I did not use: {list}. Not a nameplate or a paper; if it is a photo of the machine, add it on the machine's page after filing.",
+    "assignedTo": "assigned to {who}",
+    "notAssigned": "not assigned yet"
   },
   "flow": {
     "title": "Where every order stands",

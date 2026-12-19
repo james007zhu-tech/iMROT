@@ -276,7 +276,7 @@ const TOOLS: ActionTool[] = [
     input_schema: obj({ assetCodes: { type: "array", items: S } }, ["assetCodes"]),
     summarize: (i) => `ERTH for ${(i.assetCodes as string[] | undefined)?.join(", ") ?? ""}`,
     run: async (i, ctx) => (await import("@/server/equipment-intake")).receiveBatch(i, ctx) },
-  { name: "route_batch", tier: "confirm", description: "Open the order for machines that were taken in: route PARTNER (a partner repairs them — motors) or REPAIR (our own repair, assigned to engineerCode).",
+  { name: "route_batch", tier: "confirm", description: "Open the order for machines that were taken in: route PARTNER (a partner repairs them — motors) or REPAIR (our own repair). Pass engineerCode only when the person named the engineer in their own words — never choose one yourself; without it the order is opened unassigned and the person assigns on the order.",
     input_schema: obj({ assetCodes: { type: "array", items: S }, route: { type: "string", enum: ["PARTNER", "REPAIR"] }, engineerCode: S, fault: S }, ["assetCodes", "route"]),
     summarize: (i) => `${str(i.route) === "PARTNER" ? "Partner repair" : "Repair"} order for ${(i.assetCodes as string[] | undefined)?.join(", ") ?? ""}`,
     run: async (i, ctx) => (await import("@/server/equipment-intake")).routeBatch(i, ctx) },

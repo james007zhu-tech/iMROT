@@ -9,8 +9,10 @@ import { prisma } from "../../src/lib/db";
 import { allocateNumber } from "../../src/lib/numbering-db";
 import { decideAction } from "../../src/server/ai-actions";
 import { onboardAsset } from "../../src/server/alm";
+import { receiveEquipment } from "../../src/server/slm-docs";
 import { correctSerial } from "../../src/server/asset-first";
-import { batchProposal, receiveProposals, type Plate } from "../../src/server/equipment-intake";
+import { batchProposal, receiveProposals, routeProposals, type Plate } from "../../src/server/equipment-intake";
+import { ordersOfDocs } from "../../src/server/doc-orders";
 import { flowBoard, forgetFlow, learnPlaybooks, playbooks, syncSteps, takeBackPlaybook } from "../../src/server/flow";
 import type { Proposal } from "../../src/server/intake";
 import { handOverToPartner } from "../../src/server/srm";
@@ -72,9 +74,22 @@ async function main() {
   const pr = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: po.id, kind: "SUBCONTRACT" } });
   assert(po.mode === "PARTNER_REPAIR" && po.assets.length === 5 && po.reportedSymptom === "轴承异响", "合作维修单开好，带着 5 台电机和客户说的故障");
   assert(has(toPartner, "ROUTE_PARTNER") ? !!pr && !!pr.supplierId && !pr.handover && r3.href === `/purchasing/inquiries/${pr.no}` && r3.summary.includes(pr.no) && (pr.lines as { description: string }[]).length === 5 && !JSON.stringify(pr.lines).includes("Probe Equipment") : !pr && r3.href === `/service-orders/${po.no}/partner`, "有能修电机的合作伙伴：同时给它出了询价单（一台一行，不带客户名）；没有就只开单");
-  const r4 = await decideAction(press(toBench, "ROUTE_REPAIR")!, md.code, true);
-  const ro = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: r4.summary.split(" ")[0] }, include: { assets: true } });
-  assert(ro.mode === "REPAIR" && ro.assets.length === 1 && (!toBench.checks.some((c) => c.p?.engineer) || ro.assigneeId), "维修单开好并派给了提名的工程师");
+  // 朱总 2026-12-19: 派给谁是建议，不是指派 — the card suggests, the person chooses (somebody else, or nobody for now)
+  const who = toBench.asks?.find((q) => q.key === "engineer");
+  assert(who?.kind === "choice" && who.choices?.at(-1)?.v === "" && who.value === (who.choices?.[0]?.v ?? "") && !JSON.stringify((await prisma.aiAction.findUniqueOrThrow({ where: { id: press(toBench, "ROUTE_REPAIR")! } })).input).includes("engineerCode"), "卡上问「派给谁」：建议的人排第一，可以换人，也可以先不派；系统自己不带人选");
+  const pick = who!.choices!.filter((c) => c.v).at(-1)?.v; // not the suggested one, when there is more than one person
+  const r4 = await decideAction(press(toBench, "ROUTE_REPAIR")!, md.code, true, pick ? { engineer: pick } : undefined);
+  const ro = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: r4.summary.split(" ")[0] }, include: { assets: true, assignee: { select: { code: true } } } });
+  assert(ro.mode === "REPAIR" && ro.assets.length === 1 && (ro.assignee?.code ?? undefined) === pick, "维修单开好，派给了人在卡上选的那一位");
+  {
+    const v2 = await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `EQ${stamp}-V2`, customerId: a.id });
+    const e2 = await receiveEquipment({ actorCode: md.code, items: [{ assetCode: v2.code }] });
+    const card = (await routeProposals([v2.code], e2.sourceDocNo!, md))[0];
+    const rn = await decideAction(press(card, "ROUTE_REPAIR")!, md.code, true); // 先不派: the answer is left empty
+    const on = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: rn.summary.split(" ")[0] } });
+    assert(!on.assigneeId && on.status !== "ASSIGNED", "选「先不派」：单开好，没有派给任何人");
+    assert((await ordersOfDocs([erNo, e2.sourceDocNo!])).get(erNo)?.length === 2 && (await ordersOfDocs([e2.sourceDocNo!])).get(e2.sourceDocNo!)?.[0] === on.no, "一张 ERTH 进了两张业务单：两张都连得上");
+  }
   // the ERTH took in machines that now sit on two orders: it stays with the machines (each RECEIVED_WORKSHOP event follows its order)
   const after = await prisma.assetEvent.findMany({ where: { sourceDocNo: erNo, type: "RECEIVED_WORKSHOP" }, select: { serviceOrderId: true } });
   assert(after.filter((e) => e.serviceOrderId === po.id).length === 5 && after.filter((e) => e.serviceOrderId === ro.id).length === 1, "进厂记录跟着各自的业务单");

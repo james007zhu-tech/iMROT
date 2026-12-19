@@ -1,4 +1,5 @@
 import { legacyTail } from "@/server/legacy";
+import { ordersOfDocs } from "@/server/doc-orders";
 import { OldTag } from "@/components/OldTag";
 import type { LegacyKindKey } from "@/lib/legacy";
 import { currentEmployee } from "@/server/auth";
@@ -64,6 +65,7 @@ export default async function Documents({ searchParams }: { searchParams: Promis
       q ? { OR: [{ no: like(q) }, { customer: { name: like(q) } }, { serviceOrder: { no: like(q) } }, { serviceOrder: { customerRef: like(q) } }] } : {},
     ] };
     const [rows, c] = await Promise.all([prisma.document.findMany({ where, orderBy: so.orderBy, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { customer: { select: { name: true } }, serviceOrder: { select: { no: true, customer: { select: { name: true } } } }, createdBy: { select: { name: true } } } }), prisma.document.count({ where })]);
+    const many = await ordersOfDocs(rows.filter((x) => x.type === "ER" || x.type === "IN").map((x) => x.no)); // one ERTH, several QTTH
     // the old system's papers of the same kind follow in the same list (朱总 2026-11-24)
     const oldKinds: LegacyKindKey[] = type === "QT" ? ["QUOTE", "TRADE_QUOTE"] : type === "IN" ? ["INSPECTION"] : type === "RP" ? ["REPAIR"] : type === "TI" ? ["TAX_INVOICE"] : type === "RC" ? ["RECEIPT"] : type === "BL" ? ["BILLING"] : type ? [] : ["QUOTE", "TRADE_QUOTE", "INSPECTION", "REPAIR", "TAX_INVOICE", "BILLING", "RECEIPT"];
     const old = await legacyTail(me, oldKinds, { q, page, size: PAGE_SIZE, liveTotal: c });
@@ -79,7 +81,7 @@ export default async function Documents({ searchParams }: { searchParams: Promis
               {!type && <td>{p ? n(p.nav) : x.type}</td>}
               <td className="whitespace-nowrap">{day(x.issuedAt)}</td>
               <td>{can.customerNames(me) && !["PR", "PO"].includes(x.type) ? x.customer?.name ?? x.serviceOrder?.customer.name ?? "" : "—"}</td>{/* 询价、采购单不带客户 */}
-              <td className="font-mono">{x.serviceOrder && x.serviceOrder.no !== x.no ? <Link href={`/service-orders/${x.serviceOrder.no}`} className="hover:underline">{x.serviceOrder.no}</Link> : ""}</td>
+              <td className="font-mono">{(() => { const nos = [...new Set([...(x.serviceOrder && x.serviceOrder.no !== x.no ? [x.serviceOrder.no] : []), ...(many.get(x.no) ?? [])])]; return nos.map((o) => <Link key={o} href={`/service-orders/${o}`} className="block text-blue hover:underline">{o}</Link>); })()}</td>
               <td>{x.createdBy.name}</td>
               <td className="text-right">{x.templateCode ? <a href={`/api/documents/${x.no}/render?format=pdf`} className="text-xs text-blue hover:underline">PDF</a> : null}</td>
             </tr>

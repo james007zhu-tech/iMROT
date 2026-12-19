@@ -6,7 +6,7 @@ import { matchCustomers } from "@/components/CustomerPicker";
 export type IntakeCheck = { level: "ok" | "warn" | "fail"; code: string; p?: Record<string, string | number> };
 export type IntakeButton = { label: string; id?: string; href?: string; primary?: boolean; state?: "done" | "cancelled" | "failed" | "busy"; note?: string; doneHref?: string };
 export type IntakeMachine = { type: string; brand?: string; model?: string; serial?: string; rated?: string; state: "new" | "known" | "elsewhere" | "noSerial"; code?: string; owner?: string; doubt?: boolean };
-export type IntakeAsk = { key: string; kind: "customer" | "text"; label?: string; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean };
+export type IntakeAsk = { key: string; kind: "customer" | "text" | "choice"; choices?: { v: string; l: string }[]; why?: string; label?: string; options?: { id: string; code: string; name: string; nameLocal: string | null }[]; value?: string; required?: boolean };
 export type IntakeProposal = { kind: string; files: string[]; summary: string; facts: { k: string; v: string; doubt?: boolean; href?: string }[]; checks: IntakeCheck[]; lines?: { no: number; part?: string; desc?: string; qty?: number; price?: number; to?: string; state: "ok" | "near" | "none"; doubt?: boolean }[]; machines?: IntakeMachine[]; asks?: IntakeAsk[]; buttons: IntakeButton[] };
 
 const MARK = { ok: ["✓", "text-[#1F8A4C]"], warn: ["!", "text-[#B7791F]"], fail: ["✕", "text-alert-ink"] } as const;
@@ -28,7 +28,7 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
   const label = (b: IntakeButton) => { const [k, arg] = b.label.split(":"); return t.has(`b.${k}`) ? t(`b.${k}`, { no: arg ?? "" }) : b.label; };
   const check = (c: IntakeCheck) => (t.has(`c.${c.code}`) ? t(`c.${c.code}`, c.p ?? {}) : `${c.code}${c.p ? ` ${Object.values(c.p).join(" ")}` : ""}`);
   // what was done, in the reader's language, with the numbers the action gave back (IBTH…, STH…, CTH…)
-  const done = (b: IntakeButton) => { const k = b.label.split(":")[0]; if (!t.has(`done.${k}`)) return b.note ?? label(b); const nos = [...new Set((b.note ?? "").match(/\b(?:TEST-)?[A-Z]{1,2}TH\d{6,}\b/g) ?? [])].filter((n) => !p.facts.some((f) => f.v.includes(n)) && !p.checks.some((c) => Object.values(c.p ?? {}).some((v) => String(v).includes(n)))); return `${t(`done.${k}`)}${nos.length ? ` · ${nos.join("、")}` : ""}`; };
+  const done = (b: IntakeButton) => { const k = b.label.split(":")[0]; if (!t.has(`done.${k}`)) return b.note ?? label(b); const nos = [...new Set((b.note ?? "").match(/\b(?:TEST-)?[A-Z]{1,2}TH\d{6,}\b/g) ?? [])].filter((n) => !p.facts.some((f) => f.v.includes(n)) && !p.checks.some((c) => Object.values(c.p ?? {}).some((v) => String(v).includes(n)))); const to = k === "ROUTE_REPAIR" ? (b.note?.includes(" → ") ? t("assignedTo", { who: b.note.split(" → ")[1] }) : t("notAssigned")) : ""; return `${t(`done.${k}`)}${nos.length ? ` · ${nos.join("、")}` : ""}${to ? ` · ${to}` : ""}`; };
   const acted = p.buttons.some((b) => b.state === "done" || b.state === "cancelled");
   const pending = p.buttons.some((b) => b.id && !b.state);
   return (
@@ -101,6 +101,13 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
                 </>
               )}
             </div>
+          ) : a.kind === "choice" ? (
+            <label key={a.key} className="block"><span className="font-semibold text-navy">{t(`ask.${a.key}`)}</span>
+              <select value={vals[a.key] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [a.key]: e.target.value }))} className="mt-0.5 w-full rounded-lg border border-navy/30 bg-white px-2 py-2 text-[13px]">
+                {(a.choices ?? []).map((c) => <option key={c.v} value={c.v}>{c.v ? c.l : t("ask.nobody")}</option>)}
+              </select>
+              {a.why ? <span className="mt-0.5 block text-navy/60">{a.why}</span> : null}
+            </label>
           ) : (
             <label key={a.key} className="block"><span className="text-navy/70">{a.key.startsWith("serial_") ? t("ask.serial", { what: a.label ?? "" }) : t(`ask.${a.key}`)}</span><input value={vals[a.key] ?? ""} onChange={(e) => setVals((v) => ({ ...v, [a.key]: e.target.value }))} className="mt-0.5 w-full rounded-lg border border-navy/30 bg-white px-2 py-1.5 text-[13px]" /></label>
           ))}

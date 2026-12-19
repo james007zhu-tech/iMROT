@@ -239,8 +239,7 @@ export async function advanceBatch(i: In, ctx: Ctx): Promise<ActionResult> {
       else later.push(...motors); // 合作维修单由销售或 MD 开
     }
     if (rest.length) {
-      const eng = await nominate(free.filter((r) => r.type !== "MOTOR").map((r) => r.id));
-      const r = await routeBatch({ assetCodes: rest, route: "REPAIR", erNo, fault, engineerCode: eng?.code }, ctx); orders.push(r.summary); if (!motors.length) href = r.href ?? href;
+      later.push(...rest); // 派给谁由人定 (朱总 2026-12-19): the repair order is opened from the card that follows, with the engineer chosen there
     }
     if (later.length) next.push(...(await routeProposals(later, erNo, me, fault)));
   }
@@ -287,10 +286,16 @@ async function motorPartner() {
   return best ?? null;
 }
 
-/** The engineer to name: who finished the most jobs on these makes in the last year; between equals, who has the fewest orders open. */
-async function nominate(assetIds: string[]) {
-  const engineers = await prisma.employee.findMany({ where: { active: true, OR: [{ role: "ENGINEER" }, { extraRoles: { has: "ENGINEER" } }] }, select: { id: true, code: true, name: true, nameLocal: true } });
-  if (!engineers.length) return null;
+/**
+ * Whom to suggest for our own repair — a suggestion, never an assignment (朱总 2026-12-19: "不能是直接帮我指派，你要询问我的 … 应该是
+ * 一个建议可选项"): the people whose own role is engineer (not the business roles everyone carries while everything is open,
+ * not the bots), ranked by jobs finished on these makes in the last year, then by the fewest orders open.
+ */
+async function candidates(assetIds: string[]) {
+  const now = new Date();
+  const people = await prisma.employee.findMany({ where: { active: true, kind: "CARBON" }, select: { id: true, code: true, name: true, nameLocal: true, role: true, extraRoles: true, openUntil: true, openBefore: true } });
+  const engineers = people.filter((e) => e.role === "ENGINEER" || (e.openUntil && e.openUntil > now ? e.openBefore : e.extraRoles).includes("ENGINEER"));
+  if (!engineers.length) return [];
   const brands = [...new Set((await prisma.asset.findMany({ where: { id: { in: assetIds } }, select: { model: { select: { series: { select: { brandId: true } } } } } })).map((a) => a.model?.series.brandId).filter(Boolean))] as string[];
   const ids = engineers.map((e) => e.id);
   const [jobs, open] = await Promise.all([
@@ -298,8 +303,14 @@ async function nominate(assetIds: string[]) {
     prisma.serviceOrder.groupBy({ by: ["assigneeId"], where: { assigneeId: { in: ids }, status: { in: [...OPEN] } }, _count: true }),
   ]);
   const j = (id: string) => jobs.find((x) => x.engineerId === id)?._count ?? 0, o = (id: string) => open.find((x) => x.assigneeId === id)?._count ?? 0;
-  const e = [...engineers].sort((x, y) => j(y.id) - j(x.id) || o(x.id) - o(y.id) || x.code.localeCompare(y.code))[0];
-  return { code: e.code, name: e.nameLocal || e.name, jobs: j(e.id), open: o(e.id) };
+  return [...engineers].sort((x, y) => j(y.id) - j(x.id) || o(x.id) - o(y.id) || x.code.localeCompare(y.code)).map((e) => ({ code: e.code, name: e.nameLocal || e.name, jobs: j(e.id), open: o(e.id) }));
+}
+
+/** Everyone else an order can be given to today (as on the order's own page) — offered below the engineers, never suggested. */
+async function others(not: string[]) {
+  const people = await prisma.employee.findMany({ where: { active: true, kind: "CARBON", code: { notIn: not }, OR: [{ role: { in: ["ENGINEER", "MD"] } }, { extraRoles: { has: "ENGINEER" } }] }, orderBy: { name: "asc" }, select: { id: true, code: true, name: true, nameLocal: true } });
+  const open = await prisma.serviceOrder.groupBy({ by: ["assigneeId"], where: { assigneeId: { in: people.map((p) => p.id) }, status: { in: [...OPEN] } }, _count: true });
+  return people.map((p) => ({ code: p.code, name: p.nameLocal || p.name, open: open.find((x) => x.assigneeId === p.id)?._count ?? 0 }));
 }
 
 /** 去向: a motor goes to the partner, anything else to our own bench — one card per way, asked with its answer. */
@@ -322,10 +333,12 @@ export async function routeProposals(codes: string[], erNo: string, me: Employee
     out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks, machines: motors.map((a) => rowOfAsset(a)), buttons: id ? [{ label: "ROUTE_PARTNER", id, primary: true }] : [] });
   }
   if (rest.length) {
-    const eng = await nominate(rest.map((a) => a.id));
+    const list = await candidates(rest.map((a) => a.id)), eng = list[0];
     const checks: Check[] = [eng ? { level: "ok", code: eng.jobs ? "ROUTE_REPAIR" : "ROUTE_REPAIR_LOAD", p: { engineer: eng.name, jobs: eng.jobs, open: eng.open } } : { level: "warn", code: "ROUTE_REPAIR_NOBODY" }];
-    const id = await park("route_batch", { assetCodes: rest.map((a) => a.code), route: "REPAIR", erNo, fault, engineerCode: eng?.code }, me.code, `Repair order for ${rest.map((a) => a.code).join(", ")}`.slice(0, 380));
-    out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks, machines: rest.map((a) => rowOfAsset(a)), buttons: [{ label: "ROUTE_REPAIR", id, primary: true }] });
+    // the engineer is the person's to choose on the card: the suggestion first, everyone else, or nobody for now
+    const asks: Ask[] = [{ key: "engineer", kind: "choice", value: eng?.code ?? "", choices: [...list, ...(await others(list.map((e) => e.code)))].map((e) => ({ v: e.code, l: `${e.name} · ${e.open}` })).concat({ v: "", l: "" }) }];
+    const id = await park("route_batch", { assetCodes: rest.map((a) => a.code), route: "REPAIR", erNo, fault }, me.code, `Repair order for ${rest.map((a) => a.code).join(", ")}`.slice(0, 380));
+    out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks, machines: rest.map((a) => rowOfAsset(a)), asks, buttons: [{ label: "ROUTE_REPAIR", id, primary: true }] });
   }
   return out;
 }
@@ -346,6 +359,11 @@ export async function routeBatch(i: In, ctx: Ctx): Promise<ActionResult> {
     if (str(i.partnerId)) try { prNo = (await (await import("@/server/srm")).createSubcontractInquiry({ no: order.no, actorCode: me.code, supplierId: str(i.partnerId) })).no; } catch (e) { console.warn(`[intake] partner inquiry not written for ${order.no}: ${(e as Error).message.slice(0, 160)}`); }
     return { ok: true, summary: [order.no, prNo, str(i.partner)].filter(Boolean).join(" · "), href: prNo ? `/purchasing/inquiries/${prNo}` : `/service-orders/${order.no}/partner` };
   }
-  if (str(i.engineerCode)) try { await advanceServiceOrder(order.no, "ASSIGNED", me.code, undefined, str(i.engineerCode)); } catch { /* the order stands; assigning is done on its page */ }
-  return { ok: true, summary: order.no, href: `/service-orders/${order.no}` };
+  // the engineer the person chose on the card ("" = nobody for now); an order opened without a card is not assigned by the system
+  // (the card's own answer; `engineerCode` only when the person named the engineer in words to the assistant)
+  const named = str((i.answers as In | undefined)?.engineer) ?? str(i.engineerCode);
+  const chosen = named && (await prisma.employee.count({ where: { code: named, active: true, kind: "CARBON" } })) ? named : undefined;
+  let to = "";
+  if (chosen) try { await advanceServiceOrder(order.no, "ASSIGNED", me.code, undefined, chosen); const e = await prisma.employee.findUnique({ where: { code: chosen }, select: { name: true, nameLocal: true } }); to = e?.nameLocal || e?.name || chosen; } catch { /* the order stands; assigning is done on its page */ }
+  return { ok: true, summary: to ? `${order.no} → ${to}` : order.no, href: `/service-orders/${order.no}` };
 }

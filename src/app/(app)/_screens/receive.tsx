@@ -22,7 +22,9 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   // an issued ERTH: what it says lives on the RECEIVED_WORKSHOP event of each machine it took in
   const issued = doc ? await prisma.document.findFirst({ where: { no: doc, type: "ER", voidedAt: null }, select: { no: true, issuedAt: true, serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } }) : null;
-  const evs = issued ? await prisma.assetEvent.findMany({ where: { sourceDocNo: issued.no, type: "RECEIVED_WORKSHOP" }, select: { assetId: true, occurredAt: true, payload: true, attachments: true } }) : [];
+  const evs = issued ? await prisma.assetEvent.findMany({ where: { sourceDocNo: issued.no, type: "RECEIVED_WORKSHOP" }, select: { assetId: true, occurredAt: true, payload: true, attachments: true, serviceOrder: { select: { no: true } } } }) : [];
+  // 一张接收单，几张业务单 (朱总 2026-12-19): each machine on the ERTH shows the order it went into, and each order is one tap away
+  const orderOf = (assetId: string) => evs.find((e) => e.assetId === assetId)?.serviceOrder?.no;
   type Said = { sender?: string; photoRefs?: string; handlingRestrictions?: string; accessories?: string; condition?: string; fault?: string };
   const said = (assetId: string) => (evs.find((e) => e.assetId === assetId)?.payload ?? {}) as Said;
   const head = (evs[0]?.payload ?? {}) as Said;
@@ -73,7 +75,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
               <input type="checkbox" name={key("serialChecked", i)} required={order.assets.length === 1} className="mt-0.5 h-5 w-5 shrink-0" />
               <span>{u("serialCheck")} <b className="font-mono text-base">{l.asset.serialNumber}</b>{l.asset.serialSource === "INTERNAL" ? <span className="ml-2 text-xs text-[#9A5B00]">{u("serialInternal")}</span> : null}<span className="block text-xs text-navy/70">{u("serialCheckHint")}</span></span>
             </label>}
-            {issued && <p className="mb-3 text-sm">S/N <b className="font-mono">{l.asset.serialNumber}</b></p>}
+            {issued && <p className="mb-3 text-sm">S/N <b className="font-mono">{l.asset.serialNumber}</b>{orderOf(l.assetId) ? <> · {u("erOrder")} <a href={`/service-orders/${orderOf(l.assetId)}`} className="font-mono font-semibold text-blue hover:underline">{orderOf(l.assetId)}</a></> : <span className="text-navy/55"> · {u("erNoOrder")}</span>}</p>}
             {!issued && order.assets.length > 1 && <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" name="assetCode" value={l.asset.code} defaultChecked className="h-4 w-4" />{u("receiveThis")}</label>}
             {order.assets.length === 1 && <input type="hidden" name="assetCode" value={l.asset.code} />}
             <Grid cols={2}>
