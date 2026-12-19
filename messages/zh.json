@@ -4004,7 +4004,7 @@
     "pl_noSpec": "先填规格",
     "pl_notListed": "价目表无此规格",
     "pl_typeIt": "手填价格",
-    "pl_other": "其他（写明维修内容）",
+    "pl_other": "价目表以外的项目：在这里补充填写内容",
     "pl_freight": "运费（本次取送一趟）",
     "pl_freightNone": "不收运费",
     "pl_freightShare": "含运费分摊",
@@ -4089,7 +4089,8 @@
     "err_REPLACE_ALREADY_DONE": "已经送货并替换了设备，不能再改。",
     "err_REPLACE_NOT_ASKED": "这张单没有选「替换现场设备」。",
     "err_REPLACE_TRADE_ONLY": "只有贸易单有这一项。",
-    "err_ASSET_SERIAL_TWICE": "同一个序列号填了两次：{detail}"
+    "err_ASSET_SERIAL_TWICE": "同一个序列号填了两次：{detail}",
+    "pl_extraNote": "价目表里没有的项目或规格（如清洗烘干、浸漆、动平衡、轴修复、油封、喷漆、测试报告，YE2 / YE3 系列的配件），在每台设备最下面的空行补充填写内容和价格。手填的项目要 DCiT 采购确认后才生效。"
   },
   "role": {
     "MD": "MD 董事总经理",

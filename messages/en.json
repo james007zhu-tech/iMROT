@@ -4004,7 +4004,7 @@
     "pl_noSpec": "Enter the specification",
     "pl_notListed": "Not on the price list",
     "pl_typeIt": "Type a price",
-    "pl_other": "Other (say what is done)",
+    "pl_other": "Not on the price list: describe the item here",
     "pl_freight": "Freight (one trip, collect and return)",
     "pl_freightNone": "No freight",
     "pl_freightShare": "Freight share",
@@ -4089,7 +4089,8 @@
     "err_REPLACE_ALREADY_DONE": "The goods were delivered and the machine replaced: this cannot be changed any more.",
     "err_REPLACE_NOT_ASKED": "This order does not replace equipment on site.",
     "err_REPLACE_TRADE_ONLY": "Only trade orders carry this.",
-    "err_ASSET_SERIAL_TWICE": "The same serial number was entered twice: {detail}"
+    "err_ASSET_SERIAL_TWICE": "The same serial number was entered twice: {detail}",
+    "pl_extraNote": "Items or sizes the price list does not carry (cleaning and drying, varnishing, balancing, shaft repair, oil seals, painting, test report, parts for YE2 / YE3 frames …) go in the blank row at the bottom of each machine, with a description and a price. Items priced by hand take effect once DCiT purchasing has confirmed them."
   },
   "role": {
     "MD": "MD Managing Director",

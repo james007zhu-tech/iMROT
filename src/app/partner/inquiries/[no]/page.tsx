@@ -107,6 +107,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
             {e && <p className="text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: d ?? "" }) : e}</p>}
             <PendingButton className="w-full rounded-lg bg-blue py-3.5 text-lg font-bold text-white" pending={u("reqSending")}>{u(q.quote?.byPortal ? "ptQuoteAgain" : "ptQuoteGo")}</PendingButton>
             <p className="text-xs text-navy/65">{u(list ? "plQuoteNote" : "ptQuoteNote")}</p>
+            {list && <p className="text-xs text-navy/65" data-extra-note>{u("pl_extraNote")}</p>}
           </form>
         ) : <p className="mt-2 text-sm text-navy/70">{u("ptQuoteClosed")}</p>}
       </section>
