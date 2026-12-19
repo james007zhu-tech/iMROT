@@ -5,6 +5,7 @@
  * of them turns red with the reason under it, and the page scrolls to the first. Marks clear as the boxes are filled.
  */
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -12,6 +13,9 @@ type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 export function FormCheck() {
   const t = useTranslations("ui");
   const [state, setState] = useState<{ empty: number; wrong: number } | null>(null);
+  // 朱总 2026-12-19: the red bar of one form stayed on top of the next page — it belongs to the page it was raised on
+  const path = usePathname();
+  useEffect(() => { setState(null); }, [path]);
   useEffect(() => {
     let pending: HTMLFormElement | null = null;
     const why = (el: Field) => {
@@ -45,7 +49,7 @@ export function FormCheck() {
       const first = bad[0];
       for (let p = first.parentElement; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true;
       first.scrollIntoView({ behavior: "smooth", block: "center" });
-      setTimeout(() => first.focus({ preventScroll: true }), 350);
+      if (!first.hasAttribute("data-ss")) setTimeout(() => first.focus({ preventScroll: true }), 350); // a long drop-down opens its own panel on a tap; focusing it would open the phone's list
     };
     const onInvalid = (e: Event) => {
       const el = e.target as Field;

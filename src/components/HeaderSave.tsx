@@ -27,7 +27,7 @@ export function HeaderSave() {
     <>
       <span ref={mark} hidden />
       {out && btns.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-hair bg-white/95 px-3 py-2 pr-16 shadow-[0_-2px_8px_rgba(11,45,83,0.08)] backdrop-blur md:pr-24" role="toolbar">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-hair bg-white/95 px-3 py-2 pr-[80px] shadow-[0_-2px_8px_rgba(11,45,83,0.08)] backdrop-blur md:pr-24" role="toolbar">
           <div className="ml-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
             {btns.map((b) => (
               <button key={b.i} type="button" onClick={() => orig.current[b.i]?.click()}

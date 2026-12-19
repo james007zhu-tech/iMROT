@@ -28,10 +28,11 @@ import { modeRules } from "@/server/modes";
 import { EXPORT_CURRENCIES, INCOTERMS, SHIP_MODES } from "@/lib/export";
 
 export const dynamic = "force-dynamic";
+const PICK = { id: true, code: true, serialNumber: true, location: true, customerId: true, customer: { select: { name: true } }, plant: { select: { code: true, name: true } }, model: { select: { code: true } } } as const;
 
 /** 新建业务单 — the business mode first (mockup business-modes-v0.1, 2026-11-09), then the fields that mode needs (wireframe 4). */
-export default async function NewOrder({ searchParams }: { searchParams: Promise<{ asset?: string; customer?: string; error?: string; mode?: string; from?: string; pick?: string }> }) {
-  const { asset, customer, error, mode: askedMode, from, pick } = await searchParams;
+export default async function NewOrder({ searchParams }: { searchParams: Promise<{ asset?: string; customer?: string; error?: string; mode?: string; from?: string; pick?: string; erth?: string }> }) {
+  const { asset: askedAsset, customer, error, mode: askedMode, from, pick, erth } = await searchParams;
   const me = await currentEmployee();
   // 需求清单 v4 V4-P0-02: an engineer opens 维修 and 维保 only, for the customers and machines of their own orders
   const modes: readonly Mode[] = hasRole(me, "MD", "SALES") ? MODES : (["REPAIR", "MAINTENANCE"] as Mode[]);
@@ -89,10 +90,13 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
       const customerId = first?.customerId ?? s("customerId");
       if (!customerId) throw new Error(s("customerName") ? `CUSTOMER_NOT_PICKED:${s("customerName")}` : "INVALID_INPUT:customer");
       // 朱总 2026-11-10: a contact typed here (or read from the inquiry) who is not on the customer yet is added to it
+      // 朱总 2026-12-19: 报修人 can be searched and added on the spot ("new:<name>" from the drop-down) — the same way
       let contactId = s("reportedById");
-      if (!contactId && s("contactName")) {
-        const known = await prisma.contact.findFirst({ where: { customerId, name: { equals: s("contactName")!, mode: "insensitive" } } });
-        contactId = (known ?? await prisma.contact.create({ data: { customerId, name: s("contactName")!, phone: s("contactPhone"), email: s("contactEmail") } })).id;
+      const typedName = contactId?.startsWith("new:") ? contactId.slice(4).trim() : s("contactName");
+      if (contactId?.startsWith("new:")) contactId = undefined;
+      if (!contactId && typedName) {
+        const known = await prisma.contact.findFirst({ where: { customerId, name: { equals: typedName, mode: "insensitive" } } });
+        contactId = (known ?? await prisma.contact.create({ data: { customerId, name: typedName, phone: s("contactPhone"), email: s("contactEmail") } })).id;
       }
       const boxed = JSON.parse(s("attachments") ?? "[]") as { name: string; url: string; kind: string }[];
       const po = [];
@@ -115,7 +119,21 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
 
   const names = new Map((await prisma.customer.findMany({ where: { id: { in: assets.map((g) => g.customerId!) } }, select: { id: true, name: true, code: true } })).map((c) => [c.id, c]));
   const pickCustomers = assets.map((g) => ({ id: g.customerId!, name: names.get(g.customerId!)?.name ?? "", n: g._count._all, code: names.get(g.customerId!)?.code })).filter((c) => !customer || c.code === customer).sort((a, b) => a.name.localeCompare(b.name)).map(({ code: _c, ...c }) => c);
-  const pre = asset ? await prisma.asset.findFirst({ where: { AND: [aScope, { code: asset }] }, select: { id: true, code: true, serialNumber: true, location: true, customerId: true, customer: { select: { name: true } }, plant: { select: { code: true, name: true } }, model: { select: { code: true } } } }) : null;
+  // 带着基本信息过来 (朱总 2026-12-19: "从 ATH 和 ERTH 里跳转到 QTTH，要带出全部基本信息 … 包括图片等"): opened from a receiving
+  // note (?erth=) — or from a machine that has one waiting — the form arrives with the machines, the customer, the fault,
+  // the sender and the time of that note; its photos and files follow the order when it is saved (adoptLooseDocs)
+  const erNo = erth && /^[A-Z0-9-]{6,24}$/.test(erth) ? erth : askedAsset ? (await prisma.assetEvent.findFirst({ where: { asset: { AND: [aScope, { code: askedAsset }] }, type: "RECEIVED_WORKSHOP", serviceOrderId: null, sourceDocNo: { not: null }, occurredAt: { gte: new Date(Date.now() - 120 * 86_400_000) } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } }))?.sourceDocNo ?? null : null;
+  const erEvents = erNo ? await prisma.assetEvent.findMany({ where: { sourceDocNo: erNo, type: "RECEIVED_WORKSHOP", serviceOrderId: null, asset: aScope }, orderBy: { occurredAt: "asc" }, select: { occurredAt: true, payload: true, attachments: true, asset: { select: PICK } } }) : [];
+  const asset = askedAsset ?? erEvents[0]?.asset.code;
+  const erSaid = erEvents.map((e) => (e.payload ?? {}) as { sender?: string; fault?: string });
+  const erFiles = [...new Map(erEvents.flatMap((e) => (e.attachments as { name: string; url: string }[] | null) ?? []).map((a) => [a.url, a])).values()];
+  const fromEr = erEvents.length ? {
+    no: erNo!, fault: [...new Set(erSaid.map((x) => x.fault?.trim()).filter(Boolean))].join("；"), sender: erSaid.find((x) => x.sender)?.sender ?? "",
+    at: new Date(erEvents[0].occurredAt.getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16),
+    more: erEvents.map((e) => e.asset).filter((a) => a.code !== asset && a.customerId === erEvents[0].asset.customerId),
+  } : null;
+  const pre = asset ? await prisma.asset.findFirst({ where: { AND: [aScope, { code: asset }] }, select: PICK }) : null;
+  const erContact = fromEr?.sender && pre?.customerId ? contacts.find((c) => c.customerId === pre.customerId && c.name.toLowerCase() === fromEr.sender.toLowerCase()) : undefined;
   // 谁来修: the evidence for the machine the form was opened for; the cards ask again as machines are picked (/api/service-orders/mode-hint)
   const hint0 = pre && !noAsset ? await repairModeHint({ assetIds: [pre.id] }).then((h) => ({ suggest: h.suggest, strong: h.strong, why: h.why.map((w) => u(w.k, w.p)), partners: h.partners.length ? u("rmPartners", { list: h.partners.join("、") }) : null })) : null;
   // 报价从哪里开始 (朱总 2026-11-29): from an inspection (the usual way), from a receiving note, or from the machine — the
@@ -196,8 +214,12 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           <p className="text-xs text-navy/70">{u(svc ? "serviceLinesHint" : "itemLinesHint")}</p>
         </Card>}
         </>) : (<>
+        {fromEr && <Card title={u("fromErTitle", { no: fromEr.no })} accent>
+          <p className="text-sm text-navy/80">{u("fromErSay", { n: 1 + fromEr.more.length, photos: erFiles.length })} <Link href={`/doc/${fromEr.no}`} className="font-mono text-blue hover:underline">{fromEr.no}</Link></p>
+          {erFiles.some((f) => /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name) || /\.(jpe?g|png|webp|gif)(\?|$)/i.test(f.url)) && <div className="flex gap-2 overflow-x-auto pb-1">{erFiles.filter((f) => /\.(jpe?g|png|webp|gif)(\?|$)/i.test(f.url) || /\.(jpe?g|png|webp|gif)$/i.test(f.name)).slice(0, 12).map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="shrink-0">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={f.url} alt={f.name} loading="lazy" className="h-16 w-16 rounded-lg border object-cover" /></a>)}</div>}
+        </Card>}
         <Card title={<span id="which">{u("whichAsset")}</span>}>
-          <AssetPicker formId="f" customers={pickCustomers} initial={pre ? pickRow(pre) : null} labels={{ more: u.raw("pickMore") as string, loading: u("pickLoading"), asset: t("asset"), customer: u("customerAuto"), plant: u("plantAuto"), add: u("addAnotherAsset"), pickCustomer: u("pickCustomerFirst"), allCustomers: u("allCustomersOpt"), find: u("findAssetPh") }} />
+          <AssetPicker formId="f" customers={pickCustomers} initial={pre ? pickRow(pre) : null} initialMore={fromEr?.more.map((m) => pickRow(m))} labels={{ more: u.raw("pickMore") as string, loading: u("pickLoading"), asset: t("asset"), customer: u("customerAuto"), plant: u("plantAuto"), add: u("addAnotherAsset"), pickCustomer: u("pickCustomerFirst"), allCustomers: u("allCustomersOpt"), find: u("findAssetPh") }} />
           <div className="flex flex-wrap items-center gap-2">
             <ScanButton compact label={u("scanDcitLabel")} hrefTemplate="/service-orders/new?asset={code}" />
             <Link href="/assets/new" className="text-sm text-blue underline">{u("assetNotListed")}</Link>
@@ -208,11 +230,11 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
             <Field label={t("alarmCode")}><input name="reportedAlarm" className={`${inputCls} font-semibold text-fault`} /></Field>
             <Field label={t("impact")} required><select name="productionImpact" className={inputCls}><option value="STOPPED">{u("impactStopped")}</option><option value="DEGRADED">{u("impactDegraded")}</option><option value="NONE">{u("impactNone")}</option></select></Field>
           </Grid>
-          <Field label={t("symptom")} required><textarea name="reportedSymptom" required rows={2} className={`${inputCls} font-semibold text-fault`} /></Field>
+          <Field label={t("symptom")} required><textarea name="reportedSymptom" required rows={2} defaultValue={fromEr?.fault ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
           <Grid>
             <Field label={u("customerRefVerbatim")}><input name="customerRef" className={`${inputCls} font-mono`} /></Field>
-            <Field label={u("reportedBy")}><ScopedSelect name="reportedById" follow="pickCustomer" className={inputCls} options={contacts.map((c) => ({ value: c.id, scope: c.customerId, label: staffContact(c), wide: `${staffContact(c)} · ${c.customer.name}` }))} /></Field>
-            <Field label={t("reportedAt")}><input name="reportedAt" type="datetime-local" defaultValue={now} className={inputCls} /></Field>
+            <Field label={u("reportedBy")}><ScopedSelect name="reportedById" follow="pickCustomer" add className={inputCls} defaultValue={erContact?.id ?? (fromEr?.sender ? `new:${fromEr.sender}` : "")} options={[...contacts.map((c) => ({ value: c.id, scope: c.customerId, label: staffContact(c), wide: `${staffContact(c)} · ${c.customer.name}` })), ...(fromEr?.sender && !erContact && pre?.customerId ? [{ value: `new:${fromEr.sender}`, scope: pre.customerId, label: fromEr.sender }] : [])]} /></Field>
+            <Field label={t("reportedAt")}><input name="reportedAt" type="datetime-local" defaultValue={fromEr?.at ?? now} className={inputCls} /></Field>
           </Grid>
           <Field label={u("poAttachments")}><input name="poFiles" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
         </Card>

@@ -468,7 +468,8 @@
     "ssSearch": "Search — name, code, model or serial; part of it is enough",
     "ssNone": "Nothing found. Try another spelling or fewer characters",
     "ssMore": "{n} more not listed — keep typing to narrow down",
-    "close": "Close"
+    "close": "Close",
+    "ssAdd": "Add “{name}”"
   },
   "ai": {
     "title": "AI assistant",
@@ -3847,7 +3848,11 @@
     "sfNewHelp": "After saving, make its work key on its file. A silicon employee does not sign in on the web: no e-mail, password, papers or salary.",
     "err_OPEN_UNTIL_PAST": "The day must be after today",
     "erOrder": "Order",
-    "erNoOrder": "No order opened yet"
+    "erNoOrder": "No order opened yet",
+    "senderHint": "The customer's person who brought it. Tap to search; type a name that is not listed to add it to the customer's contacts",
+    "erOpenOrder": "Open the order (with the {n} machine(s) of this note)",
+    "fromErTitle": "From receiving note {no}",
+    "fromErSay": "{n} machine(s), the customer, the fault, the sender and the time are carried over — nothing to fill again. The note and its {photos} photo(s) / file(s) follow this order."
   },
   "role": {
     "MD": "MD Managing Director",

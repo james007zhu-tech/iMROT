@@ -5,7 +5,7 @@ import { sessionEmployeeCode } from "@/server/auth";
 
 /**
  * 接下来 (朱总 2026-12-12: "填完了表单之后，没有被推着往前走的感觉"). Under the ✓ of a save: what 芒果 did on its own
- * because of it, where the work now stands and in whose hands, and this person's next thing — one tap away.
+ * because of it, and where the work now stands and in whose hands.
  * Read from the audit log, the flow of open orders and the person's ledger; nothing here is asked of the model.
  */
 export async function NextStep() {
@@ -26,15 +26,14 @@ export async function NextStep() {
   const orders = new Set([...targets, ...docs.map((d) => d.serviceOrder?.no).filter(Boolean) as string[]]);
   const { openSteps } = await import("@/server/flow");
   const at = orders.size ? (await openSteps(new Date())).filter((r) => orders.has(r.no)).slice(0, 2) : [];
-  const next = await prisma.duty.findFirst({ where: { employeeId: me.id, closedAt: null, lane: { not: "KNOW" }, ref: { notIn: [...orders] } }, orderBy: [{ score: "desc" }, { openedAt: "asc" }], select: { id: true, kind: true, ref: true, who: true } });
-  if (!moved.length && !at.length && !next) return null;
+  // 朱总 2026-12-19: nothing about other orders here ("不要出现在与这个 QTTH 无关的订单里，形成 distraction") — the person's
+  // other work stays in the bell and the to-do list
+  if (!moved.length && !at.length) return null;
   const stepName = (s: string) => (ft.has(`step.${s}`) ? ft(`step.${s}`) : s);
-  const dutyText = (d: { kind: string; ref: string; who: string | null }) => d.kind.startsWith("step_") ? t("k_step", { ref: d.ref, who: d.who ?? "", step: stepName(d.kind.slice(5)) }) : t.has(`k_${d.kind}`) ? t(`k_${d.kind}`, { ref: d.ref, who: d.who ?? "" }) : `${d.kind} ${d.ref}`;
   return (
     <div data-next-step className="mt-1.5 space-y-1 border-t border-blue/25 pt-1.5 text-[13px] text-navy/80">
       {moved.map((m, i) => <p key={i} data-mango>🥭 {t.has(`mango_${m.action}`) ? t(`mango_${m.action}`, { ref: m.target ?? "" }) : `${t("mangoDid")} ${m.target ?? ""}`}</p>)}
       {at.map((r) => <p key={r.no} data-now-at>→ {t("nowAt", { ref: r.no, step: stepName(r.step), who: r.holderName || r.ownerName })}</p>)}
-      {next && <p data-my-next><a href={`/go/${next.id}`} className="font-semibold text-blue underline-offset-2 hover:underline">{t("myNext")}：{dutyText(next)} →</a></p>}
     </div>
   );
 }

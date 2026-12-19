@@ -8,6 +8,7 @@ import { mediaOf, uniqueMedia, type Att } from "@/lib/media";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { Card, Field, Grid, inputCls } from "@/components/ui";
+import { customerPersonName } from "@/server/contacts";
 import { StepPage, atts, str, type StepSubject } from "../service-orders/[no]/_shell";
 
 /**
@@ -24,6 +25,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   const issued = doc ? await prisma.document.findFirst({ where: { no: doc, type: "ER", voidedAt: null }, select: { no: true, issuedAt: true, serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } }) : null;
   const evs = issued ? await prisma.assetEvent.findMany({ where: { sourceDocNo: issued.no, type: "RECEIVED_WORKSHOP" }, select: { assetId: true, occurredAt: true, payload: true, attachments: true, serviceOrder: { select: { no: true } } } }) : [];
   // 一张接收单，几张业务单 (朱总 2026-12-19): each machine on the ERTH shows the order it went into, and each order is one tap away
+  const loose = evs.filter((e) => !e.serviceOrder); // machines on this ERTH that no order has taken yet
   const orderOf = (assetId: string) => evs.find((e) => e.assetId === assetId)?.serviceOrder?.no;
   type Said = { sender?: string; photoRefs?: string; handlingRestrictions?: string; accessories?: string; condition?: string; fault?: string };
   const said = (assetId: string) => (evs.find((e) => e.assetId === assetId)?.payload ?? {}) as Said;
@@ -33,6 +35,10 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   // everything else was uploaded for the whole ERTH
   const ownOf = (assetId: string) => uniqueMedia(((evs.find((e) => e.assetId === assetId)?.attachments as Att[] | null) ?? []).filter((a) => a.own));
   const papers = uniqueMedia(evs.flatMap((e) => (e.attachments as Att[] | null) ?? []).filter((a) => !a.own));
+  // 送修人 is the customer's person (朱总 2026-12-19): chosen from the customer's contacts, searched, or added on the spot
+  const customerId = subject.assets[0]?.asset.customerId ?? null;
+  const people = customerId ? await prisma.contact.findMany({ where: { customerId }, orderBy: { name: "asc" }, select: { name: true, title: true } }) : [];
+  const senders = [...new Map([...people.map((c) => [c.name, c.title ? `${c.name} · ${c.title}` : c.name] as const), ...(head.sender && !people.some((c) => c.name === head.sender) ? [[head.sender, head.sender] as const] : [])]).entries()];
   const state = issued ? await editState(await currentEmployee(), "ER", issued.serviceOrder) : null;
   const ro = !!issued && !state!.editable, editNo = issued?.no;
   const self = issued ? `${self0}${self0.includes("?") ? "&" : "?"}doc=${issued.no}` : self0;
@@ -46,24 +52,25 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
       const me = await currentEmployee();
       const key = (k: string, i: number) => (i === 0 ? k : `${k}__${codes[i]}`); // a server action may capture values, never a function
       if (editNo) { // an issued ERTH: only what it says is corrected
-        await amendReceiving({ no: editNo, actorCode: me.code, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })), attachments: atts(f) });
+        await amendReceiving({ no: editNo, actorCode: me.code, sender: await customerPersonName(customerId, str(f, "sender")), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })), attachments: atts(f) });
         return { ok: editNo, to: self };
       }
       const picked = f.getAll("assetCode").map(String);
       const items = codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), serialChecked: f.get(key("serialChecked", i)) === "on", attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })).filter((x) => picked.includes(x.assetCode));
       const unchecked = items.find((x) => !x.serialChecked);
       if (unchecked) throw new Error(`SERIAL_NOT_CHECKED:${unchecked.assetCode}`);
-      const ev = await receiveEquipment({ serviceOrderNo: no, items, actorCode: me.code, receivedAt: str(f, "receivedAt") ? new Date(str(f, "receivedAt")!) : undefined, sender: str(f, "sender"), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), attachments: atts(f) });
-      return { ok: ev.sourceDocNo ?? "ERTH", to: home };
+      const ev = await receiveEquipment({ serviceOrderNo: no, items, actorCode: me.code, receivedAt: str(f, "receivedAt") ? new Date(str(f, "receivedAt")!) : undefined, sender: await customerPersonName(customerId, str(f, "sender")), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), attachments: atts(f) });
+      // 朱总 2026-12-19: a receiving note written before any order leads straight on — its own page, with 开业务单 on top
+      return { ok: ev.sourceDocNo ?? "ERTH", to: !no && ev.sourceDocNo ? `${self0}${self0.includes("?") ? "&" : "?"}doc=${ev.sourceDocNo}` : home };
     }, self);
   }
   return (
     <StepPage order={order} title={issued ? <>{u("doc_ERTH")} <span className="font-mono">{issued.no}</span></> : u("step_receive")} error={error} ok={ok} here={issued ? [issued.no] : undefined} kind={ro ? undefined : "receive"} brief={!issued} uploadTitle={u("upReceiveTitle")} uploadHint={u("upReceiveHint")}
-      saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined} extraActions={issued ? <a href={`/api/documents/${issued.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a> : undefined}>
+      saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined} extraActions={issued ? <>{loose.length > 0 && <a href={`/service-orders/new?erth=${issued.no}`} className="inline-flex min-h-10 items-center rounded-lg bg-blue px-4 text-sm font-bold text-white">{u("erOpenOrder", { n: loose.length })}</a>}<a href={`/api/documents/${issued.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a></> : undefined}>
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("receiving")}>
           <Grid>
-            <Field label={u("sender")}><input name="sender" defaultValue={head.sender ?? ""} className={inputCls} /></Field>
+            <Field label={u("sender")}><select name="sender" data-add="" defaultValue={head.sender ?? ""} className={inputCls}><option value="">—</option>{senders.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><span className="text-xs text-navy/60">{u("senderHint")}</span></Field>
             <Field label={u("receivedAt")}><input name="receivedAt" type="datetime-local" disabled={!!issued} defaultValue={issued ? local(evs[0]?.occurredAt ?? issued.issuedAt) : now} className={inputCls} /></Field>
             {issued && head.photoRefs && <Field label={u("photoRefs")}><input name="photoRefs" defaultValue={head.photoRefs} className={inputCls} /></Field>}
             <Field label={u("handling")}><input name="handlingRestrictions" defaultValue={head.handlingRestrictions ?? ""} className={inputCls} /></Field>

@@ -10,16 +10,16 @@ import type { PickAsset } from "@/lib/asset-pick-row";
 
 export type PickCustomer = { id: string; name: string; n: number };
 
-export function AssetPicker({ formId, customers, initial, labels }: { formId: string; customers: PickCustomer[]; initial?: PickAsset | null; labels: { asset: string; customer: string; plant: string; add: string; pickCustomer?: string; allCustomers?: string; find?: string; more?: string; loading?: string } }) {
-  const [codes, setCodes] = useState<string[]>(initial ? [initial.code] : [""]);
+export function AssetPicker({ formId, customers, initial, initialMore, labels }: { formId: string; customers: PickCustomer[]; initial?: PickAsset | null; /** the other machines the form arrives with (a receiving note of several) */ initialMore?: PickAsset[]; labels: { asset: string; customer: string; plant: string; add: string; pickCustomer?: string; allCustomers?: string; find?: string; more?: string; loading?: string } }) {
+  const [codes, setCodes] = useState<string[]>(initial ? [initial.code, ...(initialMore ?? []).map((a) => a.code)] : [""]);
   const [cust, setCust] = useState(initial?.customerId ?? (customers.length === 1 ? customers[0].id : ""));
   const [q, setQ] = useState("");
-  const [rows, setRows] = useState<PickAsset[]>(initial ? [initial] : []);
+  const [rows, setRows] = useState<PickAsset[]>(initial ? [initial, ...(initialMore ?? [])] : []);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const partial = useRef(true); // false once a customer's whole list is loaded: then the panel's own loose match is enough
-  const known = useRef(new Map<string, PickAsset>(initial ? [[initial.code, initial]] : []));
+  const known = useRef(new Map<string, PickAsset>(initial ? [initial, ...(initialMore ?? [])].map((a) => [a.code, a]) : []));
   const first = codes[0] ? known.current.get(codes[0]) : undefined;
 
   // fetch the chosen customer's machines (or, without a customer, what a search of 3+ characters finds)

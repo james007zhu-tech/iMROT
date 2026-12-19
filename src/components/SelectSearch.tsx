@@ -16,25 +16,28 @@ type Item = { v: string; l: string; g: string };
 const read = (s: HTMLSelectElement): Item[] => Array.from(s.options).filter((o) => !o.disabled).map((o) => ({ v: o.value, l: o.textContent ?? "", g: o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : "" }));
 const titleOf = (s: HTMLSelectElement) => (s.getAttribute("aria-label") || s.closest("label")?.querySelector("span")?.textContent || (s.id && document.querySelector(`label[for="${CSS.escape(s.id)}"]`)?.textContent) || "").replace(/\s*\*\s*$/, "").trim();
 
-export function SelectSearch({ labels }: { labels: { search: string; none: string; more: string; close: string } }) {
+export function SelectSearch({ labels }: { labels: { search: string; none: string; more: string; close: string; add: string } }) {
   const [sel, setSel] = useState<HTMLSelectElement | null>(null);
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [at, setAt] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  // 朱总 2026-12-19 (screen recording): after a choice the phone's own list opened as well, asking a second time — giving
+  // the focus back to the <select> does that on iOS. The focus only returns when the panel was opened from the keyboard.
+  const byKey = useRef(false);
 
   // which selects are long enough to get the panel
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const mark = () => document.querySelectorAll<HTMLSelectElement>("select:not([multiple])").forEach((s) => { const on = s.options.length >= MIN || s.hasAttribute("data-search"); if (on !== s.hasAttribute("data-ss")) s.toggleAttribute("data-ss", on); });
+    const mark = () => document.querySelectorAll<HTMLSelectElement>("select:not([multiple])").forEach((s) => { const on = s.options.length >= MIN || s.hasAttribute("data-search") || s.hasAttribute("data-add"); if (on !== s.hasAttribute("data-ss")) s.toggleAttribute("data-ss", on); });
     const later = () => { clearTimeout(timer); timer = setTimeout(mark, 80); };
     mark();
     const mo = new MutationObserver(later); mo.observe(document.body, { childList: true, subtree: true });
     return () => { mo.disconnect(); clearTimeout(timer); };
   }, []);
 
-  const open = useCallback((s: HTMLSelectElement, typed = "") => { setItems(read(s)); setQ(typed); setAt(0); setSel(s); if (typed) s.dispatchEvent(new CustomEvent("ss:query", { detail: typed, bubbles: true })); }, []);
-  const close = useCallback(() => { const s = sel; setSel(null); if (s && q) s.dispatchEvent(new CustomEvent("ss:query", { detail: "", bubbles: true })); s?.focus({ preventScroll: true }); }, [sel, q]);
+  const open = useCallback((s: HTMLSelectElement, typed = "", key = false) => { byKey.current = key; (document.activeElement as HTMLElement | null)?.blur?.(); setItems(read(s)); setQ(typed); setAt(0); setSel(s); if (typed) s.dispatchEvent(new CustomEvent("ss:query", { detail: typed, bubbles: true })); }, []);
+  const close = useCallback(() => { const s = sel; setSel(null); if (s && q) s.dispatchEvent(new CustomEvent("ss:query", { detail: "", bubbles: true })); if (byKey.current) s?.focus({ preventScroll: true }); }, [sel, q]);
 
   // a tap on (or on the label of) a long select opens the panel; so do the keys that would open the native list
   useEffect(() => {
@@ -55,7 +58,7 @@ export function SelectSearch({ labels }: { labels: { search: string; none: strin
       const s = e.target;
       if (sel || !(s instanceof HTMLSelectElement) || !s.hasAttribute("data-ss") || e.ctrlKey || e.metaKey || e.altKey) return;
       const typed = e.key.length === 1 && e.key !== " " ? e.key : "";
-      if (typed || ["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); open(s, typed); }
+      if (typed || ["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); open(s, typed, true); }
     };
     document.addEventListener("click", click, true); document.addEventListener("keydown", key, true);
     return () => { document.removeEventListener("click", click, true); document.removeEventListener("keydown", key, true); };
@@ -77,7 +80,17 @@ export function SelectSearch({ labels }: { labels: { search: string; none: strin
     if (!sel) return;
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, v);
     sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true }));
-    const s = sel; setSel(null); s.focus({ preventScroll: true });
+    const s = sel; setSel(null); if (byKey.current) s.focus({ preventScroll: true });
+  };
+  // 可以新增 (data-add): what is typed and not on the list can be taken as a new entry — the form's own save decides what
+  // a value "new:<text>" means (a new contact of the customer, for 报修人 and 送修人)
+  const typedNew = sel?.hasAttribute("data-add") && q.trim() && !items.some((o) => o.l.trim().toLowerCase() === q.trim().toLowerCase()) ? q.trim().slice(0, 80) : "";
+  const addNew = () => {
+    if (!sel || !typedNew) return;
+    const v = `new:${typedNew}`;
+    let o = Array.from(sel.options).find((x) => x.value === v);
+    if (!o) { o = document.createElement("option"); o.value = v; o.textContent = typedNew; sel.appendChild(o); }
+    choose(v);
   };
   useEffect(() => { list.current?.querySelector(`[data-i="${at}"]`)?.scrollIntoView({ block: "nearest" }); }, [at]);
 
@@ -97,12 +110,13 @@ export function SelectSearch({ labels }: { labels: { search: string; none: strin
                   if (e.key === "Escape") { e.preventDefault(); close(); }
                   else if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(i + 1, shown.length - 1)); }
                   else if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }
-                  else if (e.key === "Enter") { e.preventDefault(); if (shown[at]) choose(shown[at].v); }
+                  else if (e.key === "Enter") { e.preventDefault(); if (shown[at] && (shown[at].v || !typedNew)) choose(shown[at].v); else if (typedNew) addNew(); }
                 }}
                 className="w-full rounded-lg border border-navy/35 bg-white px-3 py-2.5 text-base outline-none focus:border-blue" />
             </div>
             <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              {shown.length === 0 && <p className="px-3 py-6 text-center text-sm text-navy/60">{labels.none}</p>}
+              {typedNew && <button type="button" data-add-new onClick={addNew} className="mb-1 flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed border-blue/60 bg-blue/5 px-3 py-2.5 text-left text-[15px] font-semibold text-blue">＋ {labels.add.replace("{name}", typedNew)}</button>}
+              {shown.length === 0 && !typedNew && <p className="px-3 py-6 text-center text-sm text-navy/60">{labels.none}</p>}
               {shown.map((o, i) => (
                 <div key={`${o.v}|${i}`}>
                   {o.g && o.g !== "—" && (i === 0 || shown[i - 1].g !== o.g) && <div className="sticky top-0 bg-white px-3 pb-1 pt-2 text-xs font-semibold text-navy/55">{o.g}</div>}
