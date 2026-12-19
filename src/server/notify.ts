@@ -213,6 +213,9 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   if (can.purchase(me)) try {
     const { partnerQuotesWaiting } = await import("@/server/partner-portal");
     for (const q of await partnerQuotesWaiting()) push("partnerQuote", -Math.max(0, Math.floor((today.getTime() - q.createdAt.getTime()) / 86_400_000)), q.inquiry.no, `/purchasing/inquiries/${q.inquiry.no}`, q.supplier.name);
+    // 价目表 (开发说明 §12.4): a partner quote with items priced by hand waits for purchasing or the MD
+    const { partnerItemsWaiting } = await import("@/server/partner-portal");
+    for (const q of await partnerItemsWaiting()) push("partnerItems", -Math.max(0, Math.floor((today.getTime() - q.createdAt.getTime()) / 86_400_000)), q.inquiry.no, `/purchasing/inquiries/${q.inquiry.no}`, q.supplier.name);
   } catch (e) { console.warn(`[partner] notices: ${(e as Error).message.slice(0, 200)}`); }
   // 门户申请 (2026-12-02): a repair or papers a customer sent through the portal and nobody has answered; a registration waiting for a look
   try {

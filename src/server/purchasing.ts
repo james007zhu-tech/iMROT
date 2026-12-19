@@ -285,8 +285,11 @@ export const QuoteInput = z.object({
   quoteNo: z.string().optional(), quoteDate: z.coerce.date().optional(), validUntil: z.coerce.date().optional(),
   currency: z.string().default("THB"), vatRate: z.number().min(0).max(1).optional(), leadTimeDays: z.number().int().optional(), paymentTerms: z.string().optional(),
   warrantyDays: z.number().int().min(0).optional(), solution: z.string().optional(),
-  lines: z.array(z.object({ lineNo: z.number().int().positive(), vendorPartNo: z.string().optional(), description: z.string().optional(), qty: z.number().positive(), unit: z.string().optional(), unitPrice: z.number().min(0) })).min(1, "QUOTE_NEEDS_LINE"),
+  lines: z.array(z.object({ lineNo: z.number().int().positive(), vendorPartNo: z.string().optional(), description: z.string().optional(), qty: z.number().positive(), unit: z.string().optional(), unitPrice: z.number().min(0),
+    /** 价目表 (开发说明 §12): what the price is made of — the ticked items at the list's price or a typed one, the machine's specification, its share of the freight */
+    items: z.array(z.object({ choice: z.string(), key: z.string().optional(), label: z.string().optional(), price: z.number(), manual: z.boolean() })).optional(), spec: z.record(z.unknown()).optional(), freight: z.number().optional(), freightName: z.string().optional(), listVersion: z.number().int().optional() })).min(1, "QUOTE_NEEDS_LINE"),
   attachments: z.array(Att).optional(),
+  manualPending: z.boolean().optional(),
 });
 export async function addSupplierQuote(input: z.input<typeof QuoteInput>) {
   await actorWith(input.actorCode, can.purchase); // 统一角色权限表
@@ -302,7 +305,7 @@ export async function writeSupplierQuote(input: z.input<typeof QuoteInput>, port
   const lines = d.lines.map((l) => ({ ...l, amount: round2(l.qty * l.unitPrice) }));
   const sub = round2(lines.reduce((s, l) => s + l.amount, 0));
   const total = d.vatRate != null ? round2(sub * (1 + d.vatRate)) : undefined;
-  return prisma.supplierQuote.create({ data: { inquiryId: inq.id, supplierId: d.supplierId, quoteNo: d.quoteNo, quoteDate: d.quoteDate, validUntil: d.validUntil, currency: d.currency, vatRate: d.vatRate, subtotal: sub, total, leadTimeDays: d.leadTimeDays, paymentTerms: d.paymentTerms, warrantyDays: d.warrantyDays, solution: d.solution, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, portalLogin } });
+  return prisma.supplierQuote.create({ data: { inquiryId: inq.id, supplierId: d.supplierId, quoteNo: d.quoteNo, quoteDate: d.quoteDate, validUntil: d.validUntil, currency: d.currency, vatRate: d.vatRate, subtotal: sub, total, leadTimeDays: d.leadTimeDays, paymentTerms: d.paymentTerms, warrantyDays: d.warrantyDays, solution: d.solution, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, portalLogin, manualPending: !!d.manualPending } });
 }
 
 /** Pick the winning quote; its prices become the costs on the service order's quote lines (margin recomputed). */
@@ -319,7 +322,7 @@ export async function selectSupplierQuote(input: { inquiryNo: string; quoteId: s
   if (inq.kind === "SUBCONTRACT" && inq.serviceOrder?.warrantyDays != null && (q.warrantyDays ?? 0) < inq.serviceOrder.warrantyDays) throw new Error(`WARRANTY_SHORT:${q.warrantyDays ?? 0}<${inq.serviceOrder.warrantyDays}`);
   const chosen = await prisma.$transaction(async (tx) => {
     await tx.supplierQuote.updateMany({ where: { inquiryId: inq.id }, data: { selected: false } });
-    await tx.supplierQuote.update({ where: { id: q.id }, data: { selected: true } });
+    await tx.supplierQuote.update({ where: { id: q.id }, data: { selected: true, manualPending: false } });
     await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { status: "COMPARED" } });
     // 比价结果回流报价单: the chosen supplier price is the cost of the matching quote line (by SKU, else by description)
     if (inq.serviceOrder && inq.kind === "SUBCONTRACT") {

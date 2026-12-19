@@ -53,6 +53,10 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
       return { ok: no, to: `/purchasing/inquiries/${no}` };
     }, `/purchasing/inquiries/${no}`);
   }
+  async function confirmItems() {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const { confirmPartnerItems } = await import("@/server/partner-portal"); await confirmPartnerItems({ inquiryNo: no, actorCode: me.code }); return { ok: no, to: `/purchasing/inquiries/${no}` }; }, `/purchasing/inquiries/${no}`);
+  }
   async function select(f: FormData) {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await selectSupplierQuote({ inquiryNo: no, quoteId: String(f.get("quoteId")), actorCode: me.code }); return { ok: no, to: `/purchasing/inquiries/${no}` }; }, `/purchasing/inquiries/${no}`);
@@ -116,6 +120,12 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         {inq.note && <p className="mt-2 text-sm">{inq.note}</p>}
       </Card>
 
+      {/* 价目表 (开发说明 §12.4): what the partner ticked for each machine — list prices, typed prices marked, freight share */}
+      {seeCost && inq.quotes.filter((q) => (q.lines as { items?: unknown[] }[]).some((l) => l.items?.length)).map((q) => { const ql = q.lines as { lineNo: number; unitPrice: number; freight?: number; items?: { choice: string; key?: string; label?: string; price: number; manual: boolean }[] }[]; const manual = ql.flatMap((l) => l.items ?? []).filter((i) => i.manual).length; return (
+        <Card key={`it${q.id}`} title={`${u("plItems")} · ${q.supplier.name}`} accent={q.manualPending}>
+          {q.manualPending && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded border border-[#E8A34A] bg-[#FFFAF2] px-3 py-2 text-sm"><span>{u("plConfirmSay", { n: manual })}</span>{hasRole(me, "MD", "PURCHASING") && <form action={confirmItems}><button className={btnPrimary} data-confirm-items>{u("plConfirmGo")}</button></form>}</div>}
+          <ul className="space-y-2 text-sm">{ql.filter((l) => l.items?.length).map((l) => <li key={l.lineNo}><b>{l.lineNo}.</b> {l.items!.map((i, k) => <span key={k} className="mr-3 whitespace-nowrap">{i.choice === "other" ? i.label : u(`pl_c_${i.choice}`)}{i.key ? ` (${i.key})` : ""} {i.price.toFixed(2)}{i.manual ? <span className="ml-1 rounded-full bg-[#FFF1DA] px-1.5 py-0.5 text-[11px] font-semibold text-[#B26A00]">{u("plManualTag")}</span> : null}</span>)}{l.freight ? <span className="text-navy/65">{u("plFreightIn", { amt: l.freight.toFixed(2) })}</span> : null} <b className="ml-1">= {l.unitPrice.toFixed(2)}</b></li>)}</ul>
+        </Card>); })}
       <Card title={u("comparison")}>
         <Table head={["#", u("partSku"), t("description"), t("qty"), ...inq.quotes.map((q) => <span key={q.id} className={q.selected ? "text-blue" : ""}>{q.supplier.name}{q.selected ? " ✓" : ""}{q.portalLogin ? <span className="ml-1 whitespace-nowrap rounded-full bg-[#E6EFFB] px-1.5 py-0.5 text-[11px] font-semibold text-[#0F4C9C]" title={q.portalLogin}>{u("ptByPortal")}</span> : null}</span>)]}>
           {lines.map((l) => <tr key={l.lineNo}><td>{l.lineNo}</td><td className="font-mono">{l.partSku ?? l.vendorPartNo ?? ""}</td><td>{l.description}</td><td>{l.qty} {l.unit}</td>{inq.quotes.map((q) => { const p = qp(q, l.lineNo); return <td key={q.id} className={`text-right ${q.selected ? "font-semibold text-blue" : ""}`}>{p ? `${Number(p.unitPrice).toFixed(2)}` : "—"}</td>; })}</tr>)}

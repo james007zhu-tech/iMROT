@@ -14,7 +14,10 @@
  * one-time link — nobody at DCiT sets or sees it. Not built yet: progress on the POTH, delivery notes, invoices.
  */
 import { partnerQuoteOpen, quoteFromPartner } from "@/server/auto-quote";
+import { hasRole } from "@/lib/caps";
 import { cycleOf, partnerDone } from "@/server/partner-flow";
+import { currentPriceList } from "@/server/price-list";
+import { freightShares, itemsTotal, tickedItems, type MotorSpec, type RepairChoice } from "@/lib/price-list";
 import { intakeMediaOf } from "@/server/slm-docs";
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -96,7 +99,11 @@ export async function partnerInquiries(me: Me) {
 }
 export async function partnerInquiry(me: Me, no: string) {
   const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, select: { ...PICK, serviceOrderId: true } });
-  return q ? { ...view(q, me), photos: await photosOf(q) } : null;
+  if (!q) return null;
+  // 价目表: the rated power on the machine's file is offered in the form (the partner checks it against the plate)
+  const codes = ((q.lines as { assetCode?: string }[] | null) ?? []).map((l) => l.assetCode).filter((c): c is string => !!c);
+  const kw = Object.fromEntries((codes.length ? await prisma.asset.findMany({ where: { code: { in: codes } }, select: { code: true, model: { select: { ratedPowerKw: true } } } }) : []).filter((a) => a.model?.ratedPowerKw != null).map((a) => [a.code, Number(a.model!.ratedPowerKw)]));
+  return { ...view(q, me), photos: await photosOf(q), kw };
 }
 /**
  * 带着接收时的照片出去，一一对应 (朱总 2026-12-03): the photos the partner sees with each machine of an inquiry — once
@@ -137,7 +144,7 @@ function view(q: Row, me: Me) {
   return {
     no: q.no, status: q.status, state, createdAt: q.createdAt, neededBy: q.neededBy, note: q.note, lines,
     handover: h ? { at: h.at, place: h.place, deliveredBy: h.deliveredBy, receivedBy: h.receivedBy, ack: h.ack ?? null, items: h.items.map((i) => ({ assetCode: i.assetCode, serial: i.serial, accessories: i.accessories, condition: i.condition })) } : null,
-    quote: quote ? { id: quote.id, selected: taken, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number }[], at: quote.createdAt } : null,
+    quote: quote ? { id: quote.id, selected: taken, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number; items?: { choice: string; key?: string; label?: string; price: number; manual: boolean }[]; spec?: MotorSpec; freight?: number }[], manualPending: quote.manualPending, freightName: (quote.lines as { freightName?: string }[] | null)?.find((l) => l.freightName)?.freightName ?? null, at: quote.createdAt } : null,
     // 流程简化 §5.2: an order that is sent is the partner's to work on — each machine with where it stands (its own stages only)
     orders: q.orders.map((o) => ({ no: o.no, status: o.status, expectedAt: o.expectedAt, warrantyDays: o.warrantyDays, sent: o.status === "SENT" || o.status === "PARTIAL" || o.status === "RECEIVED",
       machines: (h?.items ?? []).map((it) => { const ms = o.milestones.filter((m) => m.assetId === it.assetId), c = cycleOf(ms.map((m) => m.stage)); const mine = ms.slice(ms.length - c.length);
@@ -184,7 +191,33 @@ export async function ackHandover(me: Me, no: string) {
  * found. It may be changed until we have accepted it (selected) or ordered; a quote a colleague typed for this partner
  * is left as it is — the comparison page shows both.
  */
-export async function submitPartnerQuote(me: Me, no: string, input: { lines: PartnerQuoteLine[]; leadTimeDays?: number; warrantyDays?: number; findings?: string; quoteNo?: string }) {
+/** One machine's line as the portal's price-list form sends it (开发说明 §12.4): the specification, what is ticked, the 其他 rows. */
+export type PartnerItemsLine = { lineNo: number; cannot?: boolean; spec?: MotorSpec; ticks?: { choice: RepairChoice; typed?: number | null }[]; others?: { label?: string; price?: number | null }[] };
+/**
+ * 价目表报价: the price of each machine is what the ticked items add up to — at the list's price where the list has the
+ * specification, at the typed price where it has not — plus its share of the trip's freight. Returns the lines as the
+ * plain quote takes them, with what each price is made of.
+ */
+async function pricedFromList(me: Me, typed: PartnerItemsLine[], freightName?: string) {
+  const list = await currentPriceList(me.supplierId);
+  if (!list) throw new Error("PARTNER_NO_PRICE_LIST");
+  const repaired = typed.filter((t) => !t.cannot);
+  const fr = freightName ? list.items.find((i) => i.group === "freight" && i.name === freightName) : undefined;
+  if (freightName && !fr) throw new Error("PARTNER_FREIGHT_UNKNOWN");
+  const shares = freightShares(fr?.price ?? 0, repaired.length);
+  return typed.map((t) => {
+    if (t.cannot) return { lineNo: t.lineNo, cannot: true as const };
+    const items = tickedItems(list.items, t.spec ?? {}, t.ticks ?? [], t.others ?? []);
+    if (!items.length) throw new Error(`PARTNER_ITEMS_NONE:${t.lineNo}`);
+    const freight = shares[repaired.indexOf(t)] ?? 0;
+    return { lineNo: t.lineNo, price: Math.round((itemsTotal(items) + freight) * 100) / 100, items, spec: t.spec ?? {}, freight, listVersion: list.version };
+  });
+}
+
+export async function submitPartnerQuote(me: Me, no: string, input: { lines: PartnerQuoteLine[]; leadTimeDays?: number; warrantyDays?: number; findings?: string; quoteNo?: string; /** 价目表报价: the machines by ticked items instead of typed totals; `freight` = the list's freight row chosen for the trip */ items?: PartnerItemsLine[]; freight?: string }) {
+  const detail = input.items ? await pricedFromList(me, input.items, input.freight) : null;
+  if (detail) input = { ...input, lines: detail.map((x) => ("cannot" in x ? { lineNo: x.lineNo, cannot: true } : { lineNo: x.lineNo, price: x.price })) };
+  const manual = !!detail?.some((x) => !("cannot" in x) && x.items.some((i) => i.manual));
   const q = await prisma.purchaseInquiry.findFirst({ where: { AND: [MINE(me), { no }] }, include: { quotes: { where: { supplierId: me.supplierId } } } });
   const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id: me.supplierId }, select: { currency: true } });
   if (!q) throw new Error("PARTNER_INQUIRY_UNKNOWN");
@@ -202,12 +235,33 @@ export async function submitPartnerQuote(me: Me, no: string, input: { lines: Par
   const d = await desk();
   const old = q.quotes.filter((x) => x.portalLogin).map((x) => x.id);
   const made = await writeSupplierQuote({ inquiryNo: q.no, actorCode: d.code, supplierId: me.supplierId, quoteNo: clean(input.quoteNo), quoteDate: new Date(), currency: supplier.currency ?? "THB", leadTimeDays: days, warrantyDays: warranty,
-    solution, lines: priced.map((p) => { const l = asked.find((x) => x.lineNo === p.lineNo)!; return { lineNo: p.lineNo, description: l.description, qty: 1, unit: l.unit ?? "set", unitPrice: p.unitPrice }; }) }, me.login);
+    solution, manualPending: manual, lines: priced.map((p) => { const l = asked.find((x) => x.lineNo === p.lineNo)!; const x = detail?.find((y) => y.lineNo === p.lineNo); return { lineNo: p.lineNo, description: l.description, qty: 1, unit: l.unit ?? "set", unitPrice: p.unitPrice, ...(x && !("cannot" in x) ? { items: x.items, spec: x.spec as Record<string, unknown>, freight: x.freight, listVersion: x.listVersion, ...(input.freight ? { freightName: input.freight } : {}) } : {}) }; }) }, me.login);
   if (old.length) await prisma.supplierQuote.deleteMany({ where: { id: { in: old } } }); // the partner's earlier entry is replaced by this one
-  await audit(d.id, "PARTNER_QUOTE_ENTERED", q.no, { by: me.login, subtotal: Number(made.subtotal), machines: priced.length, cannot, replaced: old.length });
+  await audit(d.id, "PARTNER_QUOTE_ENTERED", q.no, { by: me.login, subtotal: Number(made.subtotal), machines: priced.length, cannot, replaced: old.length, byList: !!detail, manual });
+  // 手填的项要我方采购或 MD 确认后才进报价 (开发说明 §12.4): the quote waits on the inquiry page until then
+  if (manual) return Object.assign(made, { drafted: null });
   // the customer's quote is drafted at once (cost = this quote, price at the floor) and waits for Sales
   const drafted = await quoteFromPartner(q.no, made.id).catch((e) => { console.warn(`[quote] not drafted from ${q.no}: ${(e as Error).message.slice(0, 160)}`); return null; });
   return Object.assign(made, { drafted });
+}
+
+/**
+ * 我方确认手填项: a partner quote with items priced by hand (其他, or a specification its list does not carry) is looked
+ * at by purchasing or the MD; confirmed, it becomes the cost and the customer's quote is drafted like any other.
+ */
+export async function confirmPartnerItems(input: { inquiryNo: string; actorCode: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "PURCHASING")) throw new Error("NO_PERMISSION");
+  const q = await prisma.supplierQuote.findFirst({ where: { inquiry: { no: input.inquiryNo }, manualPending: true }, orderBy: { createdAt: "desc" }, select: { id: true, lines: true } });
+  if (!q) throw new Error(`PARTNER_ITEMS_NOTHING:${input.inquiryNo}`);
+  await prisma.supplierQuote.update({ where: { id: q.id }, data: { manualPending: false } });
+  const manual = ((q.lines as { lineNo: number; items?: { choice: string; label?: string; price: number; manual: boolean }[] }[] | null) ?? []).flatMap((l) => (l.items ?? []).filter((i) => i.manual).map((i) => ({ line: l.lineNo, item: i.label ?? i.choice, price: i.price })));
+  await audit(actor.id, "PARTNER_ITEMS_CONFIRMED", input.inquiryNo, { manual });
+  return quoteFromPartner(input.inquiryNo, q.id);
+}
+/** For the bell: partner quotes whose hand-priced items wait for purchasing or the MD. */
+export async function partnerItemsWaiting() {
+  return prisma.supplierQuote.findMany({ where: { manualPending: true, inquiry: { status: { in: ["OPEN", "COMPARED"] } } }, orderBy: { createdAt: "asc" }, take: 30, select: { createdAt: true, inquiry: { select: { no: true } }, supplier: { select: { name: true } } } });
 }
 
 /** For the bell: quotes partners entered themselves that nobody has looked at (no quote chosen on the inquiry yet). */

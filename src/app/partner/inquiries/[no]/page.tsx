@@ -5,6 +5,9 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { currentPartner } from "@/server/auth";
 import { ackHandover, partnerInquiry, submitPartnerQuote } from "@/server/partner-portal";
 import { partnerProgress } from "@/server/partner-flow";
+import { currentPriceList } from "@/server/price-list";
+import { PartnerPriceForm } from "@/components/PartnerPriceForm";
+import { REPAIR_CHOICES, powerKw } from "@/lib/price-list";
 import { saveUpload } from "@/lib/uploads";
 import { PendingButton } from "@/components/PendingButton";
 import { errorCode } from "@/lib/errors";
@@ -26,8 +29,14 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
     "use server";
     const me = await currentPartner();
     const n = Number(form.get("n") ?? 0), num = (k: string) => { const v = String(form.get(k) ?? "").replace(/,/g, "").trim(); return v === "" ? undefined : Number(v); };
+    const txt = (k: string) => String(form.get(k) ?? "").trim();
+    // 价目表报价: the machines by ticked items; the prices are worked out on the server from the list in force
+    const items = form.get("byList") ? Array.from({ length: n }, (_, i) => ({ lineNo: Number(form.get(`line${i}`)), cannot: form.get(`cannot${i}`) === "on",
+      spec: { powerKw: powerKw(txt(`kw${i}`)), rpm: num(`rpm${i}`) ?? null, frame: txt(`frame${i}`) || null, bearingDe: txt(`bde${i}`) || null, bearingNde: txt(`bnde${i}`) || null, special: form.get(`special${i}`) === "on" },
+      ticks: REPAIR_CHOICES.filter((c) => form.get(`tick${i}_${c}`) === "on").map((c) => ({ choice: c, typed: num(`typed${i}_${c}`) })),
+      others: Array.from({ length: Number(form.get(`no${i}`) ?? 0) }, (_, k) => ({ label: txt(`ol${i}_${k}`), price: num(`op${i}_${k}`) })) })) : undefined;
     try {
-      await submitPartnerQuote(me, no, { lines: Array.from({ length: n }, (_, i) => ({ lineNo: Number(form.get(`line${i}`)), price: num(`price${i}`), cannot: form.get(`cannot${i}`) === "on" })), leadTimeDays: num("days"), warrantyDays: num("warranty"), findings: String(form.get("findings") ?? ""), quoteNo: String(form.get("quoteNo") ?? "") });
+      await submitPartnerQuote(me, no, { items, freight: txt("freight") || undefined, lines: Array.from({ length: n }, (_, i) => ({ lineNo: Number(form.get(`line${i}`)), price: num(`price${i}`), cannot: form.get(`cannot${i}`) === "on" })), leadTimeDays: num("days"), warrantyDays: num("warranty"), findings: String(form.get("findings") ?? ""), quoteNo: String(form.get("quoteNo") ?? "") });
     } catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}&d=${encodeURIComponent(c.split(":").slice(1).join(":").slice(0, 40))}`); }
     redirect(`/partner/inquiries/${no}?ok=1`);
   }
@@ -43,6 +52,9 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
   }
   const STAGES = ["ARRIVED", "DISASSEMBLED", "REPAIRING", "TESTING", "COMPLETED"] as const;
   const box = "mt-1 w-full rounded border px-3 py-2.5 text-base font-normal", lab = "block text-sm font-semibold";
+  const list = open ? await currentPriceList(me.supplierId) : null;
+  const cur = q.quote?.currency ?? me.supplier.currency ?? "THB";
+  const pt: Record<string, string> = Object.fromEntries(["cannot", "kw", "rpm", "frame", "bde", "bnde", "special", "noSpec", "notListed", "typeIt", "other", "freight", "freightNone", "freightShare", "total", "manualSay", "manualNote", ...REPAIR_CHOICES.map((c) => `c_${c}`)].map((k) => [k, u(`pl_${k}`)]));
   const priceOf = (lineNo: number) => q.quote?.lines.find((l) => l.lineNo === lineNo)?.unitPrice;
   return (
     <div className="space-y-3">
@@ -75,9 +87,11 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
       <section className="rounded-lg border bg-white p-3">
         <h2 className="font-semibold">{u("ptQuote")}</h2>
         {q.quote && <p className="mt-1 text-sm text-navy/80">{u(q.quote.selected ? "ptQuoteAccepted" : q.quote.byPortal ? "ptQuoteYours" : "ptQuoteByDcit", { at: fmt(q.quote.at) })} · <b>{q.quote.currency} {money(q.quote.subtotal)}</b>{q.quote.leadTimeDays ? ` · ${u("ptDaysN", { n: q.quote.leadTimeDays })}` : ""}</p>}
+        {q.quote?.manualPending && <p className="mt-1 text-sm text-[#B26A00]">{u("plWaitsConfirm")}</p>}
         {q.orders.length > 0 && <p className="mt-1 text-sm">{u("ptOrdered")} <span className="font-mono font-semibold">{q.orders.map((o) => o.no).join(", ")}</span></p>}
         {open ? (
           <form action={send} autoComplete="off" className="mt-3 space-y-3">
+            {list ? <PartnerPriceForm lines={q.lines.map((l) => ({ lineNo: l.lineNo, description: l.description }))} list={list.items} saved={q.quote?.byPortal && q.quote.lines.some((l) => l.items) ? q.quote.lines : q.lines.filter((l) => l.assetCode && q.kw[l.assetCode]).map((l) => ({ lineNo: l.lineNo, spec: { powerKw: q.kw[l.assetCode!] } }))} freightSaved={q.quote?.freightName ?? undefined} cur={cur} t={pt} /> : <>
             <input type="hidden" name="n" value={q.lines.length} />
             {q.lines.map((l, i) => (
               <div key={l.lineNo} className="rounded-lg bg-[#F4F7FB] p-2.5">
@@ -86,15 +100,20 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
                 <div className="mt-1.5 flex flex-wrap items-center gap-3"><label className="flex min-w-0 flex-1 items-center gap-2 text-sm">{u("ptPrice", { cur: q.quote?.currency ?? me.supplier.currency ?? "THB" })}<input name={`price${i}`} inputMode="decimal" defaultValue={priceOf(l.lineNo) ?? ""} className="w-full min-w-24 rounded border px-3 py-2 text-right text-base" /></label><label className="flex items-center gap-1.5 whitespace-nowrap text-sm"><input type="checkbox" name={`cannot${i}`} defaultChecked={!!q.quote && priceOf(l.lineNo) == null} /> {u("ptCannot")}</label></div>
               </div>
             ))}
+            </>}
             <div className="grid grid-cols-2 gap-3"><label className={lab}>{u("ptDays")} *<input name="days" inputMode="numeric" required defaultValue={q.quote?.leadTimeDays ?? ""} className={box} /></label><label className={lab}>{u("ptWarranty")}<input name="warranty" inputMode="numeric" defaultValue={q.quote?.warrantyDays ?? ""} className={box} /></label></div>
             <label className={lab}>{u("ptFindings")}<textarea name="findings" rows={3} defaultValue={q.quote?.byPortal ? q.quote.solution?.split("\nCannot repair:")[0] ?? "" : ""} placeholder={u("ptFindingsHint")} className={box} /></label>
             <label className={lab}>{u("ptQuoteNo")}<input name="quoteNo" className={box} /></label>
             {e && <p className="text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: d ?? "" }) : e}</p>}
             <PendingButton className="w-full rounded-lg bg-blue py-3.5 text-lg font-bold text-white" pending={u("reqSending")}>{u(q.quote?.byPortal ? "ptQuoteAgain" : "ptQuoteGo")}</PendingButton>
-            <p className="text-xs text-navy/65">{u("ptQuoteNote")}</p>
+            <p className="text-xs text-navy/65">{u(list ? "plQuoteNote" : "ptQuoteNote")}</p>
           </form>
         ) : <p className="mt-2 text-sm text-navy/70">{u("ptQuoteClosed")}</p>}
       </section>
+      {list && <details className="rounded-lg border bg-white p-3" data-own-list>
+        <summary className="cursor-pointer font-semibold">{u("plOwnList", { v: list.version, date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(list.validFrom) })}</summary>
+        <div className="mt-2 max-h-96 overflow-auto"><table className="w-full text-[13px]"><tbody>{list.items.map((i, k) => <tr key={k} className="border-t border-hair"><td className="py-1 pr-2">{i.name}</td><td className="py-1 pr-2 text-navy/70">{[i.keyValue, i.poles, i.frameSeries].filter(Boolean).join(" · ")}</td><td className="py-1 text-right tabular-nums">{money(i.price)}</td><td className="py-1 pl-2 text-navy/60">{i.unit}</td></tr>)}</tbody></table></div>
+      </details>}
       {q.orders.filter((o) => o.sent).map((o) => (
         <section key={o.no} id="work" className="rounded-lg border border-blue/50 bg-white p-3">
           <h2 className="font-semibold">{u("ptWorkTitle")} <span className="font-mono">{o.no}</span></h2>

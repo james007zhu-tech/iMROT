@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db";
 import { audit } from "@/server/audit";
 import { marginFloor } from "@/server/modes";
 import { partnerCostByAsset, setQuoteLines } from "@/server/slm-docs";
+import { scopeText, type TickedItem } from "@/lib/price-list";
 
 const BEFORE_QUOTE = ["RECEIVED", "ASSIGNED", "DIAGNOSING"];
 /** the lowest price that keeps the floor: cost ÷ (1 − floor), rounded up to a whole unit of the currency */
@@ -22,7 +23,7 @@ async function desk() {
   return e;
 }
 
-type Draft = { assetCode: string; cost: number };
+type Draft = { assetCode: string; cost: number; /** what the customer's line says (价目表: the ticked items in words); default "Repair" */ en?: string; th?: string };
 /** May the system (re)draft this order's quote? Yes while nobody has priced it and it has not gone out. */
 async function draftable(orderNo: string, source: "INTH" | "PRTH") {
   const o = await prisma.serviceOrder.findUnique({ where: { no: orderNo }, include: { _count: { select: { lines: true } }, customer: { select: { salesId: true } } } });
@@ -34,7 +35,7 @@ async function draftable(orderNo: string, source: "INTH" | "PRTH") {
 async function write(o: NonNullable<Awaited<ReturnType<typeof draftable>>>, source: "INTH" | "PRTH", drafts: Draft[], ref: string) {
   if (!drafts.length) return null;
   const d = await desk(), floor = await marginFloor(o.mode);
-  const lines = drafts.map((x) => ({ assetCode: x.assetCode, description: "Repair", descriptionLocal: "ค่าซ่อม", qty: 1, unit: "set", unitCost: x.cost, unitPrice: floorPrice(x.cost, floor) }));
+  const lines = drafts.map((x) => ({ assetCode: x.assetCode, description: x.en ?? "Repair", descriptionLocal: x.th ?? "ค่าซ่อม", qty: 1, unit: "set", unitCost: x.cost, unitPrice: floorPrice(x.cost, floor) }));
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: d.code, lines, hold: true });
   // 派给该客户的销售: the order is theirs to check and send
   await prisma.serviceOrder.update({ where: { id: o.id }, data: { quoteSource: source, ...(o.salesId ? {} : o.customer.salesId ? { salesId: o.customer.salesId } : {}) } });
@@ -58,12 +59,13 @@ export async function quoteFromInspections(orderNo: string, ref: string) {
  * PRTH), its warranty becomes ours when we have promised none, and the order's quote is drafted.
  */
 export async function quoteFromPartner(inquiryNo: string, quoteId: string) {
-  const inq = await prisma.purchaseInquiry.findUnique({ where: { no: inquiryNo }, include: { serviceOrder: { select: { id: true, no: true, warrantyDays: true } }, quotes: { select: { id: true, warrantyDays: true } } } });
+  const inq = await prisma.purchaseInquiry.findUnique({ where: { no: inquiryNo }, select: { id: true, no: true, kind: true, status: true, lines: true, serviceOrder: { select: { id: true, no: true, warrantyDays: true } }, quotes: { select: { id: true, warrantyDays: true, manualPending: true, lines: true } } } });
   if (!inq?.serviceOrder || inq.kind !== "SUBCONTRACT" || inq.status === "ORDERED" || inq.status === "CANCELLED") return null;
   const o = await draftable(inq.serviceOrder.no, "PRTH");
   if (!o) return null;
   const q = inq.quotes.find((x) => x.id === quoteId);
   if (!q) return null;
+  if (q.manualPending) return null; // 手填项 wait for purchasing / the MD (confirmPartnerItems)
   await prisma.$transaction(async (tx) => {
     await tx.supplierQuote.updateMany({ where: { inquiryId: inq.id }, data: { selected: false } });
     await tx.supplierQuote.update({ where: { id: q.id }, data: { selected: true } });
@@ -71,7 +73,11 @@ export async function quoteFromPartner(inquiryNo: string, quoteId: string) {
     if (q.warrantyDays != null && (o.warrantyDays == null || o.quoteSource === "PRTH")) await tx.serviceOrder.update({ where: { id: o.id }, data: { warrantyDays: q.warrantyDays } });
   });
   const costs = await partnerCostByAsset(prisma, o.id);
-  return write(o, "PRTH", [...costs].filter(([, c]) => c > 0).map(([assetCode, cost]) => ({ assetCode, cost })), inq.no);
+  // 价目表: the customer's line says what will be done (the ticked items in words) — never the partner, its list or its prices
+  const il = (inq.lines as { lineNo: number; assetCode?: string }[] | null) ?? [], ql = (q.lines as { lineNo: number; items?: TickedItem[] }[] | null) ?? [];
+  const words = new Map<string, { en: string; th: string }>();
+  for (const l of ql) { const code = il.find((x) => x.lineNo === l.lineNo)?.assetCode; if (code && l.items?.length) words.set(code, scopeText(l.items)); }
+  return write(o, "PRTH", [...costs].filter(([, c]) => c > 0).map(([assetCode, cost]) => ({ assetCode, cost, ...(words.get(assetCode) ?? {}) })), inq.no);
 }
 
 /** May the partner still change the quote it entered? Until we have ordered, or the customer's quote has left the draft the system made. */

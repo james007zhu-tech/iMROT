@@ -21,3 +21,18 @@ export async function saveNoteAction(code: string, f: FormData) {
     await saveSupplierNote({ code, actorCode: me.code, note: String(f.get("note") ?? "") });
   }, `/suppliers/${code}`);
 }
+
+/** 价目表 (开发说明 §12): a CSV becomes the supplier's new price-list version; the one before is kept. */
+export async function importPriceListAction(code: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee();
+    const file = f.get("csv");
+    if (!(file instanceof File) || !file.size) throw new Error("PRICE_CSV_EMPTY");
+    if (file.size > 2_000_000) throw new Error("PRICE_CSV_EMPTY");
+    const { prisma } = await import("@/lib/db");
+    const s = await prisma.supplier.findUniqueOrThrow({ where: { code }, select: { id: true } });
+    const { importPriceList } = await import("@/server/price-list");
+    const r = await importPriceList({ actorCode: me.code, supplierId: s.id, csv: await file.text(), note: String(f.get("note") ?? "") });
+    return { ok: `PL:${r.version}:${r.rows}`, to: `/suppliers/${code}#pricelist` };
+  }, `/suppliers/${code}`);
+}

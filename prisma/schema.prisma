@@ -1330,6 +1330,7 @@ model Supplier {
   createdAt    DateTime            @default(now())
 
   quotes   SupplierQuote[]
+  priceLists SupplierPriceList[]
   orders   PurchaseOrder[]
   ratings  SupplierRating[]
   logins   SupplierLogin[]
@@ -1420,6 +1421,7 @@ model SupplierQuote {
   solution     String? /// SUBCONTRACT: the partner's repair plan, verbatim
   attachments  Json?
   selected     Boolean         @default(false)
+  manualPending Boolean        @default(false) /// 价目表 (开发说明 §12.4): the quote carries items priced by hand (其他, or a specification the list does not have) — one of ours confirms them before the customer's quote is drafted
   portalLogin  String? /// entered by the supplier in the partner portal: the sign-in name that entered it (null = entered by a colleague)
   createdAt    DateTime        @default(now())
 
@@ -1498,6 +1500,43 @@ enum PartnerStage {
   RETURNED /// written by the 外协返回 IBTH
   RETEST_PASSED /// our own retest
   RETEST_FAILED /// back to the partner under the POTH warranty
+}
+
+/// 合作伙伴价目表 (开发说明 §12): one version of a partner's price list. A new price is a new version — the one before
+/// keeps its rows (validTo set), and a quote keeps the prices it was written with.
+model SupplierPriceList {
+  id           String              @id @default(cuid())
+  supplierId   String
+  supplier     Supplier            @relation(fields: [supplierId], references: [id])
+  version      Int
+  validFrom    DateTime            @default(now())
+  validTo      DateTime?
+  currency     String              @default("THB")
+  vatIncluded  Boolean             @default(false)
+  source       Json? /// the original file, when one was attached: {name, url}
+  note         String?
+  importedById String
+  createdAt    DateTime            @default(now())
+  items        SupplierPriceItem[]
+
+  @@unique([supplierId, version])
+}
+
+model SupplierPriceItem {
+  id          String            @id @default(cuid())
+  listId      String
+  list        SupplierPriceList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  group       String /// rewind | bearing | fan | terminal_post | terminal_box | fan_cover | end_cover | freight
+  name        String
+  keyType     String
+  keyValue    String
+  poles       String?
+  frameSeries String?
+  unit        String
+  price       Decimal           @db.Decimal(14, 2)
+  note        String?
+
+  @@index([listId, group])
 }
 
 /// 每日跟进记录 (流程简化 §5.2, 朱总 2026-12-19): a line the KAM writes on a SUBCONTRACT POTH on a day the partner reported nothing — one sentence, photos optional.

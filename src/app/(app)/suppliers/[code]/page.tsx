@@ -6,7 +6,10 @@ import { prisma } from "@/lib/db";
 import { averageScore, ratingScore } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
-import { saveNoteAction, savePartnerAction } from "./actions";
+import { importPriceListAction, saveNoteAction, savePartnerAction } from "./actions";
+import { currentPriceList, priceListVersions } from "@/server/price-list";
+import { oddRows } from "@/lib/price-list";
+import { hasRole } from "@/lib/caps";
 import { getLocale } from "next-intl/server";
 import { currentEmployee } from "@/server/auth";
 import { can } from "@/lib/caps";
@@ -29,6 +32,11 @@ export default async function SupplierPage({ params, searchParams }: { params: P
   // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
   const asCustomer = (s.taxId ? await prisma.customer.findFirst({ where: { taxId: s.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.customer.findMany({ select: { code: true, name: true, nameLocal: true } })).find((c) => sameSupplier(s.name, c.name) || sameSupplier(s.nameLocal, c.nameLocal) || sameSupplier(s.name, c.nameLocal)) ?? null;
   const mayEdit = can.purchase(me);
+  // 价目表 (开发说明 §12): the list in force and its versions — cost figures, so only for who may see purchase cost
+  const [priceList, versions] = mayEdit && s.isPartner ? await Promise.all([currentPriceList(s.id), priceListVersions(s.id)]) : [null, []];
+  const odd = priceList ? oddRows(priceList.items) : [];
+  const mayImport = hasRole(me, "MD", "PURCHASING");
+  const day = (d: Date) => localIso(d)!.slice(0, 10);
   const logins = s ? await prisma.supplierLogin.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "asc" } }) : [];
   const people = (s.contacts as Contact[] | null) ?? [];
   const link = webLink(s.website);
@@ -47,7 +55,7 @@ export default async function SupplierPage({ params, searchParams }: { params: P
     <div className="space-y-4">
       <PageHeader back={{ href: "/suppliers", label: u("suppliers") }} title={<span><span className="font-mono">{s.code}</span> {s.name}</span>} badge={<>{s.isPartner && <Tag>{u("partnerRepair")}</Tag>}{avg != null && <Tag>{u("partnerScore")} {avg}</Tag>}</>}
         actions={mayEdit ? <Link href={`/suppliers/new?id=${s.id}`} className={btnGhost}>{t("edit")}</Link> : undefined} />
-      <Flash ok={ok} error={error} />
+      <Flash ok={ok?.startsWith("PL:") ? u("plImported", { v: ok.split(":")[1], n: ok.split(":")[2] }) : ok} error={error} />
       {asCustomer ? <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm">{u("alsoCustomer")} <Link href={`/customers/${asCustomer.code}`} className="ml-1 font-mono text-blue hover:underline">{asCustomer.code}</Link> <span className="text-navy/75">{asCustomer.name}</span></p>
         : can.customers(me) ? <p className="text-sm"><Link href={`/customers/new?name=${encodeURIComponent(s.name)}`} className="text-blue hover:underline">{u("fileAsCustomer")} →</Link></p> : null}
       <Card title={u("supNote")} accent={!!s.note}>
@@ -93,6 +101,21 @@ export default async function SupplierPage({ params, searchParams }: { params: P
           <button className={btnPrimary}>{t("save")}</button>
         </form>
       </Card>
+      {mayEdit && s.isPartner && <div id="pricelist"><Card title={u("priceList")}>
+        {priceList ? <>
+          <p className="text-sm font-semibold">{u("plVersion", { v: priceList.version, date: day(priceList.validFrom), n: priceList.items.length })} · {priceList.currency}</p>
+          {odd.length > 0 && <p className="mt-2 rounded border border-[#E8A34A] bg-[#FFFAF2] px-3 py-2 text-sm">{u("plCheckSay", { n: odd.length })}</p>}
+          <details className="mt-2" open={odd.length > 0}><summary className="cursor-pointer text-sm text-blue">{u("priceList")} ({priceList.items.length})</summary>
+            <div className="mt-2 max-h-[28rem] overflow-auto"><table className="w-full text-[13px]"><tbody>{priceList.items.map((i, k) => <tr key={k} className={`border-t border-hair ${odd.includes(k) ? "bg-[#FFFAF2]" : ""}`}><td className="py-1 pr-2">{i.name}</td><td className="py-1 pr-2 text-navy/70">{[i.keyValue, i.poles, i.frameSeries].filter(Boolean).join(" · ")}</td><td className="py-1 text-right tabular-nums">{i.price.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td><td className="py-1 pl-2 text-navy/60">{i.unit}</td><td className="py-1 pl-2">{odd.includes(k) ? <Tag>{u("plCheck")}</Tag> : null}</td></tr>)}</tbody></table></div>
+          </details>
+          {versions.length > 1 && <p className="mt-2 text-xs text-navy/65">{u("plOlder")}: {versions.slice(1).map((v) => `v${v.version} · ${day(v.validFrom)} – ${v.validTo ? day(v.validTo) : ""} · ${v._count.items}`).join("; ")}</p>}
+        </> : <p className="text-sm text-navy/70">{u("plNone")}</p>}
+        {mayImport && <form action={importPriceListAction.bind(null, code)} className="mt-3 space-y-2 border-t border-hair pt-3">
+          <label className="block text-sm font-semibold">{u("plImport")}<input type="file" name="csv" accept=".csv,text/csv" required className={inputCls} /></label>
+          <input name="note" placeholder={u("plNoteLabel")} className={inputCls} />
+          <div className="flex items-center justify-between gap-3"><span className="text-xs text-navy/65">{u("plImportSay")}</span><button className={btnPrimary}>{u("plImportGo")}</button></div>
+        </form>}
+      </Card></div>}
       {s.ratings.length > 0 && <Card title={u("partnerRatings")}>
         <Table head={["POTH", u("rate_quality"), u("rate_onTime"), u("rate_price"), u("rate_cooperation"), u("partnerScore"), t("note"), u("executor")]}>
           {s.ratings.map((r) => <tr key={r.id}><td className="font-mono">{r.purchaseOrder?.no ?? ""}</td><td>{r.quality}</td><td>{r.onTime}</td><td>{r.price}</td><td>{r.cooperation}</td><td className="font-semibold">{ratingScore(r)}</td><td>{r.note ?? ""}</td><td>{r.by.name}</td></tr>)}
