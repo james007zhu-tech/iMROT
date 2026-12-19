@@ -3,7 +3,8 @@
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
 import { customerWhtRate } from "@/lib/wht";
-import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc } from "@/lib/quote-lead";
+import { deliverTo, descWithSku, leadCell, leadTerms, refLines, withCustomerDoc, withPartNo } from "@/lib/quote-lead";
+import { orderCustomerRefs } from "@/server/er-refs";
 import { orderInvoiceRows as invoiceRows, printedRows } from "@/server/quote-rows";
 import { isTestNo } from "@/lib/numbering";
 import { localIso } from "@/lib/dates";
@@ -146,9 +147,10 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
     // 一台设备一个总价 (朱总 2026-12-12): the customer's papers carry one priced row per machine — the work is listed in the
     // description, the price is its total (src/lib/quote-group.ts). The lines themselves stay as typed.
     const rows = printedRows(o.lines, o.assets.map((x) => x.asset));
+    const cref = await orderCustomerRefs(o.id); // 客户申请单号、询价单号、料号 (朱总 2026-12-19): on the papers the customer gets
     const priced = {
       // 客户单据编号: under the line on every paper that prices it — the customer matches our line to their own slip
-      L_NO: rows.map((l) => l.lineNo), L_DESC: rows.map((l) => withCustomerDoc(l.both, l.customerDocNo)),
+      L_NO: rows.map((l) => l.lineNo), L_DESC: rows.map((l) => withPartNo(withCustomerDoc(l.both, l.customerDocNo), l.assetCode ? cref.partNo[l.assetCode] : null)),
       L_ASSET: rows.map((l) => l.assetCode ?? ""), L_SKU: rows.map((l) => l.sku ?? ""), L_QTY: rows.map((l) => String(l.qty)), L_UNIT: rows.map((l) => l.unit), L_PRICE: rows.map((l) => money(l.unitPrice)), L_AMOUNT: rows.map((l) => money(l.amount)),
       SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), CURRENCY: o.currency, TOTAL: money(total),
       TOTAL_WORDS_TH: thaiAmount(total, o.currency), TOTAL_WORDS_EN: englishAmount(total, o.currency),
@@ -160,7 +162,7 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
       // does not repeat the customer's name from the top of the page
       const site = deliverTo(o.plant?.name, [c.name, c.nameLocal]);
       return { ...party, ...priced, L_DESC: rows.map((l, i) => descWithSku(priced.L_DESC[i], l.sku)), L_LEAD: rows.map((l) => leadCell(l.leadDays)), LEAD_TERMS: leadTerms(o.lines, o.assets.length > 0),
-        ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), CUSTOMER_REF: o.customerRef ?? "—", OUR_CONTACT: lines_(owner.name, owner.phone), PAYMENT_TERMS: terms, DELIVERABLE_DOCS: docs,
+        ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), CUSTOMER_REF: [o.customerRef, ...refLines(cref)].filter(Boolean).join("\n") || "—", OUR_CONTACT: lines_(owner.name, owner.phone), PAYMENT_TERMS: terms, DELIVERABLE_DOCS: docs,
         DELIVERY_TERMS: pj ? lines_(pj.name, `Delivered, installed and commissioned at ${o.plant?.name ?? c.name}${pj.dueDate ? `, by ${pj.dueDate}` : ""}`, `ส่งมอบ ติดตั้ง และทดสอบเดินเครื่อง ณ ${o.plant?.name ?? c.nameLocal ?? c.name}`) : tt ? lines_(incotermLine(tt), [tt.destPort, tt.destCountry].filter(Boolean).join(", ")) : lines_(site[0], site[1]),
         TO_PROCEED: `Please send your purchase order quoting ${o.no}.\nกรุณาส่งใบสั่งซื้อโดยอ้างอิงเลขที่ ${o.no}`,
         PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "", CUSTOMER_SIGNATORY: signHint };
@@ -168,7 +170,7 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
     if (want === "04") {
       const insp = await prisma.inspection.findFirst({ where: { serviceOrderId: o.id, draft: false }, orderBy: { inspectedAt: "desc" } });
       const owner = o.assignee ?? doc.createdBy;
-      return { ...party, ...equipment, ...priced, ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), REQUESTED_ON: d(o.reportedAt), SERVICE_KIND: KIND[o.kind] ?? o.kind, OUR_CONTACT: lines_(owner.name, owner.phone),
+      return { ...party, ...equipment, ...priced, ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), REQUESTED_ON: [d(o.reportedAt), ...refLines(cref)].join("\n"), SERVICE_KIND: KIND[o.kind] ?? o.kind, OUR_CONTACT: lines_(owner.name, owner.phone),
         SYMPTOM: lines_(o.reportedSymptom, o.reportedAlarm ? `Alarm  ${o.reportedAlarm}` : "") || "—", IMPACT: IMPACT[o.productionImpact ?? ""] ?? (o.productionImpact || "—"),
         FINDINGS: lines_(insp?.findings, insp?.probableCause ? `Probable cause: ${insp.probableCause}` : "") || "—", RECOMMENDATION: insp?.recommendation || "—",
         PAYMENT_TERMS: terms, WARRANTY: promise, DELIVERABLE_DOCS: docs,
@@ -325,7 +327,7 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const pl: Record<string, string> = { ...((ev.payload as Record<string, string> | null) ?? {}), fault: each("fault"), accessories: each("accessories"), condition: each("condition") };
       const photos = ((ev.attachments as { name: string }[] | null) ?? []).map((x) => x.name);
       return { template: "07", values: { ...common, ...party, ...equipmentRows(evs.map((e) => e.asset), o?.plant?.name),
-        RECEIVED_AT: `${d(ev.occurredAt)}  ${hm(ev.occurredAt)}`, JOB_NO: o?.no ?? "—", CUSTOMER_REF: o?.customerRef ?? "—", SENDER: pl.sender || "—",
+        RECEIVED_AT: `${d(ev.occurredAt)}  ${hm(ev.occurredAt)}`, JOB_NO: o?.no ?? "—", CUSTOMER_REF: [o?.customerRef, ...refLines({ requestNos: doc.customerRequestNo ? [doc.customerRequestNo] : [], inquiryNos: doc.customerInquiryNo ? [doc.customerInquiryNo] : [] })].filter(Boolean).join("\n") || "—", SENDER: pl.sender || "—",
         FAULT: pl.fault || o?.reportedSymptom || "—", ACCESSORIES: pl.accessories || NONE, CONDITION: pl.condition || "—", PHOTO_REFERENCES: lines_(pl.photoRefs, ...photos) || "—", HANDLING_RESTRICTIONS: pl.handlingRestrictions || NONE,
         RECEIVED_BY: ev.actor?.name ?? doc.createdBy.name, SENDER_SIGN: pl.sender || SIGN_HINT } };
     }
@@ -346,10 +348,11 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       // by its machine when exactly one quoted line names it; else by line number, and only when the wording is the same (a customer's PO may number its lines its own way)
       const docNoOf = (l: { poLineNo?: number; assetCode?: string; description: string }) => (l.assetCode && quoted.filter((q) => q.assetCode === l.assetCode).length === 1 ? quoted.find((q) => q.assetCode === l.assetCode)!.customerDocNo : null) ?? quoted.find((q) => l.poLineNo != null && q.lineNo === l.poLineNo && q.description === l.description)?.customerDocNo ?? null;
       const back = lines.filter((l) => l.kind === "RETURN");
-      return { template: "19", values: { ...common, ...party, ISSUE_DATE: d(dn.deliverOn), DELIVER_ON: d(dn.deliverOn), CUSTOMER_PO: o?.customerRef ?? "—", JOB_NO: o?.no ?? "—",
+      const cref = o ? await orderCustomerRefs(o.id) : { requestNos: [], inquiryNos: [], partNo: {} as Record<string, string> };
+      return { template: "19", values: { ...common, ...party, ISSUE_DATE: d(dn.deliverOn), DELIVER_ON: d(dn.deliverOn), CUSTOMER_PO: [o?.customerRef, ...refLines(cref)].filter(Boolean).join("\n") || "—", JOB_NO: o?.no ?? "—",
         DELIVER_TO: lines_(plant?.name, dn.address ?? plant?.address ?? o?.customer.addressLocal ?? o?.customer.addressEn) || "—", DRIVER: lines_(dn.driver?.name, dn.vehicle) || "—",
         // the repaired machine goes back on its PO line: the line names the machine with model and serial number
-        ...rowsOf(items, { L_NO: (l, i) => l.poLineNo ?? i + 1, L_DESC: (l) => withCustomerDoc(l.description, docNoOf(l)), L_REF: (l) => (l.assetCode ? machine(l.assetCode) : l.partSku ?? ""), L_QTY: (l) => l.delivered }, "Nothing delivered  ไม่มีรายการ"),
+        ...rowsOf(items, { L_NO: (l, i) => l.poLineNo ?? i + 1, L_DESC: (l) => withPartNo(withCustomerDoc(l.description, docNoOf(l)), l.assetCode ? cref.partNo[l.assetCode] : null), L_REF: (l) => (l.assetCode ? machine(l.assetCode) : l.partSku ?? ""), L_QTY: (l) => l.delivered }, "Nothing delivered  ไม่มีรายการ"),
         ...rowsOf(back, { L_R_NO: (_, i) => i + 1, L_R_ITEM: (l) => l.description, L_R_FROM: (l) => l.source ?? "", L_R_QTY: (l) => l.delivered }, "Nothing returned  ไม่มี"),
         REMARKS: dn.remark || "—", // an MD override of a mismatch is internal
         ACK_EN: unrepaired ? "Equipment returned unrepaired, complete with the accessories listed, in the condition received." : "Goods received complete and in good order, in the quantities stated.",
@@ -374,7 +377,8 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
     case "IV": {
       const iv = await prisma.invoice.findUniqueOrThrow({ where: { no }, include: { taxInvoice: true, receipts: true } });
       const c = o!.customer; const e = doc.entity;
-      const lines: TiLine[] = (iv.taxInvoice?.lines as TiLine[] | undefined) ?? (await invoiceRows(o!.id)).map((l) => ({ description: withCustomerDoc(l.grouped ? l.both : l.description, l.customerDocNo), descriptionLocal: l.grouped ? undefined : l.descriptionLocal ?? undefined, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice, amount: l.amount }));
+      const ivRef = await orderCustomerRefs(o!.id);
+      const lines: TiLine[] = (iv.taxInvoice?.lines as TiLine[] | undefined) ?? (await invoiceRows(o!.id)).map((l) => ({ description: withPartNo(withCustomerDoc(l.grouped ? l.both : l.description, l.customerDocNo), l.assetCode ? ivRef.partNo[l.assetCode] : null), descriptionLocal: l.grouped ? undefined : l.descriptionLocal ?? undefined, qty: l.qty, unit: l.unit, unitPrice: l.unitPrice, amount: l.amount }));
       const subtotal = iv.taxInvoice ? Number(iv.taxInvoice.subtotal) : round2(lines.reduce((s, l) => s + Number(l.amount), 0));
       const vatRate = iv.taxInvoice ? Number(iv.taxInvoice.vatRate) : Number(e.vatRate);
       const vat = iv.taxInvoice ? Number(iv.taxInvoice.vatAmount) : round2(subtotal * vatRate);
@@ -383,7 +387,7 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const whtRate = customerWhtRate(o!.mode); // 国内贸易卖货不扣 (朱总 2026-12-17)
       const wht = settled || !whtRate ? 0 : round2(subtotal * whtRate);
       const lf = tiLines(lines);
-      return { template: "21", values: { ...common, ISSUE_DATE: d(iv.issuedAt), DUE_DATE: d(iv.dueAt ?? addDays(iv.issuedAt, c.paymentTermDays)), TAX_INVOICE_NO: iv.taxInvoice?.no ?? "—", REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : ""].filter(Boolean).join("\n"),
+      return { template: "21", values: { ...common, ISSUE_DATE: d(iv.issuedAt), DUE_DATE: d(iv.dueAt ?? addDays(iv.issuedAt, c.paymentTermDays)), TAX_INVOICE_NO: iv.taxInvoice?.no ?? "—", REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : "", ...refLines(ivRef)].filter(Boolean).join("\n"),
         BILL_TO: c.name, BILL_BRANCH: [o!.plant?.name, c.branchCode ? `branch ${c.branchCode}` : ""].filter(Boolean).join(", "), BILL_ADDRESS: c.billingAddress ?? c.addressEn ?? c.addressLocal ?? "", CUSTOMER_TAX_ID: c.taxId ?? "", ATTN: "Accounts Payable",
         L_NO: lf.L_NO, L_DESC: lines.map((l) => l.descriptionEn ?? l.description ?? l.descriptionLocal ?? ""), L_QTY: lf.L_QTY, L_PRICE: lf.L_PRICE, L_AMOUNT: lf.L_AMOUNT,
         SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), INVOICE_TOTAL: money(total), SETTLED_TO_DATE: money(settled), WHT_LABEL: wht ? `${pctLabel(whtRate)} on ${money(subtotal)}` : "",

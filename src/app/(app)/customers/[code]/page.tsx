@@ -1,4 +1,5 @@
 import { Icon } from "@/components/Icon";
+import { inquiryPapers } from "@/server/er-refs";
 import { can, hasRole } from "@/lib/caps";
 import { fileSeg, shortName } from "@/lib/report-name";
 import { redirect } from "next/navigation";
@@ -149,8 +150,12 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   }
   const files = (c.files as { name: string; url: string; kind: string }[] | null) ?? [];
   // Historical inquiry files (decision 2026-11-08): every INQUIRY attachment on this customer's orders, newest first.
-  const inquiryFiles = !full ? [] : (await prisma.serviceOrder.findMany({ where: { customerId: c.id }, select: { no: true, reportedAt: true, attachments: true }, orderBy: { reportedAt: "desc" } }))
-    .flatMap((o) => (((o.attachments as { name: string; url: string; kind: string }[] | null) ?? []).filter((a) => a.kind === "INQUIRY").map((a) => ({ ...a, orderNo: o.no, at: o.reportedAt }))));
+  const orderFiles = !full ? [] : (await prisma.serviceOrder.findMany({ where: { customerId: c.id }, select: { no: true, reportedAt: true, attachments: true }, orderBy: { reportedAt: "desc" } }))
+    .flatMap((o) => (((o.attachments as { name: string; url: string; kind: string }[] | null) ?? []).filter((a) => a.kind === "INQUIRY").map((a) => ({ ...a, orderNo: o.no as string | null, erNo: null as string | null, by: undefined as string | undefined, at: o.reportedAt }))));
+  // 流程简化 第 1 步 (朱总 2026-12-19): papers filed with a receiving note are the customer's inquiry files too — with or without an order yet
+  const erEvents = !full ? [] : await prisma.assetEvent.findMany({ where: { type: "RECEIVED_WORKSHOP", sourceDocNo: { not: null }, asset: { customerId: c.id } }, orderBy: { occurredAt: "desc" }, take: 2000, select: { sourceDocNo: true, attachments: true, occurredAt: true, serviceOrder: { select: { no: true } } } });
+  const erFiles = inquiryPapers(erEvents).map((f) => { const e = erEvents.find((x) => x.sourceDocNo === f.erNo); return { name: f.name, url: f.url, kind: f.kind, orderNo: e?.serviceOrder?.no ?? null, erNo: f.erNo as string | null, by: f.by, at: f.at ? new Date(f.at) : e?.occurredAt ?? new Date() }; });
+  const inquiryFiles = [...orderFiles, ...erFiles.filter((f) => !orderFiles.some((o) => o.url === f.url))].sort((a, b) => b.at.getTime() - a.at.getTime());
   const statements = c.monthlyStatement && can.invoiceStatus(me0) ? await prisma.monthlyStatement.findMany({ where: { customerId: c.id }, orderBy: { issuedAt: "desc" }, take: 12, include: { _count: { select: { invoices: true } } } }) : [];
   const errorCode = error === "WRONG_PASSWORD" ? u("wrongPassword") : error;
   // 长期客户门户 (朱总 2026-12-02): the MD sets the door; the MD and the customer's own sales person open accounts
@@ -261,8 +266,8 @@ export default async function CustomerDetail({ params, searchParams }: { params:
         </Table>
       </Card>
       {full && <Card title={<>{u("inquiryHistory")} <Tag>{inquiryFiles.length}</Tag></>}>
-        {inquiryFiles.length ? <Table head={[t("date"), "QTTH", u("file")]}>
-          {inquiryFiles.map((f) => <tr key={f.url}><td>{localIso(f.at)!.slice(0, 10)}</td><td><Link href={`/service-orders/${f.orderNo}`} className="font-mono text-blue hover:underline">{f.orderNo}</Link></td><td><a href={f.url} target="_blank" className="text-blue hover:underline"><Icon name="doc" /> {f.name}</a></td></tr>)}
+        {inquiryFiles.length ? <Table head={[t("date"), "QTTH / ERTH", u("file")]}>
+          {inquiryFiles.map((f) => <tr key={f.url}><td>{localIso(f.at)!.slice(0, 10)}</td><td>{f.orderNo ? <Link href={`/service-orders/${f.orderNo}`} className="font-mono text-blue hover:underline">{f.orderNo}</Link> : null}{f.erNo ? <Link href={`/doc/${f.erNo}`} className="block font-mono text-blue hover:underline">{f.erNo}</Link> : null}</td><td><a href={f.url} target="_blank" className="text-blue hover:underline"><Icon name="doc" /> {f.name}</a>{f.by ? <span className="block text-xs text-navy/60">{f.by}</span> : null}</td></tr>)}
         </Table> : <p className="text-sm text-navy/60">{u("noInquiryFiles")}</p>}
       </Card>}
       {mine && statements.length > 0 && <Card title={u("statementsBl")}>

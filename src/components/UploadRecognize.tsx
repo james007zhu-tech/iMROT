@@ -76,6 +76,8 @@ export function UploadRecognize({ kind, formId, title, hint, initial = [], lineF
       const rowsWritten = lineFields ? Object.keys(j.fields as object).some((k) => Object.values(lineFields).some((p) => new RegExp(`^${p}\\d+$`).test(k))) : false;
       if (lineFields && Array.isArray(j.lines) && !rowsWritten) n += fillLines(formId, j.lines as Record<string, string>[], lineFields);
       numberPhotos(formId, [...atts, ...(j.attachments as Att[])]);
+      // a page with rows of its own (the ERTH's machines) places the read lines itself
+      document.getElementById(formId)?.dispatchEvent(new CustomEvent("dcit:recognized", { detail: { fields: j.fields, lines: j.lines ?? [], uncertain: [...uncertain], docKind: j.docKind, files: (j.attachments as Att[]).map((a) => a.name) } }));
       const checks = uncertain.size;
       const looked = Array.isArray(j.lookedUp) ? (j.lookedUp as string[]).length : 0; // company data found on the web, not on the paper
       const base = (n > 0 ? (checks ? t("filledNCheck", { n, c: checks }) : t("filledN", { n })) : t("nothingFound")) + (looked ? ` ${t("lookedUpN", { n: looked })}` : "");

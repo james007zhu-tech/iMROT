@@ -46,3 +46,13 @@ export function withCustomerDoc(desc: string, docNo: string | null | undefined):
   const no = (docNo ?? "").trim();
   return !no || squash(desc).includes(squash(no)) ? desc : `${desc}\nYour doc. no. ${no}`;
 }
+
+/** 客户料号 under the line of the machine it belongs to, on the papers the customer gets (朱总 2026-12-19) — once, and only when there is one. */
+export function withPartNo(desc: string, partNo: string | null | undefined): string {
+  const no = (partNo ?? "").trim();
+  return !no || squash(desc).includes(squash(no)) ? desc : `${desc}\nCustomer Part No. ${no}`;
+}
+/** The customer's request / inquiry numbers as extra lines of a reference cell; nothing when there are none. */
+export function refLines(refs: { requestNos: string[]; inquiryNos: string[] }): string[] {
+  return [...refs.requestNos.map((x) => `Request No. ${x}`), ...refs.inquiryNos.map((x) => `Inquiry No. ${x}`)];
+}

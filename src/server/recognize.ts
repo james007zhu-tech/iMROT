@@ -35,6 +35,7 @@ export async function pdfText(bytes: Buffer): Promise<string> {
 /** What each accepted docKind means, for the model's first decision. */
 const DOC_KIND_HINTS: Record<string, string> = {
   DBD: "DBD = หนังสือรับรอง company certificate from the Department of Business Development", PP20: "PP20 = ภ.พ.20 VAT registration", BILLING: "BILLING = the customer's own billing/invoice-to details", BANK_BOOK: "BANK_BOOK = the first page of a bank passbook, or a bank's account confirmation, showing the account name and number",
+  RECEIVING: "RECEIVING = a delivery slip, gate pass or hand-over sheet that came with the equipment",
   INQUIRY: "INQUIRY = the customer's request for quotation / inquiry (RFQ form, e-mail, LINE or chat message asking for a price or a repair)", PO: "PO = the customer's purchase order or work order", MESSAGE: "MESSAGE = a fault report or other message without a request for price",
   CV: "CV = résumé / curriculum vitae", PASSPORT: "PASSPORT = passport data page", ID_CARD: "ID_CARD = Thai national ID card", VISA: "VISA = visa sticker or stamp with permitted-to-stay date", WORK_PERMIT: "WORK_PERMIT = Thai work permit booklet or digital permit", CONTRACT: "CONTRACT = labour / employment contract", DEGREE: "DEGREE = diploma or transcript", CERTIFICATE: "CERTIFICATE = professional licence or training certificate",
 };
@@ -103,6 +104,8 @@ export async function recognizeDocuments(kind: RecognizeKind, files: RecognizeFi
     const fields = normalizeFields(raw);
     for (const k of Object.keys(fields)) if (/^p_/.test(k)) { const v = fields[k].trim().toLowerCase(); if (/^(yes|true|pass|ok|合格|是|ผ่าน)/.test(v)) fields[k] = "yes"; else if (/^(no|false|fail|不合格|否|ไม่ผ่าน)/.test(v)) fields[k] = "no"; else delete fields[k]; }
     const lines = normalizeLines(spec, r.lines);
+    // a customer part number that the paper's own text (when there is one) does not contain is not trusted as read
+    if (docText.length > 20) for (const l of lines) if (l.customerPartNo && !docText.replace(/[\s\-_.:/]/g, "").toUpperCase().includes(l.customerPartNo.replace(/[\s\-_.:/]/g, "").toUpperCase())) l.confidence = "0";
     const fileKinds = Array.isArray(r.fileKinds) && r.fileKinds.length === files.length ? r.fileKinds.map((k) => String(k ?? "").toUpperCase()) : undefined;
     // refused only when nothing that came is a paper this form takes: one accepted file among several keeps them all
     const rejected = !!spec.strict && !!spec.accept && !spec.accept.includes(String(r.docKind ?? "").toUpperCase()) && !fileKinds?.some((k) => spec.accept!.includes(k));

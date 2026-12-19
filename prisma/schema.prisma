@@ -722,6 +722,7 @@ model Asset {
   model               Model?      @relation(fields: [modelId], references: [id])
   serialNumber        String /// vendor's S/N verbatim — the true identity
   customerAssetNo     String? /// the customer's own tag, if any
+  customerPartNo      String? /// 客户料号 — the customer's part number for this machine; written back from the last ERTH (2026-12-19)
   customerId          String?
   customer            Customer?   @relation(fields: [customerId], references: [id])
   plantId             String?
@@ -1852,8 +1853,15 @@ model Document {
   pdfUrl         String?
   voidedAt       DateTime?
   voidReason     String?
+  /// ERTH (流程简化 第 1 步, 朱总 2026-12-19): the customer's own numbers for this intake — independent fields, to link
+  /// with the customer's systems later; never shown to suppliers
+  customerRequestNo String? /// 客户申请单号
+  customerInquiryNo String? /// 客户询价单号
+  refMeta           Json? /// how each was entered: { customerRequestNo: "typed" | "read", customerInquiryNo: …, by, at }
 
   @@index([type, issuedAt])
+  @@index([customerRequestNo])
+  @@index([customerInquiryNo])
 }
 
 // ───────────────────────── 历史单据 — what was written in the old system (简道云) ─────────────────────────

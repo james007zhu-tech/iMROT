@@ -1,4 +1,5 @@
 import { beforeAcceptance, earlyInvoice } from "@/lib/early-invoice";
+import { inquiryPapers, orderCustomerRefs } from "@/server/er-refs";
 import { SealMenu } from "@/components/SealMenu";
 import { missingCostLines } from "@/lib/margin";
 import { docTypeAllowed } from "@/server/scope";
@@ -204,7 +205,11 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   // Timeline: the order's events, one line per document/step even when several assets carry the same event.
   const seen = new Set<string>();
   const timeline = order.events.filter((e) => { const k = `${e.type}|${e.sourceDocNo}|${localIso(e.occurredAt)!.slice(0, 16)}`; if (seen.has(k)) return false; seen.add(k); return true; });
-  const atts = (order.attachments as { name: string; url: string; kind: string }[] | null) ?? [];
+  // 流程简化 第 1 步 (朱总 2026-12-19): the customer's numbers and inquiry papers of the receiving notes behind this order
+  const refs = await orderCustomerRefs(order.id);
+  const erPapers = inquiryPapers(await prisma.assetEvent.findMany({ where: { serviceOrderId: order.id, type: "RECEIVED_WORKSHOP" }, select: { sourceDocNo: true, attachments: true } }));
+  const own = (order.attachments as { name: string; url: string; kind: string }[] | null) ?? [];
+  const atts = [...own, ...erPapers.filter((p) => !own.some((a) => a.url === p.url))];
   const terms = order.tradeTerms as TradeTerms | null; // 国际贸易 only
   const exportLeft = terms ? exportCloseBlockers({ incoterm: terms.incoterm, shipped: order.deliveries.some((d) => d.status === "SIGNED" && d.shipping), unpaid: order.invoices.filter((i) => !i.paidAt && !i.cancelledAt).length, attachments: atts }) : [];
 
@@ -270,6 +275,9 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
               <Field label={t("asset")}><div className="space-y-2 rounded-md border bg-white px-2.5 py-2 text-sm">{order.assets.map((l) => <AssetTriple key={l.assetId} asset={l.asset} />)}</div></Field>
               <Field label={u("customerPlantLocation")}><Value>{order.customer.name}{order.plant ? ` · ${order.plant.code}` : ""}{order.assets[0]?.asset.location ? ` · ${order.assets[0].asset.location}` : ""}</Value></Field>
               <Field label={t("customerRef")}><Value className="font-mono">{order.customerRef ?? "—"}</Value></Field>
+              {refs.requestNos.length > 0 && <Field label={u("erRequestNo")}><Value className="font-mono">{refs.requestNos.join("、")}</Value></Field>}
+              {refs.inquiryNos.length > 0 && <Field label={u("erInquiryNo")}><Value className="font-mono">{refs.inquiryNos.join("、")}</Value></Field>}
+              {Object.keys(refs.partNo).length > 0 && <Field label={u("erPartNoPlain")}><Value>{order.assets.filter((l) => refs.partNo[l.asset.code]).map((l) => <span key={l.assetId} className="block"><span className="font-mono text-navy/70">{l.asset.code}</span> <b className="font-mono">{refs.partNo[l.asset.code]}</b></span>)}</Value></Field>}
             </Grid>
             <Field label={t("symptom")}><Value><FaultText>{order.reportedSymptom ?? "—"}{order.reportedAlarm ? ` · ${order.reportedAlarm}` : ""}</FaultText>{order.productionImpact ? <span className="ml-2 text-navy/80">· {["STOPPED", "DEGRADED", "NONE"].includes(order.productionImpact) ? u(`impact${order.productionImpact[0]}${order.productionImpact.slice(1).toLowerCase()}`) : order.productionImpact}</span> : null}</Value></Field>
             {atts.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{atts.map((a) => <a key={a.url} href={a.url} target="_blank" className="rounded-full border border-navy/35 bg-white px-2.5 py-0.5 font-semibold"><Icon name="doc" /> {["INQUIRY", "PO", "MESSAGE", "PAYMENT", "CUSTOMER_DN"].includes(a.kind) ? `${u(`kind_${a.kind}`)} · ` : ""}{a.name}</a>)}</div>}

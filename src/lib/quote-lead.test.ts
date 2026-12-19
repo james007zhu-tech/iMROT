@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc } from "./quote-lead";
+import { deliverTo, descWithSku, leadCell, leadTerms, withCustomerDoc, refLines, withPartNo } from "./quote-lead";
 
 describe("工期 on the quotation (朱总 2026-12-12)", () => {
   it("prints the days in both languages, a dash when none was written", () => {
@@ -39,5 +39,18 @@ describe("工期 on the quotation (朱总 2026-12-12)", () => {
     expect(withCustomerDoc("直流调速器维修 / DC drive repair\nABB DCS800-S02-1190-05-0", "CGSQ202608000245")).toBe("直流调速器维修 / DC drive repair\nABB DCS800-S02-1190-05-0\nYour doc. no. CGSQ202608000245");
     expect(withCustomerDoc("电机重绕 / Motor rewinding\nCGSQ202611000057 · ATH26120013", "CGSQ202611000057")).not.toContain("Your doc. no."); // already in the wording
     expect(withCustomerDoc("Repair", null)).toBe("Repair"); expect(withCustomerDoc("Repair", "  ")).toBe("Repair");
+  });
+});
+
+describe("客户料号 and the customer's numbers on the customer's papers", () => {
+  it("puts the part number under the line once, and nothing when there is none", () => {
+    expect(withPartNo("Repair of blower", "ZC-BL-300-017")).toBe("Repair of blower\nCustomer Part No. ZC-BL-300-017");
+    expect(withPartNo("Repair of blower ZC-BL-300-017", "ZC-BL-300-017")).toBe("Repair of blower ZC-BL-300-017");
+    expect(withPartNo("Repair of blower", "  ")).toBe("Repair of blower");
+    expect(withPartNo("Repair of blower", null)).toBe("Repair of blower");
+  });
+  it("lists request and inquiry numbers as lines of their own; none gives no line", () => {
+    expect(refLines({ requestNos: ["SQ1"], inquiryNos: ["XJ1", "XJ2"] })).toEqual(["Request No. SQ1", "Inquiry No. XJ1", "Inquiry No. XJ2"]);
+    expect(refLines({ requestNos: [], inquiryNos: [] })).toEqual([]);
   });
 });

@@ -628,7 +628,7 @@ export const ReceiveInput = z.object({
   serialChecked: z.boolean().optional(), /// the receiver compared the serial number on the machine with the ATH
   photoRefs: z.string().optional(),
   handlingRestrictions: z.string().optional(),
-  attachments: z.array(z.object({ name: z.string(), url: z.string(), kind: z.string().optional() })).optional(),
+  attachments: z.array(z.object({ name: z.string(), url: z.string(), kind: z.string().optional(), by: z.string().optional(), at: z.string().optional() })).optional(),
 });
 
 /**

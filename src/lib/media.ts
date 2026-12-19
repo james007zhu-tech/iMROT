@@ -1,5 +1,5 @@
 /** A file kept with a record: a photo, a video, or a paper. `own` marks a file that belongs to ONE machine of a multi-machine document. */
-export type Att = { name: string; url: string; kind?: string; own?: boolean };
+export type Att = { name: string; url: string; kind?: string; own?: boolean; /** who filed it and when (papers that are kept for good — the customer's inquiry files) */ by?: string; at?: string };
 export type MediaKind = "image" | "video" | "file";
 const ext = (u: string) => (/\.([a-z0-9]{1,6})(?:\?.*)?$/i.exec(u)?.[1] ?? "").toLowerCase();
 export const mediaKindOf = (u: string): MediaKind => { const e = ext(u); return ["mp4", "mov", "m4v"].includes(e) ? "video" : ["jpg", "jpeg", "png", "webp", "gif", "heic"].includes(e) ? "image" : "file"; };

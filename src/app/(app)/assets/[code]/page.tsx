@@ -1,4 +1,5 @@
 import { partHref } from "@/lib/part-href";
+import { setCustomerPartNo } from "@/server/er-refs";
 import { can, hasRole, isApprover, stripMoney, isFinDocNo } from "@/lib/caps";
 import { docTypeAllowed } from "@/server/scope";
 import { localIso } from "@/lib/dates";
@@ -76,6 +77,10 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
   async function relink(docNo: string, f: FormData) {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); await relinkDoc({ docNo, orderNo: String(f.get("order") || "") || null, actorCode: me.code }); return docNo; }, back);
+  }
+  async function partNo(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); await setCustomerPartNo({ assetCode: code, actorCode: me.code, customerPartNo: String(f.get("customerPartNo") || "") }); return "saved"; }, back);
   }
   async function transfer(f: FormData) {
     "use server";
@@ -157,6 +162,8 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
           <Field label={t("customer")} value={asset.customer ? <Link className="text-blue underline" href={`/customers/${asset.customer.code}`}>{asset.customer.name}</Link> : undefined} />
           <Field label={t("plant")} value={asset.plant?.name} />
           <Field label={t("location")} value={asset.location} />
+          <Field label={t("customerAssetNo")} value={asset.customerAssetNo} />
+          <Field label={u("erPartNoPlain")} value={asset.customerPartNo ? <span className="font-mono">{asset.customerPartNo}</span> : undefined} />
           <Field label={t("responsible")} value={asset.responsible ? `${asset.responsible.name} (${asset.responsible.code})` : undefined} />
           <Field label={t("installedAt")} value={fmt(asset.installedAt)} />
         </div>
@@ -224,6 +231,13 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
             <select name="plantId" defaultValue={asset.plantId ?? ""} className={input}><option value="">{t("plant")}</option>{customers.flatMap((c) => c.plants.map((p) => <option key={p.id} value={p.id}>{c.code} · {p.name}</option>))}</select>
             <input name="location" defaultValue={asset.location ?? ""} placeholder={t("location")} className={input} />
             <input name="note" placeholder={t("note")} className={input} />
+            <button className="rounded border px-3 py-1 text-sm">{t("save")}</button>
+          </form>
+        </Section>
+        <Section title={u("erPartNoPlain")}>
+          <form action={partNo} className="space-y-1">
+            <input name="customerPartNo" defaultValue={asset.customerPartNo ?? ""} maxLength={80} className={`${input} font-mono`} />
+            <p className="text-xs text-navy/60">{u("erPartNoFile")}</p>
             <button className="rounded border px-3 py-1 text-sm">{t("save")}</button>
           </form>
         </Section>
