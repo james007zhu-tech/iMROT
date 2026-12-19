@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { assetBySerial, normSerial } from "@/server/asset-first";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { looksLikeSerial } from "@/lib/asset-pick";
@@ -17,6 +18,12 @@ export async function AssetPick({ to, param, multi, q, title, hint }: { to: stri
     orderBy: { createdAt: "desc" }, take: 30,
     include: { customer: { select: { name: true } }, model: { include: { series: { include: { brand: true } } } }, orderLinks: { where: { serviceOrder: { status: { notIn: ["CLOSED", "CANCELLED"] } } }, select: { serviceOrder: { select: { no: true } } }, take: 1 } },
   });
+  // 按序列号匹配，不分大小写和空格 (流程简化 §2.1): a serial number typed with other spacing or case still finds its machine
+  if (q && looksLikeSerial(q) && !rows.some((r) => normSerial(r.serialNumber) === normSerial(q))) {
+    const twin = await assetBySerial(prisma, q);
+    const hit = twin && await prisma.asset.findFirst({ where: { id: twin.id, status: { not: "RETIRED" } }, include: { customer: { select: { name: true } }, model: { include: { series: { include: { brand: true } } } }, orderLinks: { where: { serviceOrder: { status: { notIn: ["CLOSED", "CANCELLED"] } } }, select: { serviceOrder: { select: { no: true } } }, take: 1 } } });
+    if (hit) rows.unshift(hit);
+  }
   const self = to.split("?")[0];
   const newHref = `/assets/new?next=${encodeURIComponent(to)}&param=${param}${q && looksLikeSerial(q) ? `&serial=${encodeURIComponent(q)}` : ""}`;
   return (

@@ -60,7 +60,8 @@
     "flow": "Flow",
     "candidates": "Talent pool",
     "portalDesk": "Portal requests",
-    "seals": "Company stamp · sealed papers"
+    "seals": "Company stamp · sealed papers",
+    "routing": "Repair routing"
   },
   "assetStatus": {
     "ONBOARDED": "Onboarded",
@@ -3872,7 +3873,44 @@
     "erFiled": "Customer inquiry papers (originals on file)",
     "erFiledNote": "Papers are only added, never removed. If one is wrong, upload the right one in the box on top.",
     "erPartNoPlain": "Customer part No.",
-    "erPartNoFile": "Updated whenever a receiving note is saved; can also be changed here"
+    "erPartNoFile": "Updated whenever a receiving note is saved; can also be changed here",
+    "rtTitle": "Who repairs it (the system's judgement by machine type — you may change it)",
+    "rtSelf": "Our own repair",
+    "rtPartner": "Partner repair",
+    "rtSystem": "system",
+    "rtPickPartner": "Partner",
+    "rtNoPartner": "No partner yet — purchasing will choose",
+    "rtWhy": "Different from the system's judgement — choose why",
+    "rtNote": "Note (required for “Other”)",
+    "rtPhotos": "A machine for a partner needs its photos below (nameplate, overview): they go with it to the partner",
+    "rtReason_CUSTOMER_ASKED": "The customer asked for it",
+    "rtReason_WE_CAN": "We can repair this one ourselves",
+    "rtReason_WE_CANNOT": "We cannot repair it / no equipment",
+    "rtReason_PARTNER_BUSY": "The partner has no capacity",
+    "rtReason_OTHER": "Other (write a note)",
+    "rtUnrouted": "{n} machine(s) of this note have not moved on. Choose who repairs each below and save: the system writes the inspection or the partner inquiry.",
+    "rtPageTitle": "Repair routing and repair lead",
+    "rtTableTitle": "Machine type → our own repair or a partner → default partner",
+    "rtTableHint": "When a receiving note is saved the system routes each machine by this table and writes the inspection or the partner inquiry. The receiver may change it on the note, with a reason. Partner repair without a default partner: the inquiry is written and purchasing chooses.",
+    "rtBuiltIn": "built-in default",
+    "rtDiffers": "differs from the built-in default ({way})",
+    "rtLeadTitle": "Repair lead",
+    "rtLeadHint": "The inspection the system opens for our own repairs goes to the repair lead. Several may be set; the first on the list gets it.",
+    "rtLeadNone": "No repair lead is set: for our own repairs only the order is opened, no inspection is written.",
+    "rtLeadAdd": "Make repair lead",
+    "rtLeadRemove": "Remove",
+    "rtWaitTitle": "Partner",
+    "rtWaitTag": "partner to be chosen",
+    "rtWaitHint": "This partner inquiry was written by the system when the machine came in; this machine type has no default partner yet. Once chosen, it shows in that partner's portal.",
+    "rtWaitGo": "Choose and send to the portal",
+    "customerAddHint": "Tap to search. Not listed: type the company name and tap “Add” — a customer with the name only is opened; tax ID and address follow later",
+    "rmTypeTable": "{type}: partner repair by the routing table",
+    "err_ROUTE_NEEDS_REASON": "{detail}: the way differs from the system's judgement — choose a reason",
+    "err_ROUTE_NEEDS_NOTE": "{detail}: reason “Other” needs a note",
+    "err_ROUTE_PARTNER_NEEDS_PHOTO": "{detail} is for a partner: add its photos (nameplate, overview) in its box first, then save",
+    "err_PARTNER_ALREADY_SET": "{detail} already has its partner",
+    "err_PARTNER_PICK_CLOSED": "{detail} is closed; no partner can be chosen",
+    "err_ROUTE_NEEDS_ERTH": "These machines have no receiving note yet"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -3989,7 +4027,8 @@
     "permissions": "Who may see and do what by role (including what the AI may do on their behalf). Today the rules follow the role in the employee file.",
     "dictionary": "All codes and option lists in one place: brands, equipment categories, units, business types, document prefixes. Brands and series are kept under Product series for now.",
     "payroll": "Monthly payroll computed automatically: pay terms, the month's overtime and the performance result give gross pay; social security (SSO) and withholding tax (PND1) are deducted; the MD approves; payslips and filing summaries follow. Pay terms are in the employee files and overtime under Overtime for now.",
-    "seals": "The company stamp, and the record of every paper exported with signatures and the stamp."
+    "seals": "The company stamp, and the record of every paper exported with signatures and the stamp.",
+    "routing": "Which machine types we repair ourselves or send to a partner, the default partner, and who the inspections go to."
   },
   "msg": {
     "title": "Messages",
@@ -4839,7 +4878,13 @@
       "PLAN_PARTNER": "{n} motor(s) go to partner repair: a partner repair order and an inquiry (PRTH, nothing of the customer on it) for {partner}; the hand-over is entered on that inquiry when the machines go",
       "PLAN_REPAIR": "{n} machine(s) repaired by us: a repair order assigned to the best-placed engineer",
       "LABEL_INTERNAL": "{n} machine(s) carry a DCiT internal number: print the label now and put it on the machine",
-      "CUSTOMER_GUESSED": "I took the customer you named to be {who}. Press “change” if that is wrong"
+      "CUSTOMER_GUESSED": "I took the customer you named to be {who}. Press “change” if that is wrong",
+      "ROUTE_DONE_SELF": "Our own repair: order {order} opened, inspection {inth} is with the repair lead {lead}",
+      "ROUTE_DONE_SELF_NOLEAD": "Our own repair: order {order} opened. No repair lead is set yet, so no inspection was written — the MD sets one on the routing page",
+      "ROUTE_DONE_PARTNER": "Partner repair: order {order} opened, inquiry {prth} is in {partner}'s portal",
+      "ROUTE_DONE_WAIT": "Partner repair: order {order} opened, inquiry {prth} waits for purchasing to choose the partner",
+      "ROUTE_NEEDS_PHOTO": "{code} is for a partner but the receiving note has no photos of it. Open the note, add the photos and save — it then moves on",
+      "ROUTE_FAILED": "The machines have not moved on ({why}). Open the receiving note"
     },
     "b": {
       "UPDATE_SUPPLIER": "Add to the supplier file",
@@ -4870,7 +4915,9 @@
       "ROUTE_PARTNER": "Open partner order and inquiry",
       "ROUTE_REPAIR": "Open the repair order",
       "ADVANCE_BATCH": "Do it all",
-      "PRINT_LABEL": "Print label {no}"
+      "PRINT_LABEL": "Print label {no}",
+      "OPEN_ERTH": "Open receiving note {no}",
+      "OPEN_PRTH": "Open inquiry {no}"
     },
     "done": {
       "UPDATE_SUPPLIER": "Added to the supplier file",

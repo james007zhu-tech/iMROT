@@ -12,6 +12,9 @@ import { Card, Field, Grid, inputCls } from "@/components/ui";
 import { customerPersonName } from "@/server/contacts";
 import { INQUIRY_KINDS, inquiryPapers, saveErRefs } from "@/server/er-refs";
 import { ErRefMatcher, RefInput } from "@/components/ErRefs";
+import { RouteChoice } from "@/components/RouteChoice";
+import { checkChoices, choicesFrom, proposeRoutes, routeIntake } from "@/server/intake-route";
+import { ROUTE_REASONS } from "@/lib/routing";
 import { StepPage, atts, str, type StepSubject } from "../service-orders/[no]/_shell";
 
 /**
@@ -44,6 +47,14 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   const senders = [...new Map([...people.map((c) => [c.name, c.title ? `${c.name} · ${c.title}` : c.name] as const), ...(head.sender && !people.some((c) => c.name === head.sender) ? [[head.sender, head.sender] as const] : [])]).entries()];
   const filed = inquiryPapers(evs.map((e) => ({ sourceDocNo: issued?.no ?? null, attachments: e.attachments }))); // the customer's inquiry papers: kept for good, only added to
   const refLabels = { checked: u("erChecked"), readOk: u("erReadOk") };
+  // 流程简化 第 2 步 (朱总 2026-12-19): a note written before any order routes its machines itself — 自修 → INTH for the
+  // 维修主管, 合作维修 → PRTH for the partner. The table's judgement is shown per machine; the receiver may change it.
+  const routing = !no;
+  const proposals = routing ? await proposeRoutes(subject.assets.map((l) => ({ code: l.asset.code, type: l.asset.type }))) : [];
+  const partners = routing ? await prisma.supplier.findMany({ where: { isPartner: true, active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
+  const unrouted = issued && routing ? evs.filter((e) => !e.serviceOrder).map((e) => e.assetId) : [];
+  const routeLabels = { title: u("rtTitle"), self: u("rtSelf"), partner: u("rtPartner"), system: u("rtSystem"), pickPartner: u("rtPickPartner"), noPartner: u("rtNoPartner"), why: u("rtWhy"), note: u("rtNote"), photos: u("rtPhotos") };
+  const routeReasons = ROUTE_REASONS.map((v) => ({ v, l: u(`rtReason_${v}`) }));
   const state = issued ? await editState(await currentEmployee(), "ER", issued.serviceOrder) : null;
   const ro = !!issued && !state!.editable, editNo = issued?.no;
   const self = issued ? `${self0}${self0.includes("?") ? "&" : "?"}doc=${issued.no}` : self0;
@@ -59,21 +70,31 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
       if (editNo) { // an issued ERTH: only what it says is corrected
         await amendReceiving({ no: editNo, actorCode: me.code, sender: await customerPersonName(customerId, str(f, "sender")), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), items: codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })), attachments: stamped(atts(f), me.name) });
         await saveErRefs({ docNo: editNo, actorId: me.id, actorName: me.name, customerRequestNo: str(f, "customerRequestNo"), customerInquiryNo: str(f, "customerInquiryNo"), partNos: Object.fromEntries(codes.map((c, i) => [c, str(f, key("customerPartNo", i))])), read: readOf(f) });
+        // an earlier note whose machines no order has taken: saved with the ways chosen, it routes them now
+        const ways = choicesFrom(f, codes, key);
+        if (!no && Object.keys(ways).length) { const { routed } = await routeIntake({ erNo: editNo, actorCode: me.code, choices: ways }); if (routed.length) return { ok: [editNo, ...routed.flatMap((r) => [r.orderNo, ...r.inth, r.prth].filter(Boolean))].join(" · "), to: self }; }
         return { ok: editNo, to: self };
       }
       const picked = f.getAll("assetCode").map(String);
       const items = codes.map((assetCode, i) => ({ assetCode, accessories: str(f, key("accessories", i)), condition: str(f, key("condition", i)), fault: str(f, key("fault", i)), serialChecked: f.get(key("serialChecked", i)) === "on", attachments: mediaOf(f.get(key("mphotos", i)), "ER_PHOTO") })).filter((x) => picked.includes(x.assetCode));
       const unchecked = items.find((x) => !x.serialChecked);
       if (unchecked) throw new Error(`SERIAL_NOT_CHECKED:${unchecked.assetCode}`);
+      // the way each machine goes is checked before the note is written (a reason for going against the table; photos for a partner)
+      const choices = !no ? choicesFrom(f, codes, key) : {};
+      if (!no) await checkChoices(items.map((x) => ({ code: x.assetCode, type: order.assets.find((l) => l.asset.code === x.assetCode)!.asset.type, photos: x.attachments.length })), choices);
       const ev = await receiveEquipment({ serviceOrderNo: no, items, actorCode: me.code, receivedAt: str(f, "receivedAt") ? new Date(str(f, "receivedAt")!) : undefined, sender: await customerPersonName(customerId, str(f, "sender")), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), attachments: stamped(atts(f), me.name) });
       if (ev.sourceDocNo) await saveErRefs({ docNo: ev.sourceDocNo, actorId: me.id, actorName: me.name, customerRequestNo: str(f, "customerRequestNo"), customerInquiryNo: str(f, "customerInquiryNo"), partNos: Object.fromEntries(items.map((x) => [x.assetCode, str(f, key("customerPartNo", codes.indexOf(x.assetCode)))])), read: readOf(f) });
-      // 朱总 2026-12-19: a receiving note written before any order leads straight on — its own page, with 开业务单 on top
-      return { ok: ev.sourceDocNo ?? "ERTH", to: !no && ev.sourceDocNo ? `${self0}${self0.includes("?") ? "&" : "?"}doc=${ev.sourceDocNo}` : home };
+      // 流程简化 第 2 步: the note is written — its machines go on by themselves (INTH for the 维修主管, PRTH for the partner)
+      if (!no && ev.sourceDocNo) {
+        const { routed } = await routeIntake({ erNo: ev.sourceDocNo, actorCode: me.code, choices });
+        return { ok: [ev.sourceDocNo, ...routed.flatMap((r) => [r.orderNo, ...r.inth, r.prth].filter(Boolean))].join(" · "), to: `${self0}${self0.includes("?") ? "&" : "?"}doc=${ev.sourceDocNo}` };
+      }
+      return { ok: ev.sourceDocNo ?? "ERTH", to: home };
     }, self);
   }
   return (
     <StepPage order={order} title={issued ? <>{u("doc_ERTH")} <span className="font-mono">{issued.no}</span></> : u("step_receive")} error={error} ok={ok} here={issued ? [issued.no] : undefined} kind={ro ? undefined : "receive"} brief={!issued} uploadTitle={u("upReceiveTitle")} uploadHint={u("upReceiveHint")}
-      saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined} extraActions={issued ? <>{loose.length > 0 && <a href={`/service-orders/new?erth=${issued.no}`} className="inline-flex min-h-10 items-center rounded-lg bg-blue px-4 text-sm font-bold text-white">{u("erOpenOrder", { n: loose.length })}</a>}<a href={`/api/documents/${issued.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a></> : undefined}>
+      saveLabel={issued ? (ro ? "" : u("saveChanges")) : u("saveAndReport")} notice={issued ? u(state!.why, { no: issued.no }) : undefined} extraActions={issued ? <><a href={`/api/documents/${issued.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a></> : undefined}>
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("receiving")}>
           <Grid>
@@ -100,6 +121,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
             {issued && <p className="mb-3 text-sm">S/N <b className="font-mono">{l.asset.serialNumber}</b>{orderOf(l.assetId) ? <> · {u("erOrder")} <a href={`/service-orders/${orderOf(l.assetId)}`} className="font-mono font-semibold text-blue hover:underline">{orderOf(l.assetId)}</a></> : <span className="text-navy/55"> · {u("erNoOrder")}</span>}</p>}
             {!issued && order.assets.length > 1 && <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" name="assetCode" value={l.asset.code} defaultChecked className="h-4 w-4" />{u("receiveThis")}</label>}
             {order.assets.length === 1 && <input type="hidden" name="assetCode" value={l.asset.code} />}
+            {routing && (!issued || unrouted.includes(l.assetId)) && (() => { const p = proposals.find((x) => x.code === l.asset.code)!; return <RouteChoice names={{ mode: key("route", i), partner: key("routePartner", i), reason: key("routeReason", i), note: key("routeNote", i) }} def={{ mode: p.mode, partnerId: p.partnerId, partnerName: p.partnerName }} partners={partners} reasons={routeReasons} labels={routeLabels} />; })()}
             <div className="mb-3"><Field label={`${u("erPartNo")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><RefInput name={key("customerPartNo", i)} defaultValue={(issued ? said(l.assetId).customerPartNo : null) ?? l.asset.customerPartNo ?? ""} className={inputCls} labels={refLabels} />{!issued && l.asset.customerPartNo ? <span className="text-xs text-navy/60">{u("erPartNoKnown")}</span> : null}</Field></div>
             <Grid cols={2}>
               <Field label={`${u("accessoriesList")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} required><textarea name={key("accessories", i)} required rows={4} placeholder={u("accessoriesPh")} defaultValue={issued ? said(l.assetId).accessories ?? "" : undefined} className={inputCls} /></Field>
@@ -109,6 +131,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
             <div className="mt-3"><MediaBox name={key("mphotos", i)} kept={issued ? ownOf(l.assetId) : []} title={`${u("erMachineMedia")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} hint={u("erMachineMediaHint")} prefix="er" readOnly={ro} /></div>
           </Card>
         ))}
+        {unrouted.length > 0 && !ro && <p className="rounded-xl border border-[#E6A23C] bg-[#FFF8EC] px-4 py-3 text-sm text-[#8A5200]">{u("rtUnrouted", { n: unrouted.length })}</p>}
         {!ro && <ErRefMatcher formId="f" machines={order.assets.map((l, i) => ({ code: l.asset.code, serial: l.asset.serialNumber, model: l.asset.model?.code ?? "", field: key("customerPartNo", i) }))} labels={{ bySerial: u("erReadBySerial", { file: "{file}" }), byModel: u("erReadByModel"), differs: u("erReadDiffers", { old: "{old}" }), unclear: u("erReadUnclear"), headDoubt: u("erReadHeadDoubt"), left: u("erLeft", { n: "{n}" }), pick: u("erLeftPick"), notThis: u("erLeftDrop"), says: u("erLeftSays", { text: "{text}" }) }} />}
         <span hidden>{t("asset")}</span>
         {issued && filed.length > 0 && <Card title={u("erFiled")}>

@@ -195,6 +195,8 @@ model Employee {
   agentPausedAt      DateTime?
   agentPauseNote     String?
   agentOffReason     String?
+  /// 维修主管 (流程简化 第 2 步, 朱总 2026-12-19): the INTH the system opens when a machine comes in goes to this person; set by the MD, not a name in the code
+  repairLead         Boolean @default(false)
   auditLogs          AuditLog[]
   deliveries         DeliveryNote[]
   marginApprovals    ServiceOrder[]         @relation("MarginApprover")
@@ -1287,6 +1289,7 @@ enum StockKind {
 
 /// Suppliers — master data numbered like customers: STH + YYMM + 3-digit serial (decided 2026-11-08).
 model Supplier {
+  routingRules RepairRoutingRule[]
   id           String              @id @default(cuid())
   code         String?             @unique /// STH2611001 — optional only so databases with suppliers from before 2026-11-08 can upgrade; db:seed numbers them, new ones always get one
   entityId     String?
@@ -2639,4 +2642,16 @@ model PageVisit {
 
   @@unique([day, employeeId, path])
   @@index([day])
+}
+
+
+/// 设备类别 → 默认维修方式 → 默认合作伙伴 (流程简化 §2.3, 朱总 2026-12-19). One row per machine type; the MD changes it.
+/// A type without a row follows the built-in default (src/lib/routing.ts: motors to a partner, the rest ours).
+model RepairRoutingRule {
+  assetType  AssetType @id
+  mode       String /// SELF | PARTNER
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  updatedBy  String?
+  updatedAt  DateTime  @updatedAt
 }

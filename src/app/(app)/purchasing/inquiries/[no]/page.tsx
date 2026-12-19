@@ -1,4 +1,6 @@
 import { can } from "@/lib/caps";
+import { hasRole } from "@/lib/caps";
+import { choosePartner } from "@/server/intake-route";
 import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -70,6 +72,10 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
     }, `/purchasing/inquiries/${no}`);
   }
 
+  async function pickPartner(f: FormData) {
+    "use server";
+    await guarded(async () => { const a = await currentEmployee(); await choosePartner({ prNo: no, actorCode: a.code, supplierId: String(f.get("supplierId") ?? "") }); return "saved"; }, `/purchasing/inquiries/${no}`);
+  }
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/purchasing/inquiries", label: u("inquiries") }} title={<span className="font-mono">{inq.no}</span>} badge={<><Tag hot={inq.status === "OPEN"}>{ts(inq.status)}</Tag>{sub && <Tag>{u("partnerRepair")}</Tag>}</>}
@@ -82,6 +88,14 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
           {seeCost && inq.status === "COMPARED" && inq.orders.length === 0 && !inq.serviceOrder?.lockedAt ? <form action={raisePo}><button className={btnBlue}>{u("raisePo")} →</button></form> : null}
         </>} />
       {inq.serviceOrder?.no && <OrderChain no={inq.serviceOrder?.no} here={[inq.no]} />}
+      {/* 待选合作伙伴 (流程简化 §2.3, 朱总 2026-12-19): written at intake with no partner known — purchasing names one, it then shows in that partner's portal */}
+      {sub && !inq.supplierId && ["OPEN", "COMPARED"].includes(inq.status) && <Card title={<>{u("rtWaitTitle")} <Tag hot>{u("rtWaitTag")}</Tag></>} accent>
+        <p className="text-sm text-navy/80">{u("rtWaitHint")}</p>
+        {hasRole(me, "MD", "PURCHASING", "SALES") && <form action={pickPartner} className="flex flex-wrap items-center gap-2">
+          <select name="supplierId" required aria-label={u("rtPickPartner")} className={`${inputCls} max-w-md`}><option value="">—</option>{suppliers.filter((x) => x.isPartner).map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}</select>
+          <button className={btnBlue}>{u("rtWaitGo")}</button>
+        </form>}
+      </Card>}
       <Flash ok={ok} error={error} />
       {inq.handover && (() => { const h = inq.handover as unknown as Handover; const back = new Set((h.returned ?? []).map((b) => b.assetCode)); return (
         <Card title={u("handoverOf", { no: inq.no })}>

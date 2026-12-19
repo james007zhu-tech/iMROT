@@ -30,8 +30,9 @@ export async function repairModeHint(input: { assetIds: string[]; symptom?: stri
     prisma.employee.count({ where: { active: true, kind: "CARBON", OR: [{ role: "ENGINEER" }, { extraRoles: { has: "ENGINEER" } }] } }),
     prisma.serviceOrder.count({ where: { mode: "REPAIR", status: { in: [...OPEN] } } }),
   ]);
+  const table = Object.fromEntries(Object.entries(await (await import("@/server/intake-route")).routingTable()).map(([t, r]) => [t, r.mode]));
   return suggestRepairMode({
-    types, symptom: input.symptom,
+    types, symptom: input.symptom, table,
     history: { repair: past.filter((p) => p.mode === "REPAIR").length, partner: past.filter((p) => p.mode === "PARTNER_REPAIR").length },
     partners: partners.map((p) => p.name),
     load: engineers ? open / engineers : null,

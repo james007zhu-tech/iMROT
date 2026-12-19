@@ -26,13 +26,17 @@ export function suggestRepairMode(input: {
   partners?: string[];
   /** open repair jobs per in-house engineer, on average */
   load?: number | null;
+  /** the MD's table, machine type → SELF | PARTNER (流程简化 §2.3): when given it replaces the built-in lists below — one table for the ERTH and for this hint */
+  table?: Record<string, "SELF" | "PARTNER">;
 }): Hint {
   const why: Why[] = [];
   const types = [...new Set(input.types)];
   let partner = 0, ours = 0;
   for (const t of types) {
-    if (PARTNERS.has(t)) { partner += 3; why.push({ k: `rmType_${t}` }); }
-    else if (OURS.has(t)) { ours += 2; why.push({ k: "rmTypeOurs", p: { type: t } }); }
+    const toPartner = input.table ? input.table[t] === "PARTNER" : PARTNERS.has(t);
+    const toUs = input.table ? input.table[t] === "SELF" && t !== "DRIVE_TRAIN" && t !== "OTHER" : OURS.has(t);
+    if (toPartner) { partner += 3; why.push(t === "MOTOR" ? { k: "rmType_MOTOR" } : { k: "rmTypeTable", p: { type: t } }); }
+    else if (toUs) { ours += 2; why.push({ k: "rmTypeOurs", p: { type: t } }); }
   }
   const out = input.symptom?.match(SENT_OUT)?.[0];
   if (out) { partner += 3; why.push({ k: "rmWords", p: { word: out.trim() } }); }

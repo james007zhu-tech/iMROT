@@ -151,3 +151,24 @@ export async function moveCustomerFile(input: { code: string; actorCode: string;
     await audit(actor.id, "CUSTOMER_FILE_MOVE", c.code, { file: f.name, from: f.kind, to: input.kind }, tx);
   });
 }
+
+
+/**
+ * 在收货时当场建客户 (流程简化 §2.1, 朱总 2026-12-19: "没有 CTH：在 ERTH 页面内新建 CTH（最少填：公司名、税号可后补），建完回到 ERTH
+ * 继续"). Only the name is needed; the record says it was opened at intake so that Sales completes it (tax ID, address,
+ * contacts) on the customer page. A customer of the same name is used instead of a second one. MD, Sales, Engineer.
+ */
+export async function createCustomerAtIntake(input: { actorCode: string; name: string }): Promise<{ id: string; code: string; name: string; existed: boolean }> {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
+  const name = input.name.trim().replace(/\s+/g, " ").slice(0, 160);
+  if (name.length < 2) throw new Error("INVALID_INPUT:customerName");
+  const same = await prisma.customer.findFirst({ where: { OR: [{ name: { equals: name, mode: "insensitive" } }, { nameLocal: { equals: name, mode: "insensitive" } }] }, select: { id: true, code: true, name: true } });
+  if (same) return { ...same, existed: true };
+  return prisma.$transaction(async (tx) => {
+    const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: actor.code, entityId: actor.entityId });
+    const c = await tx.customer.create({ data: { code, entityId: actor.entityId, name, nameLocal: name, salesId: hasRole(actor, "SALES") && !hasRole(actor, "MD") ? actor.id : undefined, notes: "opened at intake (ERTH) — tax ID, address and contacts to be completed", files: [] } });
+    await audit(actor.id, "CUSTOMER_CREATE", code, { atIntake: true }, tx);
+    return { id: c.id, code: c.code, name: c.name, existed: false };
+  });
+}

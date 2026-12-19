@@ -22,7 +22,7 @@ export const NAV: NavGroup[] = [
   { key: "fin", items: [{ key: "ledger", href: "/finance" }, doc("paymentVouchers", "PV"), doc("statements", "BL"), { key: "cashPlan", href: "/finance/cash-plan" }, { key: "finReports", href: "/finance/reports" }, { key: "fxRates", href: "/finance/fx" }, { key: "expenses", href: "/finance/expenses" }] },
   { key: "to", items: [doc("proforma", "PF"), { key: "billing", href: "/tax?doc=iv" }, { key: "taxInvoices", href: "/tax?doc=ti" }, { key: "receipts", href: "/tax?doc=rc" }, doc("creditNotes", "CN"), { key: "wht", href: "/tax/wht" }] },
   { key: "opd", items: [{ key: "talent", href: "/people" }, { key: "candidates", href: "/people/talent" }, { key: "overtime", href: "/people/overtime" }, { key: "leave", href: "/people/leave" }, { key: "payroll", href: "/people/payroll" }, { key: "training", href: "/people/training" }] },
-  { key: "admin", items: [{ key: "permissions", href: "/admin/permissions", mdOnly: true }, { key: "seals", href: "/admin/seals", mdOnly: true }, { key: "dictionary", href: "/admin/dictionary" }, { key: "entities", href: "/admin" }] },
+  { key: "admin", items: [{ key: "permissions", href: "/admin/permissions", mdOnly: true }, { key: "seals", href: "/admin/seals", mdOnly: true }, { key: "routing", href: "/admin/routing", mdOnly: true }, { key: "dictionary", href: "/admin/dictionary" }, { key: "entities", href: "/admin" }] },
 ];
 
 /** Is `href` (path + optional query) the current page? A child with a query wins over its sibling without one. */

@@ -116,10 +116,13 @@ export async function batchProposal(plates: Plate[], me: Employee, text = ""): P
   const id = await park("onboard_batch", input, me.code, `File ${what}`.slice(0, 380));
   // the person said what they want ("推进维修"): one press carries the machines from the file to the order
   if (wantsRepair(text)) {
-    const motors = fresh.filter((p) => p.type === "MOTOR").length + known.filter((a) => a.type === "MOTOR").length, others = fresh.length + known.length - motors;
-    const partner = motors ? await motorPartner() : null, canPartner = hasRole(me, "MD", "SALES");
+    // which way each machine will go is read from the MD's table (流程简化 第 2 步) — the same table the ERTH form uses
+    const table = await (await import("@/server/intake-route")).routingTable();
+    const toPartner = [...fresh.map((p) => typeOf(p.type)), ...known.map((a) => a.type as string)].filter((t) => table[t]?.mode === "PARTNER");
+    const motors = toPartner.length, others = fresh.length + known.length - motors;
+    const partner = motors ? [...new Set(toPartner.map((t) => table[t]?.partnerName).filter(Boolean))].join("、") : "";
     checks.push({ level: "ok", code: "PLAN_ADVANCE", p: { n: fresh.length + known.length } });
-    if (motors) checks.push(!canPartner ? { level: "warn", code: "ROUTE_NEEDS_SALES" } : partner ? { level: "ok", code: "PLAN_PARTNER", p: { n: motors, partner: partner.name } } : { level: "warn", code: "ROUTE_PARTNER_NONE" });
+    if (motors) checks.push(partner ? { level: "ok", code: "PLAN_PARTNER", p: { n: motors, partner } } : { level: "warn", code: "ROUTE_PARTNER_NONE" });
     if (others) checks.push({ level: "ok", code: "PLAN_REPAIR", p: { n: others } });
     const all = await park("advance_batch", { ...input, said: text.slice(0, 300) }, me.code, `File, take in (ERTH) and open the order for ${what}`.slice(0, 380));
     return { ...base, kind: "EQUIPMENT_BATCH", checks, asks: [...asks, { key: "fault", kind: "text" }, { key: "sender", kind: "text" }], buttons: [{ label: `ADVANCE_BATCH:${fresh.length + known.length}`, id: all, primary: true }, { label: `ONBOARD_BATCH:${fresh.length}`, id }] };
@@ -233,17 +236,10 @@ export async function advanceBatch(i: In, ctx: Ctx): Promise<ActionResult> {
     const shots = await plateShots(free.map((r) => r.code), (Array.isArray(i.plates) ? i.plates : []) as Plate[]);
     const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: free.map((r) => ({ assetCode: r.code, fault, accessories: str(a.accessories), attachments: shots.get(r.code) })) });
     erNo = ev.sourceDocNo!; href = `/doc/${erNo}`;
-    const motors = free.filter((r) => r.type === "MOTOR").map((r) => r.code), rest = free.filter((r) => r.type !== "MOTOR").map((r) => r.code), later: string[] = [];
-    if (motors.length) {
-      if (hasRole(me, "MD", "SALES")) { const partner = await motorPartner(); const r = await routeBatch({ assetCodes: motors, route: "PARTNER", erNo, fault, partner: partner?.name, partnerId: partner?.id }, ctx); orders.push(r.summary); href = r.href ?? href; }
-      else later.push(...motors); // 合作维修单由销售或 MD 开
-    }
-    if (rest.length) {
-      later.push(...rest); // 派给谁由人定 (朱总 2026-12-19): the repair order is opened from the card that follows, with the engineer chosen there
-    }
-    if (later.length) next.push(...(await routeProposals(later, erNo, me, fault)));
+    // 流程简化 第 2 步 (朱总 2026-12-19): the machines go on by themselves, the way the MD's table says
+    const r = await routeNow(erNo, me); orders.push(...r.summary); next.push(...r.cards); href = r.href ?? href;
   }
-  if (busy.length || elsewhere.length) next.push(...(await routeProposals([...rows.filter((r) => !free.includes(r)).map((r) => r.code)], erNo, me, fault)));
+  if (busy.length || elsewhere.length) next.push(...(await routeProposals([...rows.filter((r) => !free.includes(r)).map((r) => r.code)], erNo, me)));
   return { ok: true, summary: [made.join(" "), customer.name, erNo, orders.join(" ")].filter(Boolean).join(" · "), href, next };
 }
 
@@ -274,96 +270,52 @@ export async function receiveBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   const shots = await plateShots(codes, []);
   const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: codes.map((c) => ({ assetCode: c, fault: str(a.fault), accessories: str(a.accessories), attachments: shots.get(c) })) });
   const erNo = ev.sourceDocNo!;
-  return { ok: true, summary: `${erNo} · ${codes.length}`, href: `/doc/${erNo}`, next: await routeProposals(codes, erNo, me, str(a.fault)) };
-}
-
-const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING"] as const;
-
-/** The partner that repairs motors for us: able to (capabilities), best rated, most jobs — as recommendPartners ranks them. */
-async function motorPartner() {
-  const ps = await prisma.supplier.findMany({ where: { isPartner: true, active: true, capabilities: { has: "MOTOR" } }, include: { ratings: true, orders: { where: { kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, select: { id: true } } } });
-  const best = ps.map((p) => ({ id: p.id, name: p.name, score: averageScore(p.ratings), jobs: p.orders.length })).sort((x, y) => (y.score ?? 0) - (x.score ?? 0) || y.jobs - x.jobs || x.name.localeCompare(y.name))[0];
-  return best ?? null;
+  const r = await routeNow(erNo, me);
+  return { ok: true, summary: [erNo, ...r.summary].join(" · "), href: `/doc/${erNo}`, next: [...r.cards, ...(await routeProposals(codes.filter((c) => !r.cards.some((x) => x.machines?.some((m) => m.code === c))), erNo, me))] };
 }
 
 /**
- * Whom to suggest for our own repair — a suggestion, never an assignment (朱总 2026-12-19: "不能是直接帮我指派，你要询问我的 … 应该是
- * 一个建议可选项"): the people whose own role is engineer (not the business roles everyone carries while everything is open,
- * not the bots), ranked by jobs finished on these makes in the last year, then by the fewest orders open.
+ * 去向 (流程简化 第 2 步, 朱总 2026-12-19): nothing is asked any more — the machines of the ERTH go on by themselves, the way
+ * the MD's table says (src/server/intake-route.ts): 自修 → a repair order with an INTH for the 维修主管; 合作维修 → a
+ * partner-repair order with its PRTH. The cards only say what was written, with the papers one tap away.
  */
-async function candidates(assetIds: string[]) {
-  const now = new Date();
-  const people = await prisma.employee.findMany({ where: { active: true, kind: "CARBON" }, select: { id: true, code: true, name: true, nameLocal: true, role: true, extraRoles: true, openUntil: true, openBefore: true } });
-  const engineers = people.filter((e) => e.role === "ENGINEER" || (e.openUntil && e.openUntil > now ? e.openBefore : e.extraRoles).includes("ENGINEER"));
-  if (!engineers.length) return [];
-  const brands = [...new Set((await prisma.asset.findMany({ where: { id: { in: assetIds } }, select: { model: { select: { series: { select: { brandId: true } } } } } })).map((a) => a.model?.series.brandId).filter(Boolean))] as string[];
-  const ids = engineers.map((e) => e.id);
-  const [jobs, open] = await Promise.all([
-    brands.length ? prisma.repairJob.groupBy({ by: ["engineerId"], where: { engineerId: { in: ids }, finishedAt: { gte: new Date(Date.now() - 365 * 86_400_000) }, asset: { model: { series: { brandId: { in: brands } } } } }, _count: true }) : [],
-    prisma.serviceOrder.groupBy({ by: ["assigneeId"], where: { assigneeId: { in: ids }, status: { in: [...OPEN] } }, _count: true }),
-  ]);
-  const j = (id: string) => jobs.find((x) => x.engineerId === id)?._count ?? 0, o = (id: string) => open.find((x) => x.assigneeId === id)?._count ?? 0;
-  return [...engineers].sort((x, y) => j(y.id) - j(x.id) || o(x.id) - o(y.id) || x.code.localeCompare(y.code)).map((e) => ({ code: e.code, name: e.nameLocal || e.name, jobs: j(e.id), open: o(e.id) }));
+async function routeNow(erNo: string, me: Employee, only?: { codes: string[]; mode: "SELF" | "PARTNER"; partnerId?: string }): Promise<{ summary: string[]; cards: Proposal[]; href?: string }> {
+  const { routeIntake } = await import("@/server/intake-route");
+  const choices = only ? Object.fromEntries(only.codes.map((c) => [c, { mode: only.mode, partnerId: only.partnerId ?? null, reason: "OTHER", note: "set in the assistant" }])) : undefined;
+  const { routed, held } = await routeIntake({ erNo, actorCode: me.code, choices }).catch((e) => ({ routed: [], held: [{ code: (e as Error).message.split(":")[1] ?? "", why: (e as Error).message.split(":")[0] }] }));
+  const waiting: Proposal[] = held.length ? [{ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks: held.map((h) => ({ level: "warn", code: h.why === "ROUTE_PARTNER_NEEDS_PHOTO" ? "ROUTE_NEEDS_PHOTO" : "ROUTE_FAILED", p: { code: h.code, why: h.why } })) as Check[], buttons: [{ label: `OPEN_ERTH:${erNo}`, href: `/doc/${erNo}`, primary: true }] }] : [];
+  const assets = routed.length ? await knownAssets(routed.flatMap((r) => r.assets), me) : [];
+  const cards: Proposal[] = routed.map((r) => ({
+    kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }, { k: "order", v: r.orderNo, href: `/service-orders/${r.orderNo}` }],
+    checks: [r.mode === "REPAIR"
+      ? (r.lead ? { level: "ok", code: "ROUTE_DONE_SELF", p: { order: r.orderNo, inth: r.inth.join("、"), lead: r.lead } } : { level: "warn", code: "ROUTE_DONE_SELF_NOLEAD", p: { order: r.orderNo } })
+      : (r.waitingPartner ? { level: "warn", code: "ROUTE_DONE_WAIT", p: { order: r.orderNo, prth: r.prth ?? "" } } : { level: "ok", code: "ROUTE_DONE_PARTNER", p: { order: r.orderNo, prth: r.prth ?? "", partner: r.partner ?? "" } })] as Check[],
+    machines: assets.filter((a) => r.assets.includes(a.code)).map((a) => rowOfAsset(a)),
+    buttons: [r.prth ? { label: `OPEN_PRTH:${r.prth}`, href: `/purchasing/inquiries/${r.prth}`, primary: true } : { label: `OPEN_ORDER:${r.orderNo}`, href: `/service-orders/${r.orderNo}`, primary: true }],
+  }));
+  return { summary: routed.flatMap((r) => [r.orderNo, ...r.inth, r.prth].filter((x): x is string => !!x)), cards: [...cards, ...waiting], href: routed[0] ? (routed[0].prth ? `/purchasing/inquiries/${routed[0].prth}` : `/service-orders/${routed[0].orderNo}`) : undefined };
 }
 
-/** Everyone else an order can be given to today (as on the order's own page) — offered below the engineers, never suggested. */
-async function others(not: string[]) {
-  const people = await prisma.employee.findMany({ where: { active: true, kind: "CARBON", code: { notIn: not }, OR: [{ role: { in: ["ENGINEER", "MD"] } }, { extraRoles: { has: "ENGINEER" } }] }, orderBy: { name: "asc" }, select: { id: true, code: true, name: true, nameLocal: true } });
-  const open = await prisma.serviceOrder.groupBy({ by: ["assigneeId"], where: { assigneeId: { in: people.map((p) => p.id) }, status: { in: [...OPEN] } }, _count: true });
-  return people.map((p) => ({ code: p.code, name: p.nameLocal || p.name, open: open.find((x) => x.assigneeId === p.id)?._count ?? 0 }));
-}
-
-/** 去向: a motor goes to the partner, anything else to our own bench — one card per way, asked with its answer. */
-export async function routeProposals(codes: string[], erNo: string, me: Employee, fault?: string): Promise<Proposal[]> {
+/** Machines that already sit on an open order: the card says which, nothing new is opened. */
+export async function routeProposals(codes: string[], erNo: string, me: Employee): Promise<Proposal[]> {
   const assets = await knownAssets(codes, me);
   const out: Proposal[] = [];
-  const free: typeof assets = [];
   for (const a of assets) {
     const o = await openOrderFor(prisma, a.id);
     if (o) out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "order", v: o.no, href: `/service-orders/${o.no}` }], checks: [{ level: "ok", code: "ROUTE_HAS_ORDER", p: { code: a.code, no: o.no } }], machines: [rowOfAsset(a)], buttons: [{ label: `OPEN_ORDER:${o.no}`, href: `/service-orders/${o.no}`, primary: true }] });
-    else free.push(a);
   }
-  const motors = free.filter((a) => a.type === "MOTOR"), rest = free.filter((a) => a.type !== "MOTOR");
-  if (motors.length) {
-    const partner = await motorPartner();
-    const checks: Check[] = [partner ? { level: "ok", code: "ROUTE_PARTNER", p: { partner: partner.name, jobs: partner.jobs } } : { level: "warn", code: "ROUTE_PARTNER_NONE" }];
-    const canOpen = hasRole(me, "MD", "SALES"); // 合作维修单由销售或 MD 开
-    if (!canOpen) checks.push({ level: "warn", code: "ROUTE_NEEDS_SALES" });
-    const id = canOpen ? await park("route_batch", { assetCodes: motors.map((a) => a.code), route: "PARTNER", erNo, fault, partner: partner?.name, partnerId: partner?.id }, me.code, `Partner repair order for ${motors.map((a) => a.code).join(", ")}`.slice(0, 380)) : undefined;
-    out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks, machines: motors.map((a) => rowOfAsset(a)), buttons: id ? [{ label: "ROUTE_PARTNER", id, primary: true }] : [] });
-  }
-  if (rest.length) {
-    const list = await candidates(rest.map((a) => a.id)), eng = list[0];
-    const checks: Check[] = [eng ? { level: "ok", code: eng.jobs ? "ROUTE_REPAIR" : "ROUTE_REPAIR_LOAD", p: { engineer: eng.name, jobs: eng.jobs, open: eng.open } } : { level: "warn", code: "ROUTE_REPAIR_NOBODY" }];
-    // the engineer is the person's to choose on the card: the suggestion first, everyone else, or nobody for now
-    const asks: Ask[] = [{ key: "engineer", kind: "choice", value: eng?.code ?? "", choices: [...list, ...(await others(list.map((e) => e.code)))].map((e) => ({ v: e.code, l: `${e.name} · ${e.open}` })).concat({ v: "", l: "" }) }];
-    const id = await park("route_batch", { assetCodes: rest.map((a) => a.code), route: "REPAIR", erNo, fault }, me.code, `Repair order for ${rest.map((a) => a.code).join(", ")}`.slice(0, 380));
-    out.push({ kind: "EQUIPMENT_ROUTE", files: [], summary: "", facts: [{ k: "erth", v: erNo, href: `/doc/${erNo}` }], checks, machines: rest.map((a) => rowOfAsset(a)), asks, buttons: [{ label: "ROUTE_REPAIR", id, primary: true }] });
-  }
+  void erNo;
   return out;
 }
 
-/** 开单: the QTTH in the mode the way calls for; our own repair is assigned to the engineer named. */
+/** The assistant's tool: send machines that were taken in the way the person said (PARTNER or REPAIR) — through the same routing as the ERTH form. */
 export async function routeBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  if (!may(me)) throw new Error("NO_PERMISSION");
   const codes = (Array.isArray(i.assetCodes) ? i.assetCodes : []) as string[];
-  const assets = await prisma.asset.findMany({ where: { code: { in: codes } }, select: { customerId: true } });
-  const customers = [...new Set(assets.map((a) => a.customerId))];
-  if (customers.length !== 1 || !customers[0]) throw new Error("RECEIVE_ONE_CUSTOMER");
-  const partner = i.route === "PARTNER";
-  const order = await createServiceOrder({ createdByEmployeeCode: me.code, customerId: customers[0], mode: partner ? "PARTNER_REPAIR" : "REPAIR", assetCodes: codes, reportedSymptom: str(i.fault), partnerReason: partner ? "MOTOR" : undefined });
-  if (partner) {
-    // 朱总 2026-12-02: the partner's inquiry is written with the order — one line a machine, nothing of the customer on it;
-    // the hand-over is entered on this same PRTH when the machines go
-    let prNo = "";
-    if (str(i.partnerId)) try { prNo = (await (await import("@/server/srm")).createSubcontractInquiry({ no: order.no, actorCode: me.code, supplierId: str(i.partnerId) })).no; } catch (e) { console.warn(`[intake] partner inquiry not written for ${order.no}: ${(e as Error).message.slice(0, 160)}`); }
-    return { ok: true, summary: [order.no, prNo, str(i.partner)].filter(Boolean).join(" · "), href: prNo ? `/purchasing/inquiries/${prNo}` : `/service-orders/${order.no}/partner` };
-  }
-  // the engineer the person chose on the card ("" = nobody for now); an order opened without a card is not assigned by the system
-  // (the card's own answer; `engineerCode` only when the person named the engineer in words to the assistant)
-  const named = str((i.answers as In | undefined)?.engineer) ?? str(i.engineerCode);
-  const chosen = named && (await prisma.employee.count({ where: { code: named, active: true, kind: "CARBON" } })) ? named : undefined;
-  let to = "";
-  if (chosen) try { await advanceServiceOrder(order.no, "ASSIGNED", me.code, undefined, chosen); const e = await prisma.employee.findUnique({ where: { code: chosen }, select: { name: true, nameLocal: true } }); to = e?.nameLocal || e?.name || chosen; } catch { /* the order stands; assigning is done on its page */ }
-  return { ok: true, summary: to ? `${order.no} → ${to}` : order.no, href: `/service-orders/${order.no}` };
+  const erNo = str(i.erNo) ?? (await prisma.assetEvent.findFirst({ where: { asset: { code: { in: codes } }, type: "RECEIVED_WORKSHOP", serviceOrderId: null, sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } }))?.sourceDocNo;
+  if (!erNo) throw new Error("ROUTE_NEEDS_ERTH");
+  const r = await routeNow(erNo, me, { codes, mode: i.route === "PARTNER" ? "PARTNER" : "SELF", partnerId: str(i.partnerId) });
+  if (!r.summary.length) throw new Error(String(r.cards[0]?.checks[0]?.p?.why ?? "ROUTE_FAILED"));
+  return { ok: true, summary: r.summary.join(" · "), href: r.href };
 }

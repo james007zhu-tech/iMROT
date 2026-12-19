@@ -9,9 +9,8 @@ import { prisma } from "../../src/lib/db";
 import { allocateNumber } from "../../src/lib/numbering-db";
 import { decideAction } from "../../src/server/ai-actions";
 import { onboardAsset } from "../../src/server/alm";
-import { receiveEquipment } from "../../src/server/slm-docs";
 import { correctSerial } from "../../src/server/asset-first";
-import { batchProposal, receiveProposals, routeProposals, type Plate } from "../../src/server/equipment-intake";
+import { batchProposal, receiveProposals, type Plate } from "../../src/server/equipment-intake";
 import { ordersOfDocs } from "../../src/server/doc-orders";
 import { flowBoard, forgetFlow, learnPlaybooks, playbooks, syncSteps, takeBackPlaybook } from "../../src/server/flow";
 import type { Proposal } from "../../src/server/intake";
@@ -25,6 +24,9 @@ async function main() {
   const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const hr = await prisma.employee.findFirst({ where: { role: "HR", active: true } });
   const stamp = Date.now().toString().slice(-7);
+  // 流程简化 第 2 步: the MD's table for this probe — motors to a motor partner; whatever was there is put back by main()'s caller
+  const motorShop = await prisma.supplier.findFirst({ where: { isPartner: true, active: true, capabilities: { has: "MOTOR" } } }) ?? await prisma.supplier.create({ data: { name: `Probe Rewind ${stamp} Co., Ltd.`, isPartner: true, capabilities: ["MOTOR"], countryCode: "TH" } });
+  await prisma.repairRoutingRule.upsert({ where: { assetType: "MOTOR" }, create: { assetType: "MOTOR", mode: "PARTNER", supplierId: motorShop.id }, update: { mode: "PARTNER", supplierId: motorShop.id } });
   const mk = (name: string) => prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: md.entityId }), entityId: md.entityId, name: `Probe Equipment ${name} ${stamp} Co., Ltd.`, branchCode: "00000", paymentTermDays: 30 } }));
   const [a, b] = [await mk("A"), await mk("B")];
   const oldA = await onboardAsset({ createdByEmployeeCode: md.code, type: "MOTOR", serialNumber: `EQ${stamp}-OLD-A`, customerId: a.id });
@@ -64,40 +66,25 @@ async function main() {
   const evs = await prisma.assetEvent.findMany({ where: { sourceDocNo: erNo, type: "RECEIVED_WORKSHOP" } });
   assert(er.type === "ER" && er.customerId === a.id && evs.length === 6 && (evs[0].payload as { fault?: string; sender?: string }).fault === "轴承异响", "一张 ERTH，六台，一个客户；故障和送货人记在上面");
 
-  console.log("去向");
+  console.log("去向：不再问，系统按维修方式表自己往下走（流程简化 第 2 步，朱总 2026-12-19）");
   const routes = r2.next as Proposal[];
-  const toPartner = routes.find((p) => has(p, "ROUTE_PARTNER") || has(p, "ROUTE_PARTNER_NONE"))!, toBench = routes.find((p) => p.checks.some((c) => c.code.startsWith("ROUTE_REPAIR")))!;
-  assert(routes.length === 2 && toPartner.machines?.length === 5 && toBench.machines?.length === 1, "电机 5 台一张卡（合作维修），变频器 1 台一张卡（自己修）");
-  assert(toBench.checks.some((c) => (c.code === "ROUTE_REPAIR" || c.code === "ROUTE_REPAIR_LOAD") && c.p?.engineer), "自己修的那张卡提名了工程师");
-  const r3 = await decideAction(press(toPartner, "ROUTE_PARTNER")!, md.code, true);
-  const po = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: r3.summary.split(" ")[0] }, include: { assets: true, documents: true } });
+  const toPartner = routes.find((p) => has(p, "ROUTE_DONE_PARTNER"))!, toBench = routes.find((p) => has(p, "ROUTE_DONE_SELF") || has(p, "ROUTE_DONE_SELF_NOLEAD", "warn"))!;
+  const waits = routes.find((p) => has(p, "ROUTE_NEEDS_PHOTO", "warn"));
+  assert(routes.length === 3 && toPartner?.machines?.length === 3 && toBench?.machines?.length === 1 && routes.every((p) => !p.asks?.length && p.buttons.every((b) => !b.id)), "有铭牌照片的 3 台电机一张卡（合作维修）、变频器 1 台一张卡（自修）：都是已经办好的回执，没有要按的按钮，也不再问派给谁");
+  assert(waits?.checks.length === 2 && waits.checks.some((c) => c.p?.code === oldA.code) && waits.buttons[0].href === `/doc/${erNo}`, "没有照片的 2 台电机（本来就在档的那台在内）：留在原地，卡片请人到接收单上补照片");
+  const po = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: String(toPartner.checks[0].p?.order) }, include: { assets: true } });
   const pr = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: po.id, kind: "SUBCONTRACT" } });
-  assert(po.mode === "PARTNER_REPAIR" && po.assets.length === 5 && po.reportedSymptom === "轴承异响", "合作维修单开好，带着 5 台电机和客户说的故障");
-  assert(has(toPartner, "ROUTE_PARTNER") ? !!pr && !!pr.supplierId && !pr.handover && r3.href === `/purchasing/inquiries/${pr.no}` && r3.summary.includes(pr.no) && (pr.lines as { description: string }[]).length === 5 && !JSON.stringify(pr.lines).includes("Probe Equipment") : !pr && r3.href === `/service-orders/${po.no}/partner`, "有能修电机的合作伙伴：同时给它出了询价单（一台一行，不带客户名）；没有就只开单");
-  // 朱总 2026-12-19: 派给谁是建议，不是指派 — the card suggests, the person chooses (somebody else, or nobody for now)
-  const who = toBench.asks?.find((q) => q.key === "engineer");
-  assert(who?.kind === "choice" && who.choices?.at(-1)?.v === "" && who.value === (who.choices?.[0]?.v ?? "") && !JSON.stringify((await prisma.aiAction.findUniqueOrThrow({ where: { id: press(toBench, "ROUTE_REPAIR")! } })).input).includes("engineerCode"), "卡上问「派给谁」：建议的人排第一，可以换人，也可以先不派；系统自己不带人选");
-  const pick = who!.choices!.filter((c) => c.v).at(-1)?.v; // not the suggested one, when there is more than one person
-  const r4 = await decideAction(press(toBench, "ROUTE_REPAIR")!, md.code, true, pick ? { engineer: pick } : undefined);
-  const ro = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: r4.summary.split(" ")[0] }, include: { assets: true, assignee: { select: { code: true } } } });
-  assert(ro.mode === "REPAIR" && ro.assets.length === 1 && (ro.assignee?.code ?? undefined) === pick, "维修单开好，派给了人在卡上选的那一位");
-  {
-    const v2 = await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `EQ${stamp}-V2`, customerId: a.id });
-    const e2 = await receiveEquipment({ actorCode: md.code, items: [{ assetCode: v2.code }] });
-    const card = (await routeProposals([v2.code], e2.sourceDocNo!, md))[0];
-    const rn = await decideAction(press(card, "ROUTE_REPAIR")!, md.code, true); // 先不派: the answer is left empty
-    const on = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: rn.summary.split(" ")[0] } });
-    assert(!on.assigneeId && on.status !== "ASSIGNED", "选「先不派」：单开好，没有派给任何人");
-    assert((await ordersOfDocs([erNo, e2.sourceDocNo!])).get(erNo)?.length === 2 && (await ordersOfDocs([e2.sourceDocNo!])).get(e2.sourceDocNo!)?.[0] === on.no, "一张 ERTH 进了两张业务单：两张都连得上");
-  }
+  assert(po.mode === "PARTNER_REPAIR" && po.assets.length === 3 && po.reportedSymptom === "轴承异响" && !!pr?.supplierId && (pr.lines as unknown[]).length === 3 && !JSON.stringify(pr.lines).includes("Probe Equipment") && r2.summary.includes(pr.no) && r2.summary.includes(po.no), "合作维修单和给默认合作伙伴的询价单已开好（一台一行，不带客户名），单号在回执里");
+  const ro = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: String(toBench.checks[0].p?.order) }, include: { assets: true, inspections: true } });
+  assert(ro.mode === "REPAIR" && ro.assets.length === 1 && (has(toBench, "ROUTE_DONE_SELF") ? ro.inspections.length === 1 && ro.inspections[0].draft && !!ro.assigneeId : ro.inspections.length === 0 && !ro.assigneeId), "维修单已开好：设了维修主管就带着检测单草稿派给他，没设就不派人");
+  assert((await ordersOfDocs([erNo])).get(erNo)?.length === 2, "一张 ERTH 进了两张业务单：两张都连得上");
   // the ERTH took in machines that now sit on two orders: it stays with the machines (each RECEIVED_WORKSHOP event follows its order)
   const after = await prisma.assetEvent.findMany({ where: { sourceDocNo: erNo, type: "RECEIVED_WORKSHOP" }, select: { serviceOrderId: true } });
-  assert(after.filter((e) => e.serviceOrderId === po.id).length === 5 && after.filter((e) => e.serviceOrderId === ro.id).length === 1, "进厂记录跟着各自的业务单");
+  assert(after.filter((e) => e.serviceOrderId === po.id).length === 3 && after.filter((e) => e.serviceOrderId === ro.id).length === 1 && after.filter((e) => !e.serviceOrderId).length === 2, "进厂记录跟着各自的业务单");
   const again = await receiveProposals([made[0].code], md);
   assert(again.length === 1, "已在单上的设备再拍一次，不会再建档");
 
   console.log("推进维修：一句话，按一次，办到给合作伙伴出询价单（朱总 2026-12-02）");
-  if (!(await prisma.supplier.findFirst({ where: { isPartner: true, active: true, capabilities: { has: "MOTOR" } } }))) await prisma.supplier.create({ data: { name: `Probe Rewind ${stamp} Co., Ltd.`, isPartner: true, capabilities: ["MOTOR"], countryCode: "TH" } });
   const adv = await batchProposal([{ type: "MOTOR", brand: "WEIYE", model: "YE4-132S2-2", powerKw: 7.5, voltageV: 380, currentA: 14, photo: { name: "weiye.jpg", url: "/api/uploads/probe-weiye.jpg" } }], md, `${a.code} 的一台电机。推进维修。`);
   assert(!!press(adv, "ADVANCE_BATCH") && adv.buttons[0].label.startsWith("ADVANCE_BATCH") && adv.buttons[0].primary && has(adv, "PLAN_ADVANCE") && has(adv, "PLAN_PARTNER") && has(adv, "BATCH_INTERNAL_SERIAL", "warn") && adv.asks?.[0]?.value === a.id, "说了「推进维修」和客户：一张卡，主按钮是一次办到底，卡上写明会做哪几步、交给谁");
   const plain = await batchProposal([plate(11, "MOTOR")], md, `这台是 ${a.code} 的`);
@@ -152,4 +139,5 @@ async function main() {
 
   console.log("EQUIPMENT INTAKE PASSED");
 }
-main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());
+const tableBefore = prisma.repairRoutingRule.findMany();
+main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(async () => { const was = await tableBefore; await prisma.repairRoutingRule.deleteMany({}); for (const r of was) await prisma.repairRoutingRule.create({ data: { assetType: r.assetType, mode: r.mode, supplierId: r.supplierId, updatedBy: r.updatedBy } }); await prisma.$disconnect(); });

@@ -92,7 +92,7 @@ export const CreateServiceOrderInput = z.object({
 });
 
 /** 报修 → QTTH draft (status RECEIVED) + SERVICE_REQUESTED event on every named asset. */
-export async function createServiceOrder(input: z.input<typeof CreateServiceOrderInput>) {
+export async function createServiceOrder(input: z.input<typeof CreateServiceOrderInput>, opts?: { /** opened by the system when a receiving note routes its machines (流程简化 第 2 步): whoever received them — an engineer too — gets the repair or partner-repair order the table calls for */ routed?: boolean }) {
   const data = CreateServiceOrderInput.parse(input);
   // 谁来修 (朱总 2026-12-16): a caller that names no mode for a repair does not get 维修 by default any more — the system fills
   // in what the evidence suggests (repairModeHint, below) and leaves the choice open (modeSetAt null) for a person to confirm.
@@ -115,8 +115,9 @@ export async function createServiceOrder(input: z.input<typeof CreateServiceOrde
   const creator = await prisma.employee.findUniqueOrThrow({ where: { code: data.createdByEmployeeCode } });
   // 需求清单 v4 V4-P0-02: who may open an order, of what kind, for which customer — decided here, whatever the page offered.
   if (!hasRole(creator, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
-  if (!hasRole(creator, "MD", "SALES") && !["REPAIR", "MAINTENANCE"].includes(mode)) throw new Error("NO_PERMISSION"); // ENG: 维修、维保 only
-  if (!hasRole(creator, "MD") && !(await prisma.customer.count({ where: { AND: [{ id: data.customerId }, await ownCustomers(creator)] } }))) throw new Error("NO_PERMISSION");
+  const routed = !!opts?.routed && (mode === "REPAIR" || mode === "PARTNER_REPAIR");
+  if (!routed && !hasRole(creator, "MD", "SALES") && !["REPAIR", "MAINTENANCE"].includes(mode)) throw new Error("NO_PERMISSION"); // ENG: 维修、维保 only
+  if (!routed && !hasRole(creator, "MD") && !(await prisma.customer.count({ where: { AND: [{ id: data.customerId }, await ownCustomers(creator)] } }))) throw new Error("NO_PERMISSION");
   const owner = (await prisma.customer.findUnique({ where: { id: data.customerId }, select: { salesId: true } }))?.salesId ?? null;
   const assets = await prisma.asset.findMany({ where: { code: { in: data.assetCodes } } });
   if (assets.length !== data.assetCodes.length) throw new Error("unknown asset code in request");

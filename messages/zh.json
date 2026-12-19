@@ -60,7 +60,8 @@
     "flow": "流程调度",
     "candidates": "人才池",
     "portalDesk": "门户申请",
-    "seals": "公司章和盖章记录"
+    "seals": "公司章和盖章记录",
+    "routing": "维修方式和维修主管"
   },
   "assetStatus": {
     "ONBOARDED": "建档/接管",
@@ -3872,7 +3873,44 @@
     "erFiled": "客户询价文件（原件存档）",
     "erFiledNote": "只能追加，没有删除。传错了就在上面的上传框再传一份对的。",
     "erPartNoPlain": "客户料号",
-    "erPartNoFile": "每次接收单保存时会更新；也可以在这里直接改"
+    "erPartNoFile": "每次接收单保存时会更新；也可以在这里直接改",
+    "rtTitle": "谁来修（系统按设备类别判断，可以改）",
+    "rtSelf": "自修",
+    "rtPartner": "合作维修",
+    "rtSystem": "系统判断",
+    "rtPickPartner": "合作伙伴",
+    "rtNoPartner": "先不定合作伙伴，交给采购来选",
+    "rtWhy": "和系统判断不一样，请选原因",
+    "rtNote": "备注（选「其他」时必填）",
+    "rtPhotos": "合作维修的设备要在下面拍照：铭牌、外观至少各一张，交给合作伙伴时用",
+    "rtReason_CUSTOMER_ASKED": "客户指定",
+    "rtReason_WE_CAN": "这台我们自己能修",
+    "rtReason_WE_CANNOT": "我们修不了或没有设备",
+    "rtReason_PARTNER_BUSY": "合作伙伴排不开",
+    "rtReason_OTHER": "其他（写备注）",
+    "rtUnrouted": "这张接收单还有 {n} 台设备没有往下走。在每台下面选好谁来修，点「保存修改」，系统就生成检测单或合作维修询价单。",
+    "rtPageTitle": "维修方式和维修主管",
+    "rtTableTitle": "设备类别 → 自修还是合作维修 → 默认合作伙伴",
+    "rtTableHint": "接收单保存时，系统按这张表自动决定每台设备怎么走，并生成检测单或合作维修询价单。收货的人可以在接收单上改，但要选原因。合作维修没有填默认合作伙伴的，询价单先生成，交给采购选。",
+    "rtBuiltIn": "系统默认",
+    "rtDiffers": "和系统默认（{way}）不一样",
+    "rtLeadTitle": "维修主管",
+    "rtLeadHint": "自修的设备进门后，系统自动开的检测单交给维修主管。可以设多人，系统派给名单里的第一位。",
+    "rtLeadNone": "还没有设维修主管：自修的设备进门后只开维修单，不会生成检测单。",
+    "rtLeadAdd": "设为维修主管",
+    "rtLeadRemove": "取消",
+    "rtWaitTitle": "合作伙伴",
+    "rtWaitTag": "待选合作伙伴",
+    "rtWaitHint": "这张合作维修询价单是设备进门时系统自动生成的，这类设备还没有默认合作伙伴。选定之后，它会出现在该合作伙伴的门户里。",
+    "rtWaitGo": "选定并发到门户",
+    "customerAddHint": "点开可以搜索。客户不在名单里，就直接打公司名点「新增」，先建一个只有名称的客户，税号和地址以后补",
+    "rmTypeTable": "{type}：按维修方式表走合作维修",
+    "err_ROUTE_NEEDS_REASON": "{detail}：和系统判断的维修方式不一样，请选原因",
+    "err_ROUTE_NEEDS_NOTE": "{detail}：原因选了「其他」，请写备注",
+    "err_ROUTE_PARTNER_NEEDS_PHOTO": "{detail} 要送合作维修，请先在它的格子里拍照（铭牌、外观），再保存",
+    "err_PARTNER_ALREADY_SET": "{detail} 已经选过合作伙伴了",
+    "err_PARTNER_PICK_CLOSED": "{detail} 已经结束，不能再选合作伙伴",
+    "err_ROUTE_NEEDS_ERTH": "这些设备还没有接收单"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -3989,7 +4027,8 @@
     "permissions": "按角色设定每个人能看、能做什么（包括 AI 能替他做什么）。目前权限按员工档案里的角色固定执行。",
     "dictionary": "全系统的编码和选项集中在一处维护：品牌、设备类别、单位、业务类型、单据前缀等。品牌和系列目前在“产品系列”里维护。",
     "payroll": "每月工资自动计算：按每个人的薪资待遇、当月加班和绩效评估结果算出应发，扣社保（SSO）和代扣个税（ภ.ง.ด.1），MD 审批后出工资条和申报汇总。目前薪资待遇在员工档案里，加班在“加班”里。",
-    "seals": "公司章的上传，和每一份带签名和章导出的文件的记录。"
+    "seals": "公司章的上传，和每一份带签名和章导出的文件的记录。",
+    "routing": "设备类别走自修还是合作维修、默认合作伙伴，以及检测单交给哪位维修主管。"
   },
   "msg": {
     "title": "消息中心",
@@ -4839,7 +4878,13 @@
       "PLAN_PARTNER": "{n} 台电机走合作维修：开合作维修单，并给 {partner} 出询价单（PRTH，不带任何客户信息）；设备交给对方时在这张询价单上登记交接",
       "PLAN_REPAIR": "{n} 台自己修，开维修单并派给最合适的工程师",
       "LABEL_INTERNAL": "{n} 台用的是 DCiT 内部编号：现在打印标签，贴到设备上",
-      "CUSTOMER_GUESSED": "你说的客户我认作 {who}。不对就点「换一个」"
+      "CUSTOMER_GUESSED": "你说的客户我认作 {who}。不对就点「换一个」",
+      "ROUTE_DONE_SELF": "自修：已开维修单 {order}，检测单 {inth} 交给维修主管 {lead}",
+      "ROUTE_DONE_SELF_NOLEAD": "自修：已开维修单 {order}。还没有设维修主管，检测单没有生成，请 MD 在「维修方式」页设置",
+      "ROUTE_DONE_PARTNER": "合作维修：已开单 {order}，询价单 {prth} 已发到 {partner} 的门户",
+      "ROUTE_DONE_WAIT": "合作维修：已开单 {order}，询价单 {prth} 待选合作伙伴，已交给采购",
+      "ROUTE_NEEDS_PHOTO": "{code} 要送合作维修，但接收单上还没有它的照片。请打开接收单补拍照片后保存，系统会接着往下走",
+      "ROUTE_FAILED": "设备还没有往下走（{why}）。请打开接收单处理"
     },
     "b": {
       "UPDATE_SUPPLIER": "补充到供应商档案",
@@ -4870,7 +4915,9 @@
       "ROUTE_PARTNER": "开合作维修单，出询价单",
       "ROUTE_REPAIR": "开维修单",
       "ADVANCE_BATCH": "一次办到底",
-      "PRINT_LABEL": "打印标签 {no}"
+      "PRINT_LABEL": "打印标签 {no}",
+      "OPEN_ERTH": "打开接收单 {no}",
+      "OPEN_PRTH": "打开询价单 {no}"
     },
     "done": {
       "UPDATE_SUPPLIER": "已补充到供应商档案",
