@@ -470,7 +470,9 @@
     "ssNone": "Nothing found. Try another spelling or fewer characters",
     "ssMore": "{n} more not listed — keep typing to narrow down",
     "close": "Close",
-    "ssAdd": "Add “{name}”"
+    "ssAdd": "Add “{name}”",
+    "ssAddHow": "Not on the list? Type the name above, then tap \"Add\"",
+    "ssAddSearch": "Search, or type a new name to add it"
   },
   "ai": {
     "title": "AI assistant",

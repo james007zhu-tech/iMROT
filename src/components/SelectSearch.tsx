@@ -16,7 +16,7 @@ type Item = { v: string; l: string; g: string };
 const read = (s: HTMLSelectElement): Item[] => Array.from(s.options).filter((o) => !o.disabled).map((o) => ({ v: o.value, l: o.textContent ?? "", g: o.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : "" }));
 const titleOf = (s: HTMLSelectElement) => (s.getAttribute("aria-label") || s.closest("label")?.querySelector("span")?.textContent || (s.id && document.querySelector(`label[for="${CSS.escape(s.id)}"]`)?.textContent) || "").replace(/\s*\*\s*$/, "").trim();
 
-export function SelectSearch({ labels }: { labels: { search: string; none: string; more: string; close: string; add: string } }) {
+export function SelectSearch({ labels }: { labels: { search: string; none: string; more: string; close: string; add: string; /** shown in a list that takes new entries, before anything is typed: how to add one */ addHow: string; addSearch: string } }) {
   const [sel, setSel] = useState<HTMLSelectElement | null>(null);
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -105,7 +105,7 @@ export function SelectSearch({ labels }: { labels: { search: string; none: strin
               <button type="button" onClick={close} aria-label={labels.close} className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-lg text-navy/60 hover:bg-navy/10">✕</button>
             </div>
             <div className="px-4 py-2">
-              <input autoFocus type="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} value={q} onChange={(e) => type(e.target.value)} placeholder={labels.search}
+              <input autoFocus type="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} value={q} onChange={(e) => type(e.target.value)} placeholder={sel.hasAttribute("data-add") ? labels.addSearch : labels.search}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") { e.preventDefault(); close(); }
                   else if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(i + 1, shown.length - 1)); }
@@ -116,6 +116,8 @@ export function SelectSearch({ labels }: { labels: { search: string; none: strin
             </div>
             <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
               {typedNew && <button type="button" data-add-new onClick={addNew} className="mb-1 flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed border-blue/60 bg-blue/5 px-3 py-2.5 text-left text-[15px] font-semibold text-blue">＋ {labels.add.replace("{name}", typedNew)}</button>}
+              {/* 可以新增的名单 (朱总 2026-12-19: 没看出来能新增): the way to add is said before anything is typed — tapping it puts the cursor in the box */}
+              {sel.hasAttribute("data-add") && !typedNew && <button type="button" data-add-how onClick={(e) => (e.currentTarget.closest("[role=dialog]")?.querySelector("input[type=search]") as HTMLInputElement | null)?.focus()} className="mb-1 flex min-h-11 w-full items-center gap-2 rounded-lg border border-dashed border-blue/60 bg-blue/5 px-3 py-2.5 text-left text-[15px] font-semibold text-blue">＋ {labels.addHow}</button>}
               {shown.length === 0 && !typedNew && <p className="px-3 py-6 text-center text-sm text-navy/60">{labels.none}</p>}
               {shown.map((o, i) => (
                 <div key={`${o.v}|${i}`}>
