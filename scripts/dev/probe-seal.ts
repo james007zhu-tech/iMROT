@@ -49,7 +49,7 @@ async function main() {
   console.log("3. 什么时候能带签章");
   const c = await prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }), entityId: entity.id, name: `Probe Seal ${stamp} Co., Ltd.`, taxId: `01055${Date.now().toString().slice(-8)}`, branchCode: "00000", paymentTermDays: 30 } }));
   const part = await prisma.part.create({ data: { sku: `PS-${stamp}`, vendorPartNo: `PS-${stamp}`, name: "Sample drive", nameLocal: "ไดรฟ์ตัวอย่าง", lastCost: 1000 } });
-  const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: c.id, mode: "DOMESTIC_TRADE", requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] });
+  const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: c.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] });
   const qt = await prisma.document.findFirstOrThrow({ where: { serviceOrderId: o.id, type: "QT" } });
   assert((await sealState(o.no)).ok === false && ((await sealState(o.no)) as { reason: string }).reason === "SEAL_NO_LINES", "还没有报价行：不能带签章");
   const line = (price: number) => [{ partSku: part.sku, description: "Sample drive", descriptionLocal: "ไดรฟ์ตัวอย่าง", qty: 1, unit: "pcs", unitPrice: price, unitCost: 1000 }];

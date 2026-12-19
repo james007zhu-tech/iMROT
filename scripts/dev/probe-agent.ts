@@ -46,7 +46,7 @@ async function main() {
     return tx.customer.create({ data: { code, entityId: entity.id, name: `Agent Probe ${stamp} Co.`, taxId: `01055${Date.now().toString().slice(-8)}`, branchCode: "00000", paymentTermDays: 30 } });
   });
   const part = await prisma.part.create({ data: { sku: `AGT-${stamp}`, vendorPartNo: `AGT-${stamp}`, name: "Probe contactor 3P 40A", lastCost: 1000 } });
-  const order = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", requestLines: [{ sku: part.sku, description: part.name, qty: 4, unit: "pcs" }] });
+  const order = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, description: part.name, qty: 4, unit: "pcs" }] });
   const inq = await prisma.purchaseInquiry.findFirstOrThrow({ where: { serviceOrderId: order.id } });
   const sup = await createSupplier({ actorCode: md.code, name: `Agent Probe Supplier ${stamp}`, country: "TH" } as Parameters<typeof createSupplier>[0]);
   await addSupplierQuote({ inquiryNo: inq.no, actorCode: pur.code, supplierId: sup.id, currency: "THB", lines: [{ lineNo: 1, description: part.name, qty: 4, unitPrice: 1000 }] });

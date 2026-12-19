@@ -34,7 +34,7 @@ const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return
 
   // ── 1. the customer's PO is read in before the part exists: no part number on the line, a plain description
   const mk = async (qty: number) => {
-    const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", customerRef: `RFQ-${stamp}`, requestLines: [{ description: "Power Module PM240-2 4kW", qty, unit: "pcs" }] });
+    const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, customerRef: `RFQ-${stamp}`, requestLines: [{ description: "Power Module PM240-2 4kW", qty, unit: "pcs" }] });
     await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ description: "Power Module PM240-2 4kW", qty, unit: "pcs", unitPrice: 38000, unitCost: 30000 }] });
     await confirmCustomerPo({ no: o.no, actorCode: md.code, customerRef: `PO-${stamp}`, poLines: await poLinesFromQuote(o.no) });
     return o;

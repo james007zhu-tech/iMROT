@@ -77,6 +77,8 @@ export const CreateServiceOrderInput = z.object({
   partnerReason: z.string().optional(),
   /** 贸易: the customer's inquiry lines (no ATH) */
   requestLines: z.array(z.object({ sku: z.string().optional(), description: z.string().optional(), qty: z.coerce.number().optional(), unit: z.string().optional(), neededBy: z.string().optional(), hsCode: z.string().optional(), origin: z.string().optional() })).optional(),
+  /** 贸易 (开发说明 §14): does the order replace a machine on the customer's site? The form must say; an order opened by the system (portal, 芒果) is asked on its page — the customer's PO cannot be confirmed before */
+  replacesEquipment: z.boolean().optional(),
   /** 国际贸易: currency, Incoterms and place, destination, payment terms (src/lib/export.ts) — required for that mode */
   tradeTerms: z.record(z.unknown()).optional(),
   /** 自动化项目: {name, dueDate?, scope?} — the name is required for that mode */
@@ -133,6 +135,7 @@ export async function createServiceOrder(input: z.input<typeof CreateServiceOrde
     const order = await tx.serviceOrder.create({
       data: {
         no,
+        replacesEquipment: trade ? data.replacesEquipment ?? null : null,
         entityId: creator.entityId,
         customerId: data.customerId,
         plantId: data.plantId,
@@ -311,6 +314,10 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
   if (o.mode !== "PARTNER_REPAIR") { // 待补成本的行不能出单 (派修单 v4 第 2 条)
     const pending = (await prisma.quoteLine.findMany({ where: { serviceOrderId: o.id, unitCost: null, qty: { gt: 0 }, unitPrice: { gt: 0 } }, select: { lineNo: true }, orderBy: { lineNo: "asc" } })).map((l) => l.lineNo);
     if (pending.length) throw new Error(`QUOTE_COST_PENDING:${pending.join("、")}`);
+  }
+  if (isTradeMode(o.mode) && !again) { // 开发说明 §14: the question is answered, and every line of a replacing order names the machine it replaces
+    if (o.replacesEquipment == null) throw new Error(`REPLACE_UNANSWERED:${o.no}`);
+    if (o.replacesEquipment) { const { replacementGaps } = await import("@/server/replacement"); const gaps = await replacementGaps(o.id); if (gaps.length) throw new Error(`REPLACE_MISSING:${gaps.join("、")}`); }
   }
   if (!input.poLines.length) throw new Error("PO_LINES_REQUIRED");
   if (isConsultingMode(o.mode)) input = { ...input, poLines: input.poLines.map((l) => ({ ...l, isService: true })) }; // whatever the form sent

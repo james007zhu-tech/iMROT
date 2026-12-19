@@ -753,6 +753,8 @@ model Asset {
   parameterBackups ParameterBackup[]
   readings         AssetReading[]
   orderLinks       ServiceOrderAsset[]
+  replacedIn       EquipmentReplacement[] @relation("ReplacedOld")
+  replacementFor   EquipmentReplacement[] @relation("ReplacedNew")
   inspections      Inspection[]
   repairJobs       RepairJob[]
   stockMovements   StockMovement[]
@@ -767,6 +769,28 @@ enum AssetRelationType {
   INSTALLED_IN /// VFD → panel
   CONTROLLED_BY /// VFD → PLC
   COUPLED_TO /// motor → gearbox / drive train
+  REPLACES /// the new machine → the one it took the place of (开发说明 §14)
+}
+
+/// 被换设备 (开发说明 §14): on a trade order that replaces a machine on the customer's site, each quote line names the
+/// machine(s) it takes the place of. When the DNTH is issued the old machine is retired (已被替换) and a new ATH is opened
+/// for the goods, at the same customer, plant and position — the two point at each other from here.
+model EquipmentReplacement {
+  id             String       @id @default(cuid())
+  serviceOrderId String
+  serviceOrder   ServiceOrder @relation(fields: [serviceOrderId], references: [id])
+  lineNo         Int /// the quote line whose goods replace it
+  oldAssetId     String
+  oldAsset       Asset        @relation("ReplacedOld", fields: [oldAssetId], references: [id])
+  newAssetId     String?      @unique
+  newAsset       Asset?       @relation("ReplacedNew", fields: [newAssetId], references: [id])
+  deliveryNo     String? /// the DNTH that carried the new one out
+  replacedAt     DateTime?
+  createdById    String
+  createdAt      DateTime     @default(now())
+
+  @@unique([serviceOrderId, oldAssetId])
+  @@index([oldAssetId])
 }
 
 model AssetRelation {
@@ -924,6 +948,9 @@ model ServiceOrder {
   plant              Plant?             @relation(fields: [plantId], references: [id])
   mode               BusinessMode       @default(REPAIR) /// fixed at creation
   kind               ServiceKind        @default(REPAIR) /// sub-type inside the mode (维保: MAINTENANCE / OVERHAUL / CONTRACT)
+  /// 是否替换客户现场设备 (开发说明 §14, 朱总 2026-12-19): a trade order must say — null = not answered yet (the customer's PO cannot be confirmed)
+  replacesEquipment  Boolean?
+  replacements       EquipmentReplacement[]
   partnerReason      String? /// PARTNER_REPAIR: why a partner repairs it (not our trade: motor rewinding, CNC …)
   /// 谁来修 (朱总 2026-12-16): when a person decided REPAIR vs PARTNER_REPAIR. Null = the system filled it in (portal report,
   /// an API call without a mode) and someone still has to say who repairs it before the quote goes out. Rows that existed

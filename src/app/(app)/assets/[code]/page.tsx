@@ -24,7 +24,7 @@ import { saveUpload } from "@/lib/uploads";
 import { assetScope, customerScope } from "@/server/scope";
 
 export const dynamic = "force-dynamic";
-const REL = { DRIVES: "relationDrives", INSTALLED_IN: "relationInstalledIn", CONTROLLED_BY: "relationControlledBy", COUPLED_TO: "relationCoupledTo" } as const;
+const REL = { DRIVES: "relationDrives", INSTALLED_IN: "relationInstalledIn", CONTROLLED_BY: "relationControlledBy", COUPLED_TO: "relationCoupledTo", REPLACES: "relationReplaces" } as const;
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="rounded-lg border bg-white p-4"><h2 className="mb-3 text-base font-bold text-navy">{title}</h2>{children}</section>;
@@ -39,6 +39,7 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
   const { ok, error } = await searchParams;
   const asset = await getAssetPage(code);
   if (!asset) notFound();
+  const rpl = await (await import("@/server/replacement")).replacementLinks(asset.id); // 开发说明 §14
   // 统一角色权限表: the machine's history is for everyone; what it cost and what was charged is not
   const me = await currentEmployee();
   const [aScope, cScope] = await Promise.all([assetScope(me), customerScope(me)]);
@@ -127,6 +128,8 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
         actions={<><Link href={`/receiving/new?a=${asset.code}`} className={btnGhost}>＋ ERTH</Link><Link href={`/inspections/new?asset=${asset.code}`} className={btnGhost}>＋ INTH</Link><Link href={`/assets/${asset.code}/label?n=6`} className={btnGhost}>{u("printDcitLabel")}</Link>{asset.model && <Link href={`/models/${asset.model.id}`} className={btnGhost}>{t("knowledge")}</Link>}</>}
         newHref={`/service-orders/new?asset=${asset.code}`} newLabel={u("newServiceOrder")} />
       <Flash ok={ok} error={error} />
+      {rpl.replacedBy && <p className="rounded-lg border border-[#E8A34A] bg-[#FFFAF2] px-4 py-3 text-sm" data-replaced-by>{u("rpAssetReplaced", { date: localIso(rpl.replacedBy.replacedAt)?.slice(0, 10) ?? "" })} {rpl.replacedBy.newAsset && <Link href={`/assets/${rpl.replacedBy.newAsset.code}`} className="font-mono text-blue underline">{rpl.replacedBy.newAsset.code}</Link>} · <Link href={`/service-orders/${rpl.replacedBy.serviceOrder.no}`} className="font-mono text-blue underline">{rpl.replacedBy.serviceOrder.no}</Link> · <span className="font-mono">{rpl.replacedBy.deliveryNo}</span></p>}
+      {rpl.replaces && <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm" data-replaces>{u("rpAssetReplaces")} <Link href={`/assets/${rpl.replaces.oldAsset.code}`} className="font-mono text-blue underline">{rpl.replaces.oldAsset.code}</Link> (S/N {rpl.replaces.oldAsset.serialNumber}) · <Link href={`/service-orders/${rpl.replaces.serviceOrder.no}`} className="font-mono text-blue underline">{rpl.replaces.serviceOrder.no}</Link></p>}
       <div className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2 text-sm ${asset.serialVerifiedAt ? "border-navy/20 bg-white" : "border-[#E6A23C] bg-[#FFF4E5]"}`}>
         <span className="min-w-0 flex-1">{asset.serialVerifiedAt ? u("serialVerified", { date: localIso(asset.serialVerifiedAt)!.slice(0, 10) }) : u(asset.serialSource === "INTERNAL" ? "serialInternalWaiting" : "serialNotVerified")} <b className="font-mono">{asset.serialNumber}</b>{asset.serialSource === "INTERNAL" ? ` · ${u("serialInternal")}` : ""}</span>
         {!asset.serialVerifiedAt && <form action={verify}><button className={btnGhost}>{u("serialVerifyNow")}</button></form>}

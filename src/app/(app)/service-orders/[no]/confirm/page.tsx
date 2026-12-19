@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { isTradeMode } from "@/lib/modes";
 import { assertOrderAccess } from "@/server/scope";
 import { getTranslations } from "next-intl/server";
 import { confirmCustomerPo, poLinesFromQuote } from "@/server/slm";
@@ -63,6 +65,16 @@ export default async function Confirm({ params, searchParams }: { params: Promis
         {simple && <button className={btnPrimary}>{u("confirmStart")}</button>}
       </form>
   );
+  // 开发说明 §14: a trade order says whether it replaces a machine on site, and names it on every line, before the PO is confirmed
+  if (isTradeMode(order.mode) && order.status === "QUOTE_PENDING") {
+    const gaps = order.replacesEquipment ? await (await import("@/server/replacement")).replacementGaps(order.id) : [];
+    if (order.replacesEquipment == null || gaps.length) return (
+      <StepPage order={order} title={u(intl ? "step_confirmPfi" : "step_confirm")} error={error} saveLabel="">
+        <Card title={u("rpTitle")} accent><p className="text-sm" data-rp-block>{order.replacesEquipment == null ? u("rpUnanswered") : u("rpGaps", { lines: gaps.join("、") })}</p>
+          <p className="mt-3"><Link href={`/service-orders/${no}#replaced`} className={btnPrimary}>{u("rpGoFix")}</Link></p></Card>
+      </StepPage>
+    );
+  }
   return (
     <StepPage order={order} title={u(intl ? "step_confirmPfi" : simple ? "step_confirmOrAgree" : "step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={simple ? "" : u("confirmStart")}>
       {simple && <Card title={intl ? u("pfAgreeTitle", { no: pf ?? "PFTH" }) : u("agreeTitle")} accent>

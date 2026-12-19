@@ -25,7 +25,7 @@ async function main() {
   const part = await prisma.part.create({ data: { sku: `TEST-D2-${tag}`, vendorPartNo: `D2-${tag}`, name: "TEST d2 bolt", lastCost: 40 } });
 
   console.log("第 11 条 报价成本必填");
-  const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: customer.id, mode: "DOMESTIC_TRADE", requestLines: [{ sku: part.sku, qty: 2, unit: "pcs" }] } as never);
+  const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, qty: 2, unit: "pcs" }] } as never);
   const two = [{ partSku: part.sku, description: "TEST d2 bolt", qty: 2, unit: "pcs", unitPrice: 100 }, { description: "TEST freight", qty: 1, unit: "lot", unitPrice: 50 }];
   // 朱总 2026-11-18: Sales may estimate. The part's last purchase cost stands (Sales does not see it); a line the system
   // has no cost for takes Sales' estimate and is marked 预估; without one it is named and refused.

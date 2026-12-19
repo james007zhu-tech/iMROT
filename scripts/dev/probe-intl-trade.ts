@@ -40,9 +40,9 @@ async function main() {
   const terms = { currency: "USD", incoterm: "FOB", place: "Laem Chabang", destCountry: "Indonesia", destPort: "Jakarta", shipMode: "SEA", paymentTerms: "T/T, balance before shipment", paymentDays: 30, advancePct: 30 };
 
   console.log("1. order with trade terms, HS code and origin on the inquiry lines");
-  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", requestLines: [{ sku: a.sku, qty: 1 }], tradeTerms: { ...terms, incoterm: "FOT" } }), /BAD_INCOTERM/, "unknown Incoterm refused");
-  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", requestLines: [{ sku: a.sku, qty: 1 }], tradeTerms: { ...terms, place: "" } }), /TRADE_TERMS_REQUIRED:place/, "the named place is required");
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", customerRef: `SE-RFQ-${stamp}`, tradeTerms: terms,
+  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", replacesEquipment: false, requestLines: [{ sku: a.sku, qty: 1 }], tradeTerms: { ...terms, incoterm: "FOT" } }), /BAD_INCOTERM/, "unknown Incoterm refused");
+  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", replacesEquipment: false, requestLines: [{ sku: a.sku, qty: 1 }], tradeTerms: { ...terms, place: "" } }), /TRADE_TERMS_REQUIRED:place/, "the named place is required");
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", replacesEquipment: false, customerRef: `SE-RFQ-${stamp}`, tradeTerms: terms,
     requestLines: [{ sku: a.sku, description: a.name, qty: 4, unit: "pcs", hsCode: "8504.40.90", origin: "de" }, { sku: b.sku, qty: 4, unit: "pcs", hsCode: "8537.10", origin: "DE" }] });
   const row = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id } });
   assert(row.mode === "INTERNATIONAL_TRADE" && row.currency === "USD" && (row.tradeTerms as { incoterm: string }).incoterm === "FOB", "USD order on FOB Laem Chabang");

@@ -21,7 +21,7 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
   const a = await recordStockDoc({ actorCode: md.code, direction: "IN", movedAt: new Date(Date.now() - 3 * 864e5), lines: [{ partSku: part.sku, qty: 6, unitCost: 100 }] });
   const b = await recordStockDoc({ actorCode: md.code, direction: "IN", movedAt: new Date(Date.now() - 2 * 864e5), lines: [{ partSku: part.sku, qty: 4, unitCost: 120 }] });
   check("two receipts: value 1,080, next batch at 100", (await val()).value === 1080 && systemCost(await val())?.cost === 100 && systemCost(await val())?.batch?.no === a.no);
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", customerRef: `TEST-FIFO-${tag}`, requestLines: [{ sku: part.sku, description: part.name, qty: 8, unit: "pcs" }] });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, customerRef: `TEST-FIFO-${tag}`, requestLines: [{ sku: part.sku, description: part.name, qty: 8, unit: "pcs" }] });
   const o1 = await recordStockDoc({ actorCode: md.code, direction: "OUT", serviceOrderNo: o.no, movedAt: new Date(Date.now() - 864e5), lines: [{ partSku: part.sku, qty: 1 }] });
   let f = await val();
   check("MD's example: out 1 costs 100, 980 left", f.out.get(o1.lines[0].id)?.amount === 100 && f.value === 980, `${f.out.get(o1.lines[0].id)?.amount} ${f.value}`);

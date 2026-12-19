@@ -38,7 +38,7 @@ async function main() {
   // ── P0-07
   const p2 = await prisma.part.create({ data: { sku: `TEST-V3B-${tag}`, vendorPartNo: `V3CARD-${tag}`, name: "TEST v3 memory card", lastCost: 50 } });
   await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: p2.sku, qty: 3, unitCost: 50 }] });
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c1.id, mode: "DOMESTIC_TRADE", requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c1.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] });
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ partSku: part.sku, description: "TEST v3 fan", qty: 1, unit: "pcs", unitPrice: 300, unitCost: 100 }] });
   await prisma.serviceOrder.update({ where: { id: o.id }, data: { status: "QUOTE_PENDING" } });
   await confirmCustomerPo({ no: o.no, actorCode: md.code, customerRef: `PO-${tag}`, poLines: await poLinesFromQuote(o.no) });

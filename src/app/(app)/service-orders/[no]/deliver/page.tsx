@@ -55,10 +55,12 @@ export default async function Deliver({ params, searchParams }: { params: Promis
       if (!asDraft && !contactId) throw new Error("DELIVERY_NEEDS_RECEIVER");
       const { lines } = await deliveryPlan(no);
       const delivered = Object.fromEntries(lines.map((l) => [l.key, Number(f.get(`q_${l.key}`) || 0)]));
-      const dn = await issueDelivery({ serviceOrderNo: no, actorCode: me.code, deliverOn: dayNow(String(f.get("deliverOn")))!, plantId: str(f, "plantId"), address: str(f, "address"), contactId, driverCode: str(f, "driverCode"), vehicle: str(f, "vehicle"), delivered, partial: f.get("partial") === "on", overrideReason: str(f, "overrideReason"), remark: str(f, "remark"), draft: asDraft });
+      const newSerials = Object.fromEntries([...f.entries()].filter(([k, v]) => k.startsWith("ns_") && String(v).trim()).map(([k, v]) => [k.slice(3), String(v).trim()])); // 开发说明 §14
+      const dn = await issueDelivery({ newSerials, serviceOrderNo: no, actorCode: me.code, deliverOn: dayNow(String(f.get("deliverOn")))!, plantId: str(f, "plantId"), address: str(f, "address"), contactId, driverCode: str(f, "driverCode"), vehicle: str(f, "vehicle"), delivered, partial: f.get("partial") === "on", overrideReason: str(f, "overrideReason"), remark: str(f, "remark"), draft: asDraft });
       return asDraft ? { ok: dn.no, to: `/service-orders/${no}/deliver` } : { ok: dn.no, to: `/service-orders/${no}/deliver/${dn.no}` };
     }, `/service-orders/${no}/deliver`);
   }
+  const rp = isTradeMode(order.mode) && order.replacesEquipment ? (await (await import("@/server/replacement")).replacementsOf(order.id)).rows.filter((r) => !r.replacedAt) : [];
   const declined = !!order.decline; // 客户拒绝报价: the machine goes back unrepaired, there is no PO to check against
   const po = lines.filter((l) => l.kind === "PO" || l.kind === "MACHINE");
   const back = lines.filter((l) => l.kind === "RETURN");
@@ -97,6 +99,10 @@ export default async function Deliver({ params, searchParams }: { params: Promis
       {issued.length > 0 && <Card title={u("deliveriesSoFar")}><div className="flex flex-wrap gap-2">{issued.map((d) => <Link key={d.id} href={`/service-orders/${no}/deliver/${d.no}`} className="rounded-full border border-navy/35 bg-white px-3 py-1 text-sm"><span className="font-mono">{d.no}</span> · {u(`dn_${d.status}`)}</Link>)}</div></Card>}
       <LinkedDocs order={order} />
       <form id="f" action={save} className="space-y-4">
+        {rp.length > 0 && <Card title={u("rpDeliverTitle")} accent>
+          <p className="text-sm">{u("rpDeliverSay")}</p>
+          <ul className="mt-2 space-y-2">{rp.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-2 text-sm"><span>{r.lineNo}.</span><span className="text-navy/60">{u("rpOld")}</span><span className="font-mono">{r.oldAsset.code}</span><span>S/N {r.oldAsset.serialNumber}</span><span className="text-navy/60">→ {u("rpNewSerial")}</span><input name={`ns_${r.id}`} className={`${inputCls} w-56!`} /></li>)}</ul>
+        </Card>}
         <Card title={u("deliverWhere")}>
           <Grid>
             <Field label={t("customer")}><div className="min-h-10 rounded-md border bg-white px-2.5 py-2 text-sm">{order.customer.name}</div></Field>

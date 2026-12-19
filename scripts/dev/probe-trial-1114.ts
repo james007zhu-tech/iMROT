@@ -35,7 +35,7 @@ const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return
   const r = await resolveParts([oem, ` ${oem.toLowerCase()} `, part.sku, "NO-SUCH-PART"]);
   check("a part is found by the maker's number, in any case and spacing, and by its SKU", r.found.get(oem)?.sku === part.sku && r.found.get(oem.toLowerCase())?.sku === part.sku && r.found.get(part.sku)?.sku === part.sku && r.unknown.join() === "NO-SUCH-PART", r.unknown.join());
 
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", customerRef: `RFQ-${stamp}`, requestLines: [{ sku: part.sku, description: part.name, qty: 3, unit: "pcs" }] });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, customerRef: `RFQ-${stamp}`, requestLines: [{ sku: part.sku, description: part.name, qty: 3, unit: "pcs" }] });
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ partSku: part.sku, description: part.name, qty: 3, unit: "pcs", unitPrice: 38000, unitCost: 30000 }] });
   await confirmCustomerPo({ no: o.no, actorCode: md.code, customerRef: `PO-${stamp}`, poLines: await poLinesFromQuote(o.no) });
   const auto = await prisma.purchaseOrder.findMany({ where: { serviceOrderId: o.id, status: { not: "CANCELLED" } } });

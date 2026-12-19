@@ -110,7 +110,7 @@ async function main() {
   await refused(() => issueTaxInvoice({ serviceOrderNo: o2.no, actorCode: md.code }), /FEE_WAIVED/, "nothing to invoice when waived");
   await advanceServiceOrder(o2.no, "CLOSED", md.code);
   assert((await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o2.no } })).status === "CLOSED", "waived + on site → closed directly");
-  const t = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", requestLines: [{ description: "Fan", qty: 1, unit: "pcs" }] } as never);
+  const t = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ description: "Fan", qty: 1, unit: "pcs" }] } as never);
   await refused(() => declineQuote({ ...base, no: t.no }), /TRADE_QUOTE_CANCEL/, "trade quote: cancel, not decline");
 
   console.log(`DECLINE PASSED — ${o.no} · ${dn.no} · ${ti.no} · ${o2.no}`);

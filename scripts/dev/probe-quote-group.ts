@@ -31,7 +31,7 @@ async function main() {
   await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: seal.sku, qty: 2, unitCost: 50 }] });
 
   console.log("1. 报价行照旧一行一行填");
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c.id, mode: "DOMESTIC_TRADE", requestLines: [bearing, coil, fan].map((p) => ({ sku: p.sku, qty: 1, unit: "job" })).concat([{ sku: seal.sku, qty: 2, unit: "pcs" }]) });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [bearing, coil, fan].map((p) => ({ sku: p.sku, qty: 1, unit: "job" })).concat([{ sku: seal.sku, qty: 2, unit: "pcs" }]) });
   const doc = `CGSQ0000${stamp}`;
   const lines = [
     { partSku: bearing.sku, description: `Bearing replacement · ${ath}`, descriptionLocal: `เปลี่ยนตลับลูกปืน · ${ath}`, qty: 1, unit: "job", unitPrice: 1200, unitCost: 600, leadDays: 5, customerDocNo: doc },

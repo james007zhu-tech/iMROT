@@ -18,7 +18,7 @@ const check = (name: string, ok: boolean, detail = "") => { console.log(`${ok ? 
   const dupe = await runAction("create_customer", { name: `AI Probe Machinery ${tag} Co., Ltd.`, overseas: true }, ctx).catch((e) => String(e.message));
   check("the same customer twice is refused", typeof dupe === "string" && /CUSTOMER_EXISTS/.test(dupe), String(dupe).slice(0, 60));
 
-  const ord = await runAction("create_order", { mode: "INTERNATIONAL_TRADE", customer: `ai probe machinery ${tag}`, customerRef: `RFQ-${tag}`, contactName: `An ${tag}`,
+  const ord = await runAction("create_order", { mode: "INTERNATIONAL_TRADE", replacesEquipment: false, customer: `ai probe machinery ${tag}`, customerRef: `RFQ-${tag}`, contactName: `An ${tag}`,
     lines: [{ sku: "6SL3210-1PE21-8UL0", description: "SINAMICS G120 PM240-2 7.5kW", qty: 4, unit: "pcs", neededBy: "2026-12-15", hsCode: "8504.40", origin: "DE" }],
     tradeTerms: { currency: "USD", incoterm: "CIF", place: "Hai Phong", destCountry: "Vietnam", destPort: "Hai Phong", shipMode: "SEA", paymentTerms: "T/T 30% advance, 70% before shipment", paymentDays: 0 } }, ctx);
   const no = (ord.data as { no: string }).no;

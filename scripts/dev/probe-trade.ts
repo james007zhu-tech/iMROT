@@ -36,15 +36,15 @@ async function main() {
   const cable = await prisma.part.create({ data: { sku: `GEN-CABLE-${stamp}`, vendorPartNo: `CABLE-${stamp}`, name: "Shielded motor cable 4×10 mm²", unit: "m" } });
   console.log("1. trade order: customer + SKU lines, no ATH; shortages raise a PRTH");
   // 转采购必须有料号 (朱总 2026-11-15): a goods line without a part number raises nothing; the order says which line
-  const bare = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", requestLines: [{ sku: b.sku, qty: 1, unit: "pcs" }, { description: "Unlisted terminal block", qty: 5, unit: "pcs" }] });
+  const bare = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: b.sku, qty: 1, unit: "pcs" }, { description: "Unlisted terminal block", qty: 5, unit: "pcs" }] });
   const gaps = await skuGaps(bare.no);
   assert((await prisma.purchaseInquiry.count({ where: { serviceOrderId: bare.id } })) === 0 && gaps.length === 1 && gaps[0].lineNo === 2, `no PRTH while line 2 has no part number (${gaps.map((g) => g.description).join()})`);
   await refused(() => createInquiry({ actorCode: md.code, serviceOrderNo: bare.no, lines: [{ partSku: b.sku, description: "CU240", qty: 1 }, { description: "Unlisted terminal block", qty: 5 }] }), /BUY_NEEDS_SKU:2/, "an inquiry names the line without a part number");
   await prisma.serviceOrder.update({ where: { id: bare.id }, data: { status: "CANCELLED" } });
-  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", requestLines: [] }), /ITEM_LINES_REQUIRED/, "a trade order needs item lines");
-  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", requestLines: [{ sku: a.sku, qty: 1 }] }), /TRADE_TERMS_REQUIRED/, "international trade needs its trade terms (probe-intl-trade.ts runs that chain)");
+  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [] }), /ITEM_LINES_REQUIRED/, "a trade order needs item lines");
+  await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "INTERNATIONAL_TRADE", replacesEquipment: false, requestLines: [{ sku: a.sku, qty: 1 }] }), /TRADE_TERMS_REQUIRED/, "international trade needs its trade terms (probe-intl-trade.ts runs that chain)");
   const o = await createServiceOrder({
-    createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", customerRef: `RFQ-${stamp}`,
+    createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, customerRef: `RFQ-${stamp}`,
     requestLines: [{ sku: a.sku, description: a.name, qty: 3, unit: "pcs" }, { sku: b.sku, qty: 2, unit: "pcs" }, { sku: cable.sku, description: "Shielded motor cable 4×10 mm²", qty: 50, unit: "m" }, { description: "", qty: 0 }],
   });
   const row = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id }, include: { assets: true, documents: true, inquiries: true } });

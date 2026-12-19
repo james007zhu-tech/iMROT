@@ -38,7 +38,7 @@ async function main() {
   const sup = await createSupplier({ actorCode: md.code, name: `Siam Drive Supply ${stamp} Co., Ltd.`, taxId: sTax, address: "Bangkok" });
 
   console.log("1. 供应商报价 → the PRTH it answers, line by line");
-  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", customerRef: `RFQ-${stamp}`, requestLines: [{ sku: b.sku, qty: 2, unit: "pcs" }, { sku: c.sku, qty: 5, unit: "pcs" }] });
+  const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, customerRef: `RFQ-${stamp}`, requestLines: [{ sku: b.sku, qty: 2, unit: "pcs" }, { sku: c.sku, qty: 5, unit: "pcs" }] });
   const inq = await prisma.purchaseInquiry.findFirstOrThrow({ where: { serviceOrderId: o.id } });
   const near = c.vendorPartNo.replace("0AA00", "0AA0"); // one character dropped, as copied by hand
   const quote = doc({ kind: "SUPPLIER_QUOTE", issuer: { name: `SIAM DRIVE SUPPLY ${stamp} CO.,LTD.`, taxId: sTax }, recipient: { name: "DUCHENG INDUSTRIAL (THAILAND) CO., LTD." }, docNo: `SQ-${stamp}`, docDate: "2026-11-30", currency: "THB", subtotal: 38000, vatAmount: 2660, total: 40660, leadTimeDays: 14, paymentTerms: "30 days",

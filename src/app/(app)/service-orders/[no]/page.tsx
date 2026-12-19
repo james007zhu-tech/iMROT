@@ -40,6 +40,7 @@ import { releaseTerms, termsGuardFor } from "@/server/guardrails";
 import { holdWords } from "@/server/hold-words";
 import { loadOrder } from "./_shell";
 import { OrderChain } from "@/components/OrderChain";
+import { ReplacedEquipment } from "@/components/ReplacedEquipment";
 import { setOrderSales } from "@/server/payroll";
 
 export const dynamic = "force-dynamic";
@@ -242,6 +243,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       {gaps.length > 0 && <Alert>{u("buyNeedsSku")}：{gaps.map((g) => `${g.lineNo ? `#${g.lineNo} ` : ""}${g.description}`).join("；")}。 <Link href={`/service-orders/${no}/quote`} className="font-semibold underline">{u("buyNeedsSkuGo")} →</Link></Alert>}
       {shape.advanceOpen && adv && <Alert>{u("advanceWaits", { amount: `${adv.currency} ${adv.open.toLocaleString("en-US", { minimumFractionDigits: 2 })}`, no: adv.pfNo ?? "PFTH" })} <Link href={`/service-orders/${no}/payment`} className="font-semibold underline">{u("step_advance")} →</Link></Alert>}
       {order.status === "ACCEPTANCE_PENDING" && order.mode !== "DOMESTIC_TRADE" && order.mode !== "INTERNATIONAL_TRADE" && !(order.acceptSheet as { files?: unknown[] } | null)?.files?.length && <Alert>{u(order.simpleFlow ? "waitsHandover" : "waitsAcceptSheet")} <Link href={`/service-orders/${no}/accept`} className="font-semibold underline">{u(order.simpleFlow ? "step_handover" : "acceptSheetUpload")}</Link></Alert>}
+      {isTradeMode(order.mode) && !["CANCELLED"].includes(order.status) && (order.replacesEquipment != null || !order.lockedAt) && <ReplacedEquipment order={order} />}
       {order.poStaleAt && !dec && <Alert>{u("poStale")} {can.confirmPo(me) && <Link href={`/service-orders/${no}/confirm`} className="font-semibold underline">{u("poStaleGo")}</Link>}</Alert>}
       {dec && <Alert>{u("declinedBanner", { date: localIso(dec.toldAt)!.slice(0, 10), reason: u(`declineReason_${dec.reason}`) })}{dec.note ? ` ${dec.note}` : ""} · {!seePrice ? "" : feeTotal(decFees) === 0 ? u("feeWaivedLine", { reason: dec.waivedReason ? `：${dec.waivedReason}` : "" }) : u("feeLine", { amount: `${order.currency} ${feeTotal(decFees).toFixed(2)}` })}</Alert>}
 

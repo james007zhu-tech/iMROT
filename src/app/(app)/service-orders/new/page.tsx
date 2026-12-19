@@ -101,11 +101,13 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
       const boxed = JSON.parse(s("attachments") ?? "[]") as { name: string; url: string; kind: string }[];
       const po = [];
       for (const f of form.getAll("poFiles")) if (f instanceof File && f.size > 0) po.push({ ...(await saveUpload(f, "po")), name: f.name, kind: "PO" });
+      if (isTradeMode(mode) && s("replaces") !== "yes" && s("replaces") !== "no") throw new Error("REPLACE_UNANSWERED"); // 开发说明 §14: 不能空着
       const order = await createServiceOrder({
         createdByEmployeeCode: me.code, customerId, plantId: first?.plantId ?? s("plantId"), assetCodes: codes,
         requestLines: Array.from({ length: 12 }, (_, i) => ({ sku: s(`ls${i}`), description: s(`ld${i}`), qty: Number(s(`lq${i}`) ?? 0), unit: s(`lu${i}`), neededBy: s(`ln${i}`), hsCode: s(`lh${i}`), origin: s(`lo${i}`) })),
         project: mode === "AUTOMATION_PROJECT" ? { name: s("projectName") ?? "", dueDate: s("projectDue"), scope: s("projectScope") } : undefined,
         tradeTerms: mode === "INTERNATIONAL_TRADE" ? { currency: s("tCurrency"), incoterm: s("tIncoterm"), place: s("tPlace"), destCountry: s("tDestCountry"), destPort: s("tDestPort"), shipMode: s("tShipMode"), paymentTerms: s("tPaymentTerms"), paymentDays: Number(s("tPaymentDays") ?? 0), advancePct: Number(s("tAdvancePct") ?? 0) } : undefined,
+        replacesEquipment: isTradeMode(mode) ? s("replaces") === "yes" : undefined,
         mode, kind: s("kind") as "REPAIR" | undefined, partnerReason: s("partnerReason"), reportedSymptom: s("reportedSymptom"), reportedAlarm: s("reportedAlarm"), productionImpact: s("productionImpact"),
         customerRef: s("customerRef"), reportedByContactId: contactId, reportedAt: s("reportedAt") ? new Date(s("reportedAt")!) : undefined,
         currency: "THB", attachments: [...boxed, ...po],
@@ -195,6 +197,14 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
             <Field label={u("paymentDaysAfterCi")}><input name="tPaymentDays" type="number" min="0" defaultValue="0" className={inputCls} /></Field>
           </Grid>
           <p className="text-xs text-navy/70">{u("tradeTermsHint")}</p>
+        </Card>}
+        {trade && <Card title={u("rpTitle")}>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <span className="font-semibold">{u("rpAsk")} *</span>
+            <label className="flex items-center gap-2"><input type="radio" name="replaces" value="yes" required className="h-5 w-5" />{u("rpYes")}</label>
+            <label className="flex items-center gap-2"><input type="radio" name="replaces" value="no" required className="h-5 w-5" />{u("rpNo")}</label>
+          </div>
+          <p className="mt-2 text-xs text-navy/70">{u("rpNewHint")}</p>
         </Card>}
         {!proj && <Card title={u(svc ? "serviceLines" : "itemLines")}>
           {!svc && <PartDropdown formId="f" sku="ls" name="ld" unit="lu" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }} parts={parts.map((p) => ({ sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, unit: p.unit, onHand: onHand.get(p.id) ?? 0 }))} />}

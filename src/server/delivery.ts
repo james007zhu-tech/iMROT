@@ -166,6 +166,8 @@ export const DeliveryInput = z.object({
   overrideReason: z.string().optional(),
   remark: z.string().optional(),
   draft: z.boolean().default(false), /// save without checking; the same DNTH is issued later
+  /** 开发说明 §14: the serial numbers of the new machines that replace ones on site, by EquipmentReplacement id (typed at delivery; blank → an internal serial, corrected later from the nameplate) */
+  newSerials: z.record(z.string()).optional(),
 });
 
 /** Issue a DNTH (checked against the PO), or save/update this order's draft. An open draft is reused, so it keeps its number. */
@@ -193,6 +195,8 @@ export async function issueDelivery(input: z.input<typeof DeliveryInput>) {
   if (trade?.noPart.length) throw new Error(`DELIVERY_NO_PART:${trade.noPart.join("; ")}`);
   if (trade?.short.length) throw new Error(`DELIVERY_NO_STOCK:${trade.short.join("; ")}`);
   if (trade?.notOut.length) throw new Error(`DELIVERY_NOT_ISSUED_FROM_STOCK:${trade.notOut.join("; ")}`);
+  const replacing = !d.draft && isTradeMode(order.mode) && !!order.replacesEquipment && !order.decline;
+  if (replacing) await (await import("@/server/replacement")).checkNewSerials(d.newSerials);
   const driver = d.driverCode ? await prisma.employee.findUniqueOrThrow({ where: { code: d.driverCode } }) : null;
   const draft = await prisma.deliveryNote.findFirst({ where: { serviceOrderId: order.id, status: "DRAFT" } });
   const data = {
@@ -210,6 +214,9 @@ export async function issueDelivery(input: z.input<typeof DeliveryInput>) {
     if (bad.length) await audit(actor.id, "DELIVERY_OVERRIDE", dn.no, { reason: d.overrideReason, mismatch: bad.map((b) => ({ key: b.key, due: b.due, now: b.now })) }, tx);
     return dn;
   });
+  // 开发说明 §14: the machines named on the delivered lines are retired (已被替换) and the new ones get their ATH
+  if (replacing) await (await import("@/server/replacement")).applyReplacements({ orderId: order.id, deliveryNo: dn.no, actorCode: actor.code, deliverOn: d.deliverOn, serials: d.newSerials,
+    deliveredPoLines: d.partial ? lines.filter((l) => l.kind === "PO" && l.poLineNo != null && (d.delivered[l.key] ?? 0) > 0).map((l) => l.poLineNo!) : undefined });
   return dn;
 }
 

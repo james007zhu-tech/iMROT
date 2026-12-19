@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
 
 type Payload = Record<string, unknown> | null | undefined;
-const REL: Record<string, string> = { DRIVES: "relationDrives", INSTALLED_IN: "relationInstalledIn", CONTROLLED_BY: "relationControlledBy", COUPLED_TO: "relationCoupledTo" };
+const REL: Record<string, string> = { DRIVES: "relationDrives", INSTALLED_IN: "relationInstalledIn", CONTROLLED_BY: "relationControlledBy", COUPLED_TO: "relationCoupledTo", REPLACES: "relationReplaces" };
 
 /** Renders an asset event's one-liner in the viewer's language, using the structured payload where it exists. */
 export function EventSummary({ type, summary, payload }: { type: string; summary: string; payload: Payload }) {
