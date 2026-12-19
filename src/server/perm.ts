@@ -65,6 +65,9 @@ export async function setRole(actorCode: string, code: string, role: EmployeeRol
   // the last MD cannot demote themselves: nobody could then reach this page
   if (e.role === "MD" && role !== "MD" && (await prisma.employee.count({ where: { role: "MD", active: true } })) <= 1) throw new Error("LAST_MD");
   const extra = extraRoles ? [...new Set(extraRoles)].filter((x) => x !== role && x !== "MD") : undefined;
-  await prisma.employee.update({ where: { id: e.id }, data: { role, extraRoles: extra, approver } });
+  // 月底前全开: what the MD sets here is the person's own — kept for after the period, with the business roles on top until then
+  const open = e.openUntil && e.openUntil > new Date() && role !== "MD";
+  const own = extra ?? e.extraRoles;
+  await prisma.employee.update({ where: { id: e.id }, data: { role, extraRoles: open ? ([...new Set([...own, "SALES", "ENGINEER", "PURCHASING"])].filter((x) => x !== role) as EmployeeRole[]) : extra, approver, ...(open ? { openBefore: extra ?? e.openBefore } : {}) } });
   await audit(a.id, "ROLE_CHANGE", code, { from: [e.role, ...e.extraRoles], to: [role, ...(extra ?? e.extraRoles)], approver: approver ?? e.approver });
 }

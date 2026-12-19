@@ -89,7 +89,8 @@ export async function currentEmployee() {
   if (!code) redirect("/login");
   const e = await prisma.employee.findUnique({ where: { code } });
   if (!e || !e.active) redirect("/login");
-  return e;
+  // 月底前全开 (朱总 2026-12-19): past the day, the person's extra roles go back to their own
+  return e.openUntil && e.openUntil <= new Date() ? (await import("@/server/open-period")).closeIfDue(e) : e;
 }
 
 export async function signInContact(login: string, password: string): Promise<boolean> {

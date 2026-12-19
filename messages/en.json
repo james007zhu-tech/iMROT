@@ -3840,7 +3840,8 @@
     "err_SILICON_NOT_MD": "A silicon employee cannot be the MD",
     "err_AGENT_OFF_REASON": "Switching off needs a reason",
     "err_NAME_REQUIRED": "A name is required",
-    "sfNewHelp": "After saving, make its work key on its file. A silicon employee does not sign in on the web: no e-mail, password, papers or salary."
+    "sfNewHelp": "After saving, make its work key on its file. A silicon employee does not sign in on the web: no e-mail, password, papers or salary.",
+    "err_OPEN_UNTIL_PAST": "The day must be after today"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4577,7 +4578,20 @@
     "permPeopleSay": "Main role plus extra roles = the processes this person owns; they add up. Saved at once.",
     "permOwns": "Owns: {list}",
     "permFixedNo": "This role can never open this entry (the fixed rules of the page); it cannot be switched here",
-    "permLegend": "Box: can be switched, works after saving · ✓: always on for everyone · ×: never for this role (fixed rule) · —: the MD only"
+    "permLegend": "Box: can be switched, works after saving · ✓: always on for everyone · ×: never for this role (fixed rule) · —: the MD only",
+    "openTitle": "Everything open until the end of the month",
+    "openOnSay": "Open now: {n} carbon employees carry the Sales, Engineer and Purchasing processes on top of their own roles, until {until}. After that each goes back to their own roles by itself.",
+    "openOffSay": "Not open now: each person has the processes of their own roles.",
+    "openKeeps": "Signatures stay where they are: POTH, low margins, voids and rates go to the MD; tax invoices, money received, payments and cost recognition stay with finance or the MD; salaries and staff files with the MD and HR; silicon employees keep their own roles.",
+    "openStart": "Open until this day",
+    "openEnd": "End now: everyone back to their own roles",
+    "openOnOk": "Opened",
+    "openOffOk": "Closed",
+    "openTag": "Open until month end: Sales, Engineer and Purchasing on top",
+    "pathsTitle": "Trodden paths: pages opened most in the last 14 days",
+    "pathsSay": "Counted by each person's own role. Only the shape of the page is kept (numbers become :id), never content or search words. Use it to decide which menus stay and which go.",
+    "pathsCount": "{opens} opens · {people} people",
+    "pathsNone": "Nothing on record yet. Counting starts with this release."
   },
   "legacy": {
     "title": "History (old system)",

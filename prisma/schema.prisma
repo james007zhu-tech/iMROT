@@ -185,6 +185,10 @@ model Employee {
   dashboards         Dashboard[]
   /// 硅基员工档案 (朱总 2026-12-16 / 12-19): what a bot's file is about — whom it works for (managerId = 负责人, a carbon employee),
   /// what it covers, what it runs on and where the data it sees goes, and whether it is at work (在岗 / 暂停 / 停用 = active false + reason)
+  /// 月底前全开 (朱总 2026-12-19): while openUntil is set, extraRoles holds the business roles on top of the person's own;
+  /// openBefore keeps what the extra roles were, and is put back at the person's first request after openUntil
+  openUntil          DateTime?
+  openBefore         EmployeeRole[]
   agentScope         String?
   agentPlatform      String?
   agentDataTo        String?
@@ -2613,4 +2617,18 @@ model InvoiceAsk {
 
   @@index([serviceOrderId, status])
   @@index([status])
+}
+
+/// 踩出来的路 (朱总 2026-12-19: "不设路径，让人们踩出来 … 看看大家常用的路径是什么，再做减法"): how often each person opened each
+/// page, one row a day. The path is the page's shape (document numbers taken out), never its content.
+model PageVisit {
+  id         String @id @default(cuid())
+  day        String /// 2026-12-19, Bangkok
+  employeeId String
+  role       String /// the person's own role that day
+  path       String
+  count      Int    @default(1)
+
+  @@unique([day, employeeId, path])
+  @@index([day])
 }

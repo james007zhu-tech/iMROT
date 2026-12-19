@@ -8,6 +8,7 @@ import { ROLES, setRole } from "@/server/perm";
 import { Flash } from "@/components/Flash";
 import { Card, PageHeader, btnGhost, inputCls } from "@/components/ui";
 import { ROLE_PROCESS, hasRole } from "@/lib/caps";
+import { closeAll, openAll, openState, trodden } from "@/server/open-period";
 
 export const dynamic = "force-dynamic";
 const BACK = "/admin/permissions";
@@ -22,7 +23,18 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
   const { ok, error } = await searchParams;
   const [t, n, r, me] = await Promise.all([getTranslations("ops"), getTranslations("nav"), getTranslations("role"), currentEmployee()]);
   if (!hasRole(me, "MD")) notFound();
-  const staff = await prisma.employee.findMany({ where: { active: true }, orderBy: { code: "asc" }, select: { code: true, name: true, role: true, extraRoles: true, approver: true, position: true } });
+  const now = new Date();
+  // 月底前全开 (朱总 2026-12-19): the boxes show a person's own extra roles; the business roles on top until the day are said in the card above
+  const staff = (await prisma.employee.findMany({ where: { active: true }, orderBy: { code: "asc" }, select: { code: true, name: true, role: true, extraRoles: true, approver: true, position: true, openUntil: true, openBefore: true } })).map((x) => ({ ...x, extraRoles: x.openUntil && x.openUntil > now ? x.openBefore : x.extraRoles, opened: !!x.openUntil && x.openUntil > now }));
+  const [open, paths] = await Promise.all([openState(), trodden(14)]);
+  async function setOpen(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const actor = await currentEmployee();
+      if (f.get("on") === "1") { const d = String(f.get("until") ?? ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error("INVALID_INPUT:until"); await openAll(actor.code, new Date(`${d}T23:59:59+07:00`)); return "openOn"; }
+      await closeAll(actor.code); return "openOff";
+    }, BACK);
+  }
   // 一个角色 = 一条流程 (朱总 2026-12-15): what a person owns is the processes of their roles, in this order
   const owns = (x: { role: string; extraRoles: string[] }) => { const rs = [x.role, ...x.extraRoles]; return rs.includes("MD") ? [t("proc_MD")] : ROLE_PROCESS.filter((r) => rs.includes(r)).map((r) => t(`proc_${r}`)); };
   async function saveRole(code: string, f: FormData) {
@@ -32,7 +44,21 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-4">
       <PageHeader title={n("permissions")} />
-      <Flash ok={ok} error={error} />
+      <Flash ok={ok === "openOn" ? t("openOnOk") : ok === "openOff" ? t("openOffOk") : ok} error={error} />
+      <Card title={t("openTitle")} accent>
+        {open.people ? <p className="text-sm font-semibold text-navy">{t("openOnSay", { n: open.people, until: open.until!.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }) })}</p> : <p className="text-sm text-navy/80">{t("openOffSay")}</p>}
+        <p className="mt-1 text-sm text-navy/80">{t("openKeeps")}</p>
+        <form action={setOpen} data-nodraft className="mt-2 flex flex-wrap items-center gap-2">
+          {open.people ? <button className={btnGhost}>{t("openEnd")}</button> : <><input type="hidden" name="on" value="1" /><input type="date" name="until" defaultValue="2026-12-31" className={`${inputCls} w-44`} /><button className={btnGhost}>{t("openStart")}</button></>}
+        </form>
+      </Card>
+      <Card title={t("pathsTitle")}>
+        <p className="mb-2 text-sm text-navy/80">{t("pathsSay")}</p>
+        {paths.length ? <div className="grid gap-3 md:grid-cols-2">{ROLES.filter((x) => paths.some((p) => p.role === x)).map((x) => <div key={x}>
+          <div className="mb-1 text-sm font-semibold text-navy">{r(x)}</div>
+          <ol className="space-y-0.5 text-[13px]">{paths.filter((p) => p.role === x).slice(0, 12).map((p) => <li key={p.path} className="flex justify-between gap-2 border-b border-hair py-0.5"><span className="min-w-0 break-all font-mono text-xs">{p.path}</span><span className="whitespace-nowrap tabular-nums text-navy/80">{t("pathsCount", { opens: p.opens, people: p.people })}</span></li>)}</ol>
+        </div>)}</div> : <p className="text-sm text-navy/60">{t("pathsNone")}</p>}
+      </Card>
       <Card title={t("permProcTitle")}>
         <p className="mb-2 text-sm text-navy/80">{t("permProcSay")}</p>
         <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
@@ -55,7 +81,7 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
             <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-navy/80"><span>{t("extraRolesLabel")}:</span>{ROLES.filter((x) => x !== "MD").map((x) => <label key={x} className="flex items-center gap-1"><input type="checkbox" name="extra" value={x} defaultChecked={s.extraRoles.includes(x)} />{r(x).split(" ")[0]}</label>)}
               <label className="flex items-center gap-1 font-semibold"><input type="checkbox" name="approver" defaultChecked={s.approver} />{t("approverTag")}</label></span>
             <button className={btnGhost}>{t("save")}</button>
-            <span data-owns className="w-full text-xs text-navy/70">{t("permOwns", { list: owns(s).join(" · ") || "—" })}</span>
+            <span data-owns className="w-full text-xs text-navy/70">{t("permOwns", { list: owns(s).join(" · ") || "—" })}</span>{s.opened && s.role !== "MD" ? <span className="w-full text-xs font-semibold text-blue">{t("openTag")}</span> : null}
           </form></li>)}
         </ul>
       </Card>
