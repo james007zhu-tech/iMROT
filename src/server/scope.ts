@@ -25,6 +25,7 @@ export async function teamIds(me: Me): Promise<string[]> {
  * Several roles: either. HR: none. (需求清单 v4 V4-P0-02)
  */
 export async function orderScope(me: Me): Promise<Prisma.ServiceOrderWhereInput> {
+  if (await isSiliconKam(me)) return { customer: { siliconId: me.id } };
   if (can.allOrders(me) || (await allOrdersAsSales(me))) return {};
   return ownOrders(me);
 }
@@ -33,6 +34,17 @@ export async function orderScope(me: Me): Promise<Prisma.ServiceOrderWhereInput>
  * people): a person in Sales sees every order. A 硅基 KAM — a bot with its own customers — keeps to the orders of the
  * customers it is given and the ones it opened.
  */
+/**
+ * 硅基 KAM (朱总 2026-12-20: "归属都搞清楚 … 每个客户有一个碳基员工和一个硅基员工的归属"): a 硅基员工 whose own role is Sales is
+ * bound to the customers given to it (Customer.siliconId) — their orders, machines, papers and old records, and no
+ * other customer's. The business roles the open period adds let it DO more on those customers; they never widen
+ * WHOSE data it reaches. (Before: its range followed the orders it had opened, so one KAM saw another's customer.)
+ */
+export async function isSiliconKam(me: Me): Promise<boolean> {
+  if (me.role !== "SALES") return false;
+  const kind = me.kind ?? (await prisma.employee.findUnique({ where: { id: me.id }, select: { kind: true } }))?.kind;
+  return kind === "SILICON";
+}
 async function allOrdersAsSales(me: Me): Promise<boolean> {
   if (!hasRole(me, "SALES")) return false;
   const kind = me.kind ?? (await prisma.employee.findUnique({ where: { id: me.id }, select: { kind: true } }))?.kind;
@@ -41,9 +53,10 @@ async function allOrdersAsSales(me: Me): Promise<boolean> {
 /** The orders that are this person's own as Sales or engineer — whose reminders (开票、催款) are theirs. */
 export const ownOrderScope = (me: Me) => ownOrders(me);
 /** Sees every order: MD, finance, purchasing, and Sales (碳基). */
-export const seesAllOrders = async (me: Me) => can.allOrders(me) || (await allOrdersAsSales(me));
+export const seesAllOrders = async (me: Me) => !(await isSiliconKam(me)) && (can.allOrders(me) || (await allOrdersAsSales(me)));
 /** The orders that are this person's as Sales or as engineer — whatever else they may see through another role. */
 async function ownOrders(me: Me): Promise<Prisma.ServiceOrderWhereInput> {
+  if (await isSiliconKam(me)) return { customer: { siliconId: me.id } };
   const or: Prisma.ServiceOrderWhereInput[] = [];
   if (hasRole(me, "SALES")) or.push({ salesId: me.id }, { createdById: me.id }, { customer: { salesId: me.id } });
   if (hasRole(me, "ENGINEER")) { const ids = await teamIds(me); or.push({ assigneeId: { in: ids } }, { createdById: { in: ids } }, { repairJobs: { some: { engineerId: { in: ids } } } }, { inspections: { some: { engineerId: { in: ids } } } }); }
@@ -65,12 +78,14 @@ export async function customerScope(_me?: Me): Promise<Prisma.CustomerWhereInput
  * finance as before. HR and PUR: none. Which ORDERS a person sees is another matter (orderScope).
  */
 export async function ownCustomers(me: Me): Promise<Prisma.CustomerWhereInput> {
+  if (await isSiliconKam(me)) return { siliconId: me.id };
   if (can.customersAll(me) || (menuAllows(me, "receiving") && menuAllows(me, "inspectionReports"))) return {};
   return { id: NONE };
 }
 
 /** Assets (machines) this person may see: those of the customers they may see. */
 export async function assetScope(me: Me): Promise<Prisma.AssetWhereInput> {
+  if (await isSiliconKam(me)) return { customer: { siliconId: me.id } };
   if (can.customersAll(me)) return {};
   const c = await ownCustomers(me);
   if (!Object.keys(c).length) return {}; // works with every customer: every machine, also the ones no customer is named on
@@ -78,7 +93,7 @@ export async function assetScope(me: Me): Promise<Prisma.AssetWhereInput> {
 }
 
 export async function mayOpenOrder(me: Me, orderId: string): Promise<boolean> {
-  if (can.allOrders(me) || (await allOrdersAsSales(me))) return true;
+  if (!(await isSiliconKam(me)) && (can.allOrders(me) || (await allOrdersAsSales(me)))) return true;
   return (await prisma.serviceOrder.count({ where: { id: orderId, ...(await orderScope(me)) } })) > 0;
 }
 

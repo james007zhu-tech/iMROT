@@ -1,0 +1,36 @@
+import { readFile } from "node:fs/promises";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { errorCode, errorStatus } from "@/lib/errors";
+import { agentFromRequest } from "@/server/agent-keys";
+import { employeeMayReadDocument } from "@/server/api-auth";
+import { renderDocument } from "@/server/reports";
+import { asciiFileName, downloadFileName } from "@/lib/report-name";
+import { downloadParts } from "@/server/download-name";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/agent/v1/documents/:no?format=pdf|docx[&template=..] — the official paper for a 硅基员工 (反馈 2026-12-20 #1:
+ * "API 改完单仍得切网页手工导"). The same render and the same file name as the page's 导出 button, and the same rule
+ * of who may print which paper: the kind must be the role's, and the order must be one of the bot's own customers'.
+ */
+export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }) {
+  const a = await agentFromRequest(req);
+  if ("error" in a) return NextResponse.json({ error: a.error }, { status: a.status });
+  const { no } = await ctx.params, u = new URL(req.url);
+  if (!/^(TEST-)?[A-Z]{2}(TH|VN|CN)\d{8,9}$/.test(no)) return NextResponse.json({ error: "AGENT_BAD_NUMBER", hint: "a document number like QTTH261212002 or DNTH26121501" }, { status: 400 });
+  const me = await prisma.employee.findUniqueOrThrow({ where: { id: a.who.id }, select: { id: true, role: true, extraRoles: true, approver: true } });
+  if (!(await employeeMayReadDocument(me, no))) {
+    const known = (await prisma.document.count({ where: { no } })) + (await prisma.serviceOrder.count({ where: { no } }));
+    return NextResponse.json(known ? { error: "AGENT_NOT_YOUR_DOCUMENT", hint: "this paper is another customer's, or a kind your role does not print" } : { error: "AGENT_NO_SUCH_DOCUMENT" }, { status: known ? 403 : 404 });
+  }
+  try {
+    const r = await renderDocument(no, u.searchParams.get("template") ?? undefined);
+    const wantPdf = (u.searchParams.get("format") ?? "pdf") === "pdf";
+    const file = wantPdf && r.pdfPath ? r.pdfPath : r.docxPath, ext = file.endsWith(".pdf") ? ".pdf" : ".docx";
+    const parts = await downloadParts(no), name = downloadFileName({ no, party: parts.party, subject: parts.subject }, ext);
+    await prisma.auditLog.create({ data: { actorId: a.who.id, action: "AGENT_DOCUMENT", target: no, detail: { format: ext.slice(1) } } }).catch(() => {});
+    return new NextResponse(new Uint8Array(await readFile(file)), { headers: { "content-type": ext === ".pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "content-disposition": `attachment; filename="${asciiFileName(name)}"; filename*=UTF-8''${encodeURIComponent(name)}`, "x-file-name": encodeURIComponent(name) } });
+  } catch (e) { return NextResponse.json({ error: errorCode(e) }, { status: errorStatus(e) }); }
+}

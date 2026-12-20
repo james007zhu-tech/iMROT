@@ -62,7 +62,7 @@ async function main() {
   const engOrders = await run("get_order", ke.key, { no: (await prisma.serviceOrder.findFirstOrThrow({ orderBy: { createdAt: "desc" } })).no });
   assert(engOrders.status === 200 && !/"unitPrice"|"total":\s*\d/.test(JSON.stringify(engOrders.body.result ?? {})), "an engineer bot sees no prices (or no order outside its scope)");
   assert((await run("no_such_tool", k1.key, {})).body.error === "AGENT_UNKNOWN_TOOL:no_such_tool", "an unknown tool is named as such");
-  assert((await call(new Request("http://localhost/x", { method: "POST", headers: { authorization: `Bearer ${k1.key}` }, body: "{not json" }), { params: Promise.resolve({ name: "list_orders" }) })).status === 403, "bad JSON is refused");
+  assert((await call(new Request("http://localhost/x", { method: "POST", headers: { authorization: `Bearer ${k1.key}` }, body: "{not json" }), { params: Promise.resolve({ name: "list_orders" }) })).status === 400, "bad JSON is refused (400)");
 
   console.log("3. 换钥匙、作废、停用、错的钥匙、太快");
   const k2 = await issueAgentKey({ actorCode: md.code, code: kam.code });

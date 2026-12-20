@@ -4254,7 +4254,11 @@
     "scConfirmLeft": "เหลือ {n} รายที่ยังไม่ระบุประเภท",
     "scConfirmDone": "ผู้ขายทุกรายมีประเภทแล้ว",
     "err_PURCHASING_ONLY": "เฉพาะ MD และฝ่ายจัดซื้อเท่านั้นที่แก้ไขได้",
-    "err_SUPPLIER_NOT_FOUND": "ไม่พบผู้ขายรายนี้"
+    "err_SUPPLIER_NOT_FOUND": "ไม่พบผู้ขายรายนี้",
+    "ownCarbon": "ผู้รับผิดชอบ (คน)",
+    "ownSilicon": "KAM (AI)",
+    "ownAliases": "ชื่อเรียกอื่น / ชื่อย่อ",
+    "ownAliasesHint": "เช่น 鼎亨, Dingheng"
   },
   "role": {
     "MD": "MD กรรมการผู้จัดการ",

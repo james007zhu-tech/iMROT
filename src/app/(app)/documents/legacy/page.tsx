@@ -24,7 +24,7 @@ export default async function LegacyList({ searchParams }: { searchParams: Promi
   const like = (v: string) => ({ contains: v, mode: "insensitive" as const });
   const where: Prisma.LegacyDocWhereInput = { AND: [
     { kind: kind ?? { in: kinds } },
-    legacyOwnOnly(me) ? { customer: { salesId: me.id } } : {},
+    legacyOwnOnly(me) ? { customer: { OR: [{ salesId: me.id }, { siliconId: me.id }] } } : {},
     sp.customer ? { customer: { code: sp.customer } } : {},
     sp.asset ? { asset: { code: sp.asset } } : {},
     q ? { OR: [{ no: like(q) }, { refs: { has: q } }, { title: like(q) }, { customer: { name: like(q) } }, { asset: { code: like(q) } }, { asset: { serialNumber: like(q) } }] } : {},
@@ -32,7 +32,7 @@ export default async function LegacyList({ searchParams }: { searchParams: Promi
   const [rows, total, counts] = await Promise.all([
     prisma.legacyDoc.findMany({ where, orderBy: [{ docDate: { sort: "desc", nulls: "last" } }, { no: "desc" }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, include: { customer: { select: { code: true, name: true } }, asset: { select: { code: true } } } }),
     prisma.legacyDoc.count({ where }),
-    prisma.legacyDoc.groupBy({ by: ["kind"], where: { AND: [{ kind: { in: kinds } }, legacyOwnOnly(me) ? { customer: { salesId: me.id } } : {}] }, _count: true }),
+    prisma.legacyDoc.groupBy({ by: ["kind"], where: { AND: [{ kind: { in: kinds } }, legacyOwnOnly(me) ? { customer: { OR: [{ salesId: me.id }, { siliconId: me.id }] } } : {}] }, _count: true }),
   ]);
   const href = (o: { kind?: string | null; page?: number }) => `/documents/legacy?${new URLSearchParams({ ...((o.kind === null ? undefined : o.kind ?? kind) ? { kind: (o.kind ?? kind)! } : {}), ...(q ? { q } : {}), ...(sp.customer ? { customer: sp.customer } : {}), ...(sp.asset ? { asset: sp.asset } : {}), ...(o.page ? { page: String(o.page) } : {}) })}`;
   const n = (k: string) => counts.find((c) => c.kind === k)?._count ?? 0;

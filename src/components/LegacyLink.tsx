@@ -11,7 +11,7 @@ import { legacyKinds, legacyOwnOnly, type LegacyKindKey } from "@/lib/legacy";
 export async function LegacyLink({ me, kinds }: { me: Who & { id: string }; kinds: LegacyKindKey[] }) {
   const mine = kinds.filter((k) => legacyKinds(me).includes(k));
   if (!mine.length) return null;
-  const [rows, l] = await Promise.all([prisma.legacyDoc.groupBy({ by: ["kind"], where: { kind: { in: mine }, ...(legacyOwnOnly(me) ? { customer: { salesId: me.id } } : {}) }, _count: true }), getTranslations("legacy")]);
+  const [rows, l] = await Promise.all([prisma.legacyDoc.groupBy({ by: ["kind"], where: { kind: { in: mine }, ...(legacyOwnOnly(me) ? { customer: { OR: [{ salesId: me.id }, { siliconId: me.id }] } } : {}) }, _count: true }), getTranslations("legacy")]);
   if (!rows.length) return null;
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-blue/30 bg-blue/5 px-3 py-2 text-sm">

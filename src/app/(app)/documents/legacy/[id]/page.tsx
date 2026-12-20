@@ -15,8 +15,8 @@ export default async function LegacyOne({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const me = await currentEmployee();
   const l = await getTranslations("legacy");
-  const x = await prisma.legacyDoc.findUnique({ where: { id }, include: { customer: { select: { code: true, name: true, salesId: true } }, asset: { select: { code: true, serialNumber: true } } } });
-  if (!x || !legacyKinds(me).includes(x.kind as LegacyKindKey) || (legacyOwnOnly(me) && x.customer?.salesId !== me.id)) notFound();
+  const x = await prisma.legacyDoc.findUnique({ where: { id }, include: { customer: { select: { code: true, name: true, salesId: true, siliconId: true } }, asset: { select: { code: true, serialNumber: true } } } });
+  if (!x || !legacyKinds(me).includes(x.kind as LegacyKindKey) || (legacyOwnOnly(me) && x.customer?.salesId !== me.id && x.customer?.siliconId !== me.id)) notFound();
   const data = x.data as { fields: Pair[]; lines: Record<string, Pair[][]> };
   const match = (x.match ?? {}) as { customer?: string | null; asset?: string | null };
   const show = (label: string) => !legacyFieldHidden(me, label);

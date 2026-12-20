@@ -4254,7 +4254,11 @@
     "scConfirmLeft": "{n} suppliers still have no category",
     "scConfirmDone": "Every supplier has a category.",
     "err_PURCHASING_ONLY": "Only the MD and purchasing may change this",
-    "err_SUPPLIER_NOT_FOUND": "Supplier not found"
+    "err_SUPPLIER_NOT_FOUND": "Supplier not found",
+    "ownCarbon": "Person in charge",
+    "ownSilicon": "Silicon KAM",
+    "ownAliases": "Aliases / short names",
+    "ownAliasesHint": "e.g. 鼎亨, Dingheng"
   },
   "role": {
     "MD": "MD Managing Director",

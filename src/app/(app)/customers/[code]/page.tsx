@@ -62,7 +62,11 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
   const asSupplier = (c.taxId ? await prisma.supplier.findUnique({ where: { taxId: c.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.supplier.findMany({ select: { code: true, name: true, nameLocal: true } })).find((x) => sameSupplier(c.name, x.name) || sameSupplier(c.nameLocal, x.nameLocal) || sameSupplier(c.nameLocal, x.name)) ?? null;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
-  const salesPeople = hasRole(me0, "MD") ? await prisma.employee.findMany({ where: { active: true, OR: [{ role: "SALES" }, { extraRoles: { has: "SALES" } }] }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } }) : [];
+  // 客户归属 (朱总 2026-12-20): one 碳基 person and one 硅基 KAM per customer
+  const [salesPeople, bots] = hasRole(me0, "MD") ? await Promise.all([
+    prisma.employee.findMany({ where: { active: true, kind: "CARBON", OR: [{ role: { in: ["SALES", "MD"] } }, { extraRoles: { has: "SALES" } }] }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.employee.findMany({ where: { active: true, kind: "SILICON" }, select: { id: true, code: true, name: true, role: true }, orderBy: { code: "asc" } }),
+  ]) : [[], []];
   const open = await revealActive(code);
   const show = <T,>(v: T, mask: (x: T) => string) => (open ? v : mask(v));
 
@@ -139,9 +143,11 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     await guarded(async () => {
       const me = await currentEmployee();
       if (!hasRole(me, "MD")) throw new Error("MD_ONLY");
-      const to = String(f.get("salesId") ?? "");
-      await prisma.customer.update({ where: { code }, data: { salesId: to || null } });
-      await prisma.auditLog.create({ data: { actorId: me.id, action: "CUSTOMER_SALES", target: code, detail: { salesId: to || null } } });
+      const to = String(f.get("salesId") ?? ""), bot = String(f.get("siliconId") ?? "");
+      const aliases = [...new Set(String(f.get("aliases") ?? "").split(/[,，、;；\n]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 12);
+      if (bot && !(await prisma.employee.findFirst({ where: { id: bot, kind: "SILICON", active: true } }))) throw new Error("NO_PERMISSION");
+      await prisma.customer.update({ where: { code }, data: { salesId: to || null, siliconId: bot || null, aliases } });
+      await prisma.auditLog.create({ data: { actorId: me.id, action: "CUSTOMER_SALES", target: code, detail: { salesId: to || null, siliconId: bot || null, aliases } } });
       return "saved";
     }, `/customers/${code}`);
   }
@@ -180,7 +186,9 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       <Flash ok={ok === "revealed" ? u("revealedFor5") : ok?.startsWith("completed:") ? u("completedN", { n: ok.split(":")[1] }) : ok === "completedNone" ? u("completedNone") : ok} error={errorCode} />
       {hasRole(me0, "MD") ? <Card title={u("customerSales")}>
         <form action={setSales} className="flex flex-wrap items-end gap-3 text-sm">
-          <select name="salesId" defaultValue={c.salesId ?? ""} className={`${inputCls} w-64`}><option value="">{u("customerSalesNone")}</option>{salesPeople.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select>
+          <label className="block"><span className="mb-1 block text-xs text-navy/70">{u("ownCarbon")}</span><select name="salesId" defaultValue={c.salesId ?? ""} className={`${inputCls} w-56`}><option value="">{u("customerSalesNone")}</option>{salesPeople.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select></label>
+          <label className="block"><span className="mb-1 block text-xs text-navy/70">{u("ownSilicon")}</span><select name="siliconId" defaultValue={c.siliconId ?? ""} className={`${inputCls} w-56`}><option value="">—</option>{bots.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select></label>
+          <label className="block"><span className="mb-1 block text-xs text-navy/70">{u("ownAliases")}</span><input name="aliases" defaultValue={c.aliases.join("、")} placeholder={u("ownAliasesHint")} className={`${inputCls} w-56`} /></label>
           <button className={btnBlue}>{t("save")}</button><span className="text-xs text-navy/70">{u("customerSalesHint")}</span>
         </form>
         <form action={setWithDelivery} data-nodraft className="mt-3 flex flex-wrap items-center gap-3 border-t border-hair pt-3 text-sm">

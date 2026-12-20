@@ -14,6 +14,8 @@ export async function GET(req: Request) {
       { method: "GET", path: "/api/agent/v1/me", what: "who the key stands for (code, name, role)" },
       { method: "GET", path: "/api/agent/v1/tools", what: "what you can call: look-ups (kind read) and actions (kind action); needsPerson = a colleague does it" },
       { method: "POST", path: "/api/agent/v1/tools/<name>", what: "run one tool; body = the tool's JSON input (empty body = no input)" },
+      { method: "GET", path: "/api/agent/v1/documents/<number>?format=pdf|docx", what: "the official paper of a numbered document (QTTH, INTH, RPTH, DNTH, IVTH, TITH …) as a file, rendered now, with its file name — only papers your role may print, of your own customers" },
+      { method: "POST", path: "/api/agent/v1/files", what: "upload one file (photo, PO, signed paper): the body is the file itself, its name in the header x-file-name (URI-encoded); answers {name, url} — put that pair in a tool's files field" },
     ],
     notes: ["There is no login call and no password: every request carries the key.", "The pages' own routes (/api/service-orders and the like) are for a person's browser session and answer 401 to a key.", "Errors: AGENT_KEY_MISSING (no key in the request), AGENT_KEY_UNKNOWN (wrong, replaced or ended key — ask the MD for a new one), AGENT_PAUSED / AGENT_KEY_INACTIVE (the employee file is paused or off), AGENT_TOO_FAST (over 120 calls a minute), AGENT_NEEDS_PERSON (a colleague must do this step)."],
   };

@@ -48,11 +48,8 @@ export function periodOf(key: string | undefined, from?: string, to?: string, no
 
 export async function customersOf(me: Me, f: MapFilters): Promise<Prisma.CustomerWhereInput> {
   const scope = await ownCustomers(me as never);
-  // 销售 / KAM 只看自己负责的客户 (§13.8, 沿用现有规则): people in Sales share every customer (12-15); a 硅基 KAM keeps to the
-  // customers it is given and the ones whose orders it runs — the same line its orders follow
-  const orders = hasRole(me, "SALES") && !hasRole(me, "MD") ? await orderScope(me as never) : {};
-  const kam: Prisma.CustomerWhereInput = Object.keys(orders).length ? { OR: [{ salesId: me.id }, { serviceOrders: { some: orders } }] } : {};
-  return { AND: [scope, kam, f.salesId ? { salesId: f.salesId } : {}, f.customerCode ? { code: f.customerCode } : {}] };
+  // 硅基 KAM: ownCustomers already keeps it to the customers given to it (Customer.siliconId, 朱总 2026-12-20)
+  return { AND: [scope, f.salesId ? { salesId: f.salesId } : {}, f.customerCode ? { code: f.customerCode } : {}] };
 }
 
 /** Every machine that is somewhere in a repair right now, and those sent back in the period. */

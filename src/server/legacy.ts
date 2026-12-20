@@ -16,7 +16,7 @@ export async function legacyTail(me: Who & { id: string }, kinds: LegacyKindKey[
   const like = (v: string) => ({ contains: v, mode: "insensitive" as const });
   const where: Prisma.LegacyDocWhereInput = { AND: [
     { kind: { in: mine } },
-    legacyOwnOnly(me) ? { customer: { salesId: me.id } } : {},
+    legacyOwnOnly(me) ? { customer: { OR: [{ salesId: me.id }, { siliconId: me.id }] } } : {},
     o.q ? { OR: [{ no: like(o.q) }, { refs: { has: o.q } }, { title: like(o.q) }, { customer: { name: like(o.q) } }, { asset: { code: like(o.q) } }, { asset: { serialNumber: like(o.q) } }] } : {},
   ] };
   const total = await prisma.legacyDoc.count({ where });

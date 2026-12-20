@@ -75,8 +75,17 @@ export async function jsonForSession(data: unknown, init?: { status?: number }) 
 export async function staffMayReadDocument(no: string): Promise<boolean> {
   const me = await staffMe();
   if (!me) return false;
+  return employeeMayReadDocument(me, no);
+}
+/** The same rule for an employee known otherwise (a 硅基员工 through its key). */
+export async function employeeMayReadDocument(me: { id: string; role: string; extraRoles?: string[] | null; approver?: boolean | null }, no: string): Promise<boolean> {
   const doc = await prisma.document.findUnique({ where: { no }, select: { type: true, serviceOrderId: true, createdById: true } });
-  if (!doc) return seesAllOrders(me); // not a registered document number (e.g. a report rendered from an order): the order pages decide
+  if (!doc) { // not a registered document number (e.g. a report rendered from an order): the order pages decide
+    if (await seesAllOrders(me)) return true;
+    // a 硅基 KAM's own customer's quote (QTTH… is the order's number): the same line as the order itself (2026-12-20)
+    const o = await prisma.serviceOrder.findUnique({ where: { no }, select: { id: true } });
+    return !!o && docTypeAllowed(me, "QT") && mayOpenOrder(me, o.id);
+  }
   if (!docTypeAllowed(me, doc.type)) return false;
   if (await seesAllOrders(me)) return true;
   return doc.serviceOrderId ? mayOpenOrder(me, doc.serviceOrderId) : doc.createdById === me.id;
