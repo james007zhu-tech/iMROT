@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     auth: "Authorization: Bearer <work key> (dk_…). The key is made for one 硅基员工 by the MD on that employee's page and shown once.",
     calls: [
       { method: "GET", path: "/api/agent/v1/me", what: "who the key stands for (code, name, role)" },
-      { method: "GET", path: "/api/agent/v1/tools", what: "what you can call: look-ups (kind read) and actions (kind action); needsPerson = a colleague does it" },
+      { method: "GET", path: "/api/agent/v1/tools", what: "what you can call: look-ups (kind read) and actions (kind action); needsPerson = a colleague does it (only the tax invoice)" },
       { method: "POST", path: "/api/agent/v1/tools/<name>", what: "run one tool; body = the tool's JSON input (empty body = no input)" },
       { method: "GET", path: "/api/agent/v1/documents/<number>?format=pdf|docx", what: "the official paper of a numbered document (QTTH, INTH, RPTH, DNTH, IVTH, TITH …) as a file, rendered now, with its file name — only papers your role may print, of your own customers" },
       { method: "POST", path: "/api/agent/v1/files", what: "upload one file (photo, PO, signed paper): the body is the file itself, its name in the header x-file-name (URI-encoded); answers {name, url} — put that pair in a tool's files field" },

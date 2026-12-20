@@ -167,7 +167,7 @@ const TOOLS: ActionTool[] = [
       if (["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(cur.status)) await catchUpOrder(no, "QUOTE_PENDING", ctx.employeeCode);
       return { ok: true, summary: `${no} quote ${o.currency} ${Number(o.total).toFixed(2)} incl. VAT, margin ${o.marginPct == null ? "?" : `${Math.round(Number(o.marginPct) * 100)}%`}${o.marginApproval === "PENDING" ? " — below the floor, waits for the MD" : ""}`, href: `/service-orders/${no}/quote` };
     } },
-  // 流程简化 §7 / §10 Q4 (朱总 2026-12-19): whether the customer accepted is a person's call — a 硅基 KAM with a work key gets AGENT_NEEDS_PERSON, and in the app the colleague taps the card
+  // 流程简化 §7 / §10 Q4 (朱总 2026-12-19): in the app the colleague taps the card. With a work key a 硅基 KAM now does it itself for its own customers (朱总 2026-12-20: 除了开税票，其他的都开放)
   { name: "confirm_customer_po", tier: "confirm", description: "The customer accepted the quote: record their PO number and start the work. PO lines are taken from the quote. files = the {name, url} of the customer's PO as attached, kept on the order.", input_schema: obj({ no: S, customerRef: S, note: S, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["no"]),
     summarize: (i) => `${str(i.no)}: confirm customer PO ${str(i.customerRef) ?? ""}`,
     run: async (i, ctx) => { const no = str(i.no)!; const files = supplierFiles(i.files).map((f) => ({ ...f, kind: "PO" })); await confirmCustomerPo({ no, actorCode: ctx.employeeCode, customerRef: str(i.customerRef), poLines: await poLinesFromQuote(no), note: str(i.note), attachments: files.length ? files : undefined }); return { ok: true, summary: `${no}: PO ${str(i.customerRef) ?? ""} confirmed, work started${files.length ? ` + ${files.length} file(s)` : ""}`, href: `/service-orders/${no}` }; } },
@@ -293,6 +293,19 @@ const TOOLS: ActionTool[] = [
 export const ACTION_TOOLS = TOOLS;
 
 /** Called from the assistant's tool loop: run an auto action, or park a confirm action for the person. */
+/**
+ * A step run now, whatever its tier — for a 硅基员工 with a work key (朱总 2026-12-20 21:40: "除了开税票，其他的都开放给他们").
+ * In the app the same step still waits for the colleague's tap (runAction). The role checks inside each step stand.
+ */
+export async function runActionNow(name: string, input: In, ctx: ActionCtx): Promise<ActionResult> {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) throw new Error(`unknown action ${name}`);
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode } });
+  const r = await tool.run(input, ctx);
+  await prisma.aiAction.create({ data: { employeeId: actor.id, tool: name, input: input as Prisma.InputJsonValue, summary: r.summary, status: "DONE", result: r as unknown as Prisma.InputJsonValue, decidedAt: new Date() } });
+  await audit(actor.id, `AI:${name}`, r.summary.slice(0, 120), { input, byKey: true } as Record<string, unknown>);
+  return r;
+}
 export async function runAction(name: string, input: In, ctx: ActionCtx): Promise<ActionResult> {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) throw new Error(`unknown action ${name}`);

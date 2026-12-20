@@ -82,6 +82,15 @@ async function main() {
     assert(up.status === 200 && upj.name === "PO 测试.pdf" && /^\/api\/uploads\//.test(upj.url), `upload answers {name, url}: ${upj.url ?? upj.error}`);
     const up2 = await upload(new Request("http://localhost/api/agent/v1/files", { method: "POST", headers: { authorization: `Bearer ${kA}` }, body: new Blob(["x"]), duplex: "half" } as RequestInit));
     assert(up2.status === 400 && (await up2.json()).missing[0] === "x-file-name", "an upload without a file name says so (400)");
+    console.log("5. 除了开税票都放开");
+    const tl = (await (await (await import("../../src/app/api/agent/v1/tools/route")).GET(new Request("http://localhost/api/agent/v1/tools", { headers: { authorization: `Bearer ${kA}` } }))).json()).tools as { name: string; needsPerson?: boolean }[];
+    assert(tl.filter((t) => t.needsPerson).map((t) => t.name).join() === "issue_tax_invoice", "only the tax invoice is marked for a person");
+    const ti = await run("issue_tax_invoice", kA, { no: oa.no });
+    assert(ti.status === 403 && /^AGENT_NEEDS_PERSON/.test(ti.body.error), "a tax invoice still needs a person");
+    const po = await run("confirm_customer_po", kA, { no: ob.no, customerRef: "PO-X" });
+    assert(po.status === 403 && po.body.error === `AGENT_NOT_YOUR_ORDER:${ob.no}`, "confirming the PO of another KAM's order is refused");
+    const rb = await run("receive_batch", kA, {});
+    assert(!/AGENT_NEEDS_PERSON/.test(JSON.stringify(rb.body)), `receive_batch is no longer sent back to a person (${rb.status} ${String(rb.body.error ?? "ran").slice(0, 60)})`);
     console.log("OWNERSHIP OK");
   } finally {
     await prisma.customer.update({ where: { id: ca.id }, data: { siliconId: null, salesId: ca.salesId, aliases: ca.aliases } });

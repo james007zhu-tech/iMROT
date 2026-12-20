@@ -8,6 +8,8 @@ import { prisma } from "@/lib/db";
  */
 import { NextResponse } from "next/server";
 import { agentReadTools } from "@/server/ai";
+import { runActionNow } from "@/server/ai-actions";
+import { mayOpenOrder } from "@/server/scope";
 import { ACTION_TOOLS, runAction } from "@/server/ai-actions";
 import { agentFromRequest, type AgentWho } from "@/server/agent-keys";
 import { errorCode, errorStatus } from "@/lib/errors";
@@ -73,11 +75,14 @@ async function bookkeeperOf(who: AgentWho) {
   return me;
 }
 
+/** The steps that stay a person's click even for a bot with a key: a tax invoice (朱总 2026-12-20). */
+const PERSON_ONLY = new Set(["issue_tax_invoice"]);
+
 export function toolList(): AgentTool[] {
   return [
     ...OWN_TOOLS.map(({ run: _run, ...t }) => t),
     ...agentReadTools().map((t) => ({ name: t.name, kind: "read" as const, description: t.description, input_schema: t.input_schema })),
-    ...ACTION_TOOLS.map((t) => ({ name: t.name, kind: "action" as const, description: t.description, input_schema: t.input_schema, ...(t.tier === "confirm" ? { needsPerson: true } : {}) })),
+    ...ACTION_TOOLS.map((t) => ({ name: t.name, kind: "action" as const, description: t.description, input_schema: t.input_schema, ...(PERSON_ONLY.has(t.name) ? { needsPerson: true } : {}) })),
   ];
 }
 
@@ -104,7 +109,12 @@ export async function callTool(who: AgentWho, name: string, input: Record<string
   if (own) return { tool: name, result: await own.run(who, input) };
   const act = ACTION_TOOLS.find((t) => t.name === name);
   if (!act) throw new Error(`AGENT_UNKNOWN_TOOL:${name}`);
-  if (act.tier === "confirm") { await prisma.auditLog.create({ data: { actorId: who.id, action: "AGENT_NEEDS_PERSON", target: name } }).catch(() => {}); throw new Error(`AGENT_NEEDS_PERSON:${name}`); } // counted on the bot's file (2026-12-19)
-  const r = await runAction(name, input, { employeeCode: who.code });
+  // 朱总 2026-12-20 21:40: "除了开税票，其他的都开放给他们" — a tax invoice stays a person's click; every other step a bot does itself
+  if (PERSON_ONLY.has(name)) { await prisma.auditLog.create({ data: { actorId: who.id, action: "AGENT_NEEDS_PERSON", target: name } }).catch(() => {}); throw new Error(`AGENT_NEEDS_PERSON:${name}`); } // counted on the bot's file (2026-12-19)
+  // an order named in the call must be one the bot may open — a KAM acts on its own customers' orders only (rule 93)
+  for (const k of ["no", "order", "orderNo"]) { const v = input[k]; if (typeof v !== "string" || !/^(TEST-)?QT[A-Z]{2}\d{8,9}$/.test(v.trim())) continue;
+    const o = await prisma.serviceOrder.findUnique({ where: { no: v.trim() }, select: { id: true } });
+    if (o && !(await mayOpenOrder({ id: who.id, role: who.role, extraRoles: (await prisma.employee.findUnique({ where: { id: who.id }, select: { extraRoles: true } }))?.extraRoles }, o.id))) throw new Error(`AGENT_NOT_YOUR_ORDER:${v.trim()}`); }
+  const r = act.tier === "confirm" ? await runActionNow(name, input, { employeeCode: who.code }) : await runAction(name, input, { employeeCode: who.code });
   return { tool: name, result: r };
 }
