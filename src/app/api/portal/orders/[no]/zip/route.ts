@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { getTranslations } from "next-intl/server";
@@ -13,7 +14,7 @@ import { downloadParts, isMainReport } from "@/server/download-name";
 export async function GET(_: Request, { params }: { params: Promise<{ no: string }> }) {
   const { no } = await params;
   const scope = await sessionScope();
-  if (!scope) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!scope) return await notSignedIn();
   const order = await prisma.serviceOrder.findFirst({ where: { no, ...(scope.kind === "portal" ? { customerId: scope.customerId } : {}) }, include: { documents: { where: { voidedAt: null } }, acceptance: true } });
   if (!order) return NextResponse.json({ error: "not found" }, { status: 404 });
   const entries = [];

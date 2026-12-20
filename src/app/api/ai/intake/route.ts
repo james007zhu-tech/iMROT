@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { NextResponse } from "next/server";
 import { getLocale } from "next-intl/server";
 import { sessionEmployeeCode } from "@/server/auth";
@@ -13,7 +14,7 @@ export const maxDuration = 300;
  */
 export async function POST(req: Request) {
   const code = await sessionEmployeeCode();
-  if (!code) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!code) return await notSignedIn();
   const files: IntakeFile[] = [];
   try {
     const form = await req.formData();

@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { NextResponse } from "next/server";
 import { errorCode, errorStatus } from "@/lib/errors";
 import { sessionEmployeeCode } from "@/server/auth";
@@ -13,7 +14,7 @@ import { pdfImageResponse, wantsImage } from "@/server/pdf-image";
  */
 export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }) {
   const code = await sessionEmployeeCode();
-  if (!code) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!code) return await notSignedIn();
   const { no } = await ctx.params;
   const u = new URL(req.url);
   // the same door as the ordinary PDF: a role that may not read this kind of paper, or an order that is not theirs, gets no sealed copy either

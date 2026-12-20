@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { readFile } from "node:fs/promises";
 import { getTranslations } from "next-intl/server";
 import { errorCode, errorStatus } from "@/lib/errors";
@@ -15,7 +16,7 @@ import { pdfImageResponse, wantsImage } from "@/server/pdf-image";
  */
 export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }) {
   const scope = await sessionScope();
-  if (!scope) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!scope) return await notSignedIn();
   const { no } = await ctx.params;
   const u = new URL(req.url);
   // Portal contacts may only download their own customer's documents.

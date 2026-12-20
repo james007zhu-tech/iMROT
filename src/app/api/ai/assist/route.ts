@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { NextResponse } from "next/server";
 import { errorCode, errorStatus } from "@/lib/errors";
 import { getLocale } from "next-intl/server";
@@ -19,7 +20,7 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const scope = await sessionScope();
-    if (!scope) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+    if (!scope) return await notSignedIn();
     let body: { messages: { role: "user" | "assistant"; content: string }[]; path?: string; fields?: string[]; form?: AssistForm; attachments?: { name: string; url: string }[] };
     const files: AssistFile[] = [];
     if (req.headers.get("content-type")?.includes("multipart/form-data")) {

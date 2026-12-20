@@ -8,6 +8,20 @@ import { docTypeAllowed, mayOpenOrder, seesAllOrders } from "@/server/scope";
 export async function requireSession(allowPortal = false): Promise<NextResponse | null> {
   if (await sessionEmployeeCode()) return null;
   if (allowPortal && (await sessionContactId())) return null;
+  return notSignedIn();
+}
+
+/**
+ * 401 for a call nobody is signed in for. These routes are the pages' own (a person's browser session); a 硅基员工's
+ * work key does not open them — a caller that sent one is told where its key works instead of a bare "not signed in"
+ * (朱总 2026-12-20: a bot tried its key on /api/service-orders and could not tell why it was refused).
+ */
+export async function notSignedIn(): Promise<NextResponse> {
+  try {
+    const { headers } = await import("next/headers");
+    const { agentKeyIn } = await import("@/server/agent-keys");
+    if (agentKeyIn(await headers())) return NextResponse.json({ error: "not signed in", code: "AGENT_KEY_WRONG_DOOR", message: "A work key (dk_…) opens /api/agent/v1 only. Send it as 'Authorization: Bearer <key>': GET /api/agent/v1/me (who you are), GET /api/agent/v1/tools (what you can call), POST /api/agent/v1/tools/<name> with the tool's JSON input. GET /api/agent/v1 explains it without a key.", use: "/api/agent/v1" }, { status: 401 });
+  } catch { /* outside a request: the plain answer */ }
   return NextResponse.json({ error: "not signed in" }, { status: 401 });
 }
 

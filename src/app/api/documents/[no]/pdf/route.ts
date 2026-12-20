@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
@@ -11,7 +12,7 @@ const OUT = process.env.DOCS_DIR ?? path.join(process.cwd(), "uploads", "documen
 /** GET /api/documents/:no/pdf — the last rendered PDF */
 export async function GET(req: Request, ctx: { params: Promise<{ no: string }> }) {
   const scope = await sessionScope();
-  if (!scope) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!scope) return await notSignedIn();
   const { no } = await ctx.params;
   if (!/^(TEST-)?[A-Z]{2}(TH|VN|CN)\d{8,9}(-(th|zh|en))?$/.test(no)) return NextResponse.json({ error: "bad number" }, { status: 400 });
   // Was open to any portal contact for any number — check the document's customer (the -th/-zh/-en suffix is the same document).

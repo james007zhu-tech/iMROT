@@ -68,11 +68,24 @@ function tooFast(id: string, perMinute = 120) {
 
 export type AgentWho = { id: string; code: string; name: string; role: string; extraRoles: string[]; position: string | null; keyId: string };
 
+/**
+ * The work key a request carries, however the caller's HTTP library sends it (朱总 2026-12-20: a bot tried
+ * `Authorization: Bearer`, `Authorization: ApiKey` and `X-API-Key` in turn): `Authorization: Bearer <key>` is the
+ * documented form; `Authorization: ApiKey|Api-Key|Token <key>`, a bare key in Authorization, and `X-API-Key: <key>`
+ * are taken too. Only the shape is looked at here — whether the key is in force is the caller's next question.
+ */
+export function agentKeyIn(h: { get(name: string): string | null }): string | null {
+  const shape = /^(dk_[A-Za-z0-9_]{20,120})$/;
+  const auth = (h.get("authorization") ?? "").trim().replace(/^(Bearer|ApiKey|Api-Key|Token)\s*[:=]?\s+/i, "");
+  for (const v of [auth, (h.get("x-api-key") ?? "").trim(), (h.get("x-agent-key") ?? "").trim()]) { const m = shape.exec(v); if (m) return m[1]; }
+  return null;
+}
+
 /** Who is calling: the employee behind the Bearer key, or why not (no key, unknown or ended key, file closed, too fast). */
 export async function agentFromRequest(req: Request): Promise<{ who: AgentWho } | { error: string; status: number }> {
-  const m = /^Bearer\s+(dk_[A-Za-z0-9_]{20,120})\s*$/.exec(req.headers.get("authorization") ?? "");
-  if (!m) return { error: "AGENT_KEY_MISSING", status: 401 };
-  const k = await prisma.agentKey.findUnique({ where: { hash: hash(m[1]) }, include: { employee: { select: { id: true, code: true, name: true, role: true, extraRoles: true, position: true, active: true, kind: true, agentPausedAt: true } } } });
+  const key = agentKeyIn(req.headers);
+  if (!key) return { error: "AGENT_KEY_MISSING", status: 401 };
+  const k = await prisma.agentKey.findUnique({ where: { hash: hash(key) }, include: { employee: { select: { id: true, code: true, name: true, role: true, extraRoles: true, position: true, active: true, kind: true, agentPausedAt: true } } } });
   if (!k || k.revokedAt) return { error: "AGENT_KEY_UNKNOWN", status: 401 };
   if (!k.employee.active || k.employee.kind !== "SILICON") return { error: "AGENT_KEY_INACTIVE", status: 403 };
   if (k.employee.agentPausedAt) return { error: "AGENT_PAUSED", status: 403 }; // 暂停 (2026-12-19): the key and the file stay, the bot waits

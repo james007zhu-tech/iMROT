@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { forgetNotices } from "@/server/notify";
 import { NextResponse } from "next/server";
 import { errorCode, errorStatus } from "@/lib/errors";
@@ -8,7 +9,7 @@ import { decideAction } from "@/server/ai-actions";
 export async function POST(req: Request) {
   setTimeout(forgetNotices, 1500); // the bell recounts after this change (2026-11-19)
   const code = await sessionEmployeeCode();
-  if (!code) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!code) return await notSignedIn();
   try {
     const { id, go, answers } = await req.json();
     // 设备进门: what the person filled in on the card — short texts only; a per-machine answer is keyed name_<n>

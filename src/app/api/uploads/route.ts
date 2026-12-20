@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 /**
  * POST /api/uploads — one file of a form's media box (照片、视频、附件, 朱总 2026-12-03). The body is the file itself;
  * its name comes in `x-file-name` (URI-encoded). Signed-in staff only. Photos and papers up to 25 MB, a video up to
@@ -10,7 +11,7 @@ import { MAX_FILE, MAX_VIDEO, mediaKind, saveStream } from "@/lib/uploads";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!(await sessionEmployeeCode())) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!(await sessionEmployeeCode())) return await notSignedIn();
   let original = "file";
   try { original = decodeURIComponent(req.headers.get("x-file-name") ?? "file").slice(0, 160); } catch { /* keep "file" */ }
   const declared = Number(req.headers.get("content-length") ?? 0);

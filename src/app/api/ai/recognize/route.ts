@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { NextResponse } from "next/server";
 import { errorCode, errorStatus } from "@/lib/errors";
 import { saveUpload, UPLOADS_DIR } from "@/lib/uploads";
@@ -16,7 +17,7 @@ function liveFields(raw: FormDataEntryValue | null) {
 
 /** POST multipart: kind, text?, file* → saved attachments + fields to fill. Staff or portal contact. */
 export async function POST(req: Request) {
-  if (!(await sessionEmployeeCode()) && !(await sessionContactId())) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!(await sessionEmployeeCode()) && !(await sessionContactId())) return await notSignedIn();
   try {
     const form = await req.formData();
     const kind = String(form.get("kind")) as RecognizeKind;

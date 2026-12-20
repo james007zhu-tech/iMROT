@@ -1,3 +1,4 @@
+import { notSignedIn } from "@/server/api-auth";
 import { NextResponse } from "next/server";
 import { sessionContactId, sessionEmployeeCode } from "@/server/auth";
 
@@ -22,7 +23,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  if (!(await sessionEmployeeCode()) && !(await sessionContactId())) return NextResponse.json({ error: "not signed in" }, { status: 401 });
+  if (!(await sessionEmployeeCode()) && !(await sessionContactId())) return await notSignedIn();
   if (!enabled()) return NextResponse.json({ error: "STT_NOT_CONFIGURED" }, { status: 501 });
   try {
     const form = await req.formData();
