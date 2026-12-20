@@ -8,6 +8,7 @@ import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { importPriceListAction, saveCategoriesAction, saveNoteAction, savePartnerAction, setPartnerLocationAction } from "./actions";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { RELATIONS } from "@/lib/supplier-tags";
 import { categoryCounts, suggestedFor } from "@/server/supplier-tags";
 import { LocationPicker } from "@/components/LocationPicker";
 import { currentPriceList, priceListVersions } from "@/server/price-list";
@@ -58,7 +59,7 @@ export default async function SupplierPage({ params, searchParams }: { params: P
   const extra = s.capabilities.filter((c) => !(ASSET_TYPES as readonly string[]).includes(c)).join(", ");
   return (
     <div className="space-y-4">
-      <PageHeader back={{ href: "/suppliers", label: u("suppliers") }} title={<span><span className="font-mono">{s.code}</span> {s.name}</span>} badge={<>{s.isPartner && <Tag>{u("partnerRepair")}</Tag>}{avg != null && <Tag>{u("partnerScore")} {avg}</Tag>}</>}
+      <PageHeader back={{ href: "/suppliers", label: u("suppliers") }} title={<span><span className="font-mono">{s.code}</span> {s.name}</span>} badge={<>{s.relations.map((r) => <Tag key={r}>{u(`rel_${r}`)}</Tag>)}{s.isPartner && <Tag>{u("partnerRepair")}</Tag>}{avg != null && <Tag>{u("partnerScore")} {avg}</Tag>}</>}
         actions={mayEdit ? <Link href={`/suppliers/new?id=${s.id}`} className={btnGhost}>{t("edit")}</Link> : undefined} />
       <Flash ok={ok?.startsWith("PL:") ? u("plImported", { v: ok.split(":")[1], n: ok.split(":")[2] }) : ok} error={error} />
       {asCustomer ? <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm">{u("alsoCustomer")} <Link href={`/customers/${asCustomer.code}`} className="ml-1 font-mono text-blue hover:underline">{asCustomer.code}</Link> <span className="text-navy/75">{asCustomer.name}</span></p>
@@ -67,9 +68,10 @@ export default async function SupplierPage({ params, searchParams }: { params: P
         {mayEdit ? (
           <form action={saveCategoriesAction.bind(null, code)} data-nodraft className="space-y-2" id="categories">
             <CategoryPicker chosen={s.categories} main={s.mainCategories} suggested={suggestedFor(s)} inUse={inUse} labels={pk} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-relations><input type="hidden" name="hasRel" value="1" /><span className="text-xs text-navy/60">{u("scRelations")}</span>{RELATIONS.map((r) => <label key={r} className="flex min-h-9 items-center gap-1.5"><input type="checkbox" name="rel" value={r} defaultChecked={s.relations.includes(r)} />{u(`rel_${r}`)}</label>)}</div>
             <div className="text-right"><button className={`${btnGhost} !min-h-9 !px-3`}>{t("save")}</button></div>
           </form>
-        ) : s.categories.length ? <div className="flex flex-wrap gap-1.5">{s.categories.map((c) => <span key={c} className="rounded-full border border-navy/30 px-3 py-1 text-sm">{s.mainCategories.includes(c) ? <b className="text-[#D99A00]">★ </b> : null}{c}</span>)}</div> : <p className="text-sm text-navy/60">—</p>}
+        ) : s.categories.length || s.relations.length ? <div className="flex flex-wrap gap-1.5">{s.relations.map((r) => <span key={r} className="rounded-full bg-navy/10 px-3 py-1 text-sm">{u(`rel_${r}`)}</span>)}{s.categories.map((c) => <span key={c} className="rounded-full border border-navy/30 px-3 py-1 text-sm">{s.mainCategories.includes(c) ? <b className="text-[#D99A00]">★ </b> : null}{c}</span>)}</div> : <p className="text-sm text-navy/60">—</p>}
       </Card>
       <Card title={u("supNote")} accent={!!s.note}>
         {mayEdit ? (

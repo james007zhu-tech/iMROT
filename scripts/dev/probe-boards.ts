@@ -62,6 +62,17 @@ async function main() {
   assert(b3.status !== 200 && /LEDGER_ACCOUNT_UNKNOWN/.test(JSON.stringify(b3.body)), "an account that is not ours is refused");
   const l1 = await run("ledger_list", k, { from: day, to: day, text: `payee ${stamp}` });
   assert(l1.status === 200 && l1.body.result.length === 1 && l1.body.result[0].id === row.id, "and it reads back through ledger_list");
+  const u1 = await run("ledger_update", k, { id: row.id, reimburse: "DONE", note: "paid back 12-20" });
+  const rowU = await prisma.ledgerEntry.findUniqueOrThrow({ where: { id: row.id } });
+  assert(u1.status === 200 && rowU.reimburse === "DONE" && rowU.note === "paid back 12-20" && Number(rowU.amount) === Number(row.amount) && rowU.payee === row.payee && rowU.updatedBy === bot.code, "ledger_update changes 是否报销 and 备注 only; amount and payee stay");
+  const hist = (rowU.history as { by: string; changes: Record<string, [string, string]> }[]) ?? [];
+  assert(hist.length === 1 && hist[0].by === bot.code && hist[0].changes.reimburse?.[1] === "DONE" && (await prisma.auditLog.count({ where: { actorId: bot.id, action: "LEDGER_CORRECTED", target: row.id } })) === 1, "the change is in the line's history and in the audit, under the bot");
+  const u2 = await run("ledger_update", k, { id: row.id, reimburse: "MAYBE" });
+  assert(u2.status !== 200, `a value that is not one of the three is refused (${u2.status})`);
+  const u3 = await run("ledger_update", k, { id: row.id });
+  assert(u3.status !== 200 && /LEDGER_NOTHING_TO_CHANGE/.test(JSON.stringify(u3.body)), "nothing sent, nothing changed");
+  const u4 = await run("ledger_update", k2, { id: row.id, reimburse: "NO" });
+  assert(u4.status !== 200 && /LEDGER_FINANCE_ONLY/.test(JSON.stringify(u4.body)), "a Sales bot's key cannot correct the book");
   for (const n of ["ledger_options", "ledger_list", "ledger_book"]) { const r = await run(n, k2, n === "ledger_book" ? line : {}); assert(r.status !== 200 && /LEDGER_FINANCE_ONLY/.test(JSON.stringify(r.body)), `${n}: a Sales bot's key is refused`); }
   assert((await prisma.auditLog.count({ where: { actorId: bot.id, action: "LEDGER_BOOKED", target: row.id } })) === 1, "the audit has the line under the bot");
 

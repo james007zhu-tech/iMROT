@@ -51,7 +51,7 @@ export async function setPartnerLocationAction(code: string, f: FormData) {
 export async function saveCategoriesAction(code: string, f: FormData) {
   await guarded(async () => {
     const me = await currentEmployee();
-    await (await import("@/server/supplier-tags")).setSupplierCategories({ actorCode: me.code, code, categories: f.getAll("cat").map(String), main: f.getAll("mainCat").map(String) });
+    await (await import("@/server/supplier-tags")).setSupplierCategories({ actorCode: me.code, code, categories: f.getAll("cat").map(String), main: f.getAll("mainCat").map(String), relations: f.get("hasRel") ? f.getAll("rel").map(String) : undefined });
     const to = String(f.get("to") ?? "");
     return to.startsWith("/suppliers") ? { ok: code, to } : "saved";
   }, `/suppliers/${code}`);

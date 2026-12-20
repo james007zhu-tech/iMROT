@@ -6,17 +6,18 @@
 import { prisma } from "@/lib/db";
 import { can } from "@/lib/caps";
 import { audit } from "@/server/audit";
-import { categoriesInText, cleanCategories, mainFirst, wordHitsCategory, canonCategory, CATEGORY_POOL } from "@/lib/supplier-tags";
+import { categoriesInText, cleanCategories, cleanRelations, canonRelation, mainFirst, wordHitsCategory, canonCategory, CATEGORY_POOL } from "@/lib/supplier-tags";
 
-export async function setSupplierCategories(input: { actorCode: string; supplierId?: string; code?: string; categories: string[]; main?: string[] }) {
+export async function setSupplierCategories(input: { actorCode: string; supplierId?: string; code?: string; categories: string[]; main?: string[]; relations?: string[] }) {
   const me = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (!can.purchase(me)) throw new Error("PURCHASING_ONLY");
-  const s = await prisma.supplier.findFirst({ where: input.supplierId ? { id: input.supplierId } : { code: input.code ?? "" }, select: { id: true, code: true, categories: true, mainCategories: true } });
+  const s = await prisma.supplier.findFirst({ where: input.supplierId ? { id: input.supplierId } : { code: input.code ?? "" }, select: { id: true, code: true, categories: true, mainCategories: true, relations: true } });
   if (!s) throw new Error("SUPPLIER_NOT_FOUND");
-  const next = cleanCategories(input.categories, input.main ?? []);
-  if (JSON.stringify([s.categories, s.mainCategories]) === JSON.stringify([next.categories, next.mainCategories])) return { ...s, changed: false };
+  // relations left out = left as they are (a bot that tags 品类 does not wipe 关系类型)
+  const next = { ...cleanCategories(input.categories, input.main ?? []), relations: input.relations ? cleanRelations(input.relations) : s.relations };
+  if (JSON.stringify([s.categories, s.mainCategories, s.relations]) === JSON.stringify([next.categories, next.mainCategories, next.relations])) return { ...s, changed: false };
   await prisma.supplier.update({ where: { id: s.id }, data: next });
-  await audit(me.id, "SUPPLIER_CATEGORIES", s.code ?? s.id, { before: { categories: s.categories, main: s.mainCategories }, after: { categories: next.categories, main: next.mainCategories } });
+  await audit(me.id, "SUPPLIER_CATEGORIES", s.code ?? s.id, { before: { categories: s.categories, main: s.mainCategories, relations: s.relations }, after: { categories: next.categories, main: next.mainCategories, relations: next.relations } });
   return { id: s.id, code: s.code, ...next, changed: true };
 }
 
@@ -45,11 +46,13 @@ async function find(want: string[]) {
 }
 
 /** 找供应商 for a bot or a search box: a 品类 (any way of writing it) and / or free words over the file. No people's contacts. */
-export async function searchSuppliers(input: { q?: string; category?: string; limit?: number }) {
+export async function searchSuppliers(input: { q?: string; category?: string; relation?: string; limit?: number }) {
   const cat = input.category ? canonCategory(input.category) : null;
+  const rel = input.relation ? canonRelation(input.relation) : null;
+  if (input.relation && !rel) throw new Error(`RELATION_UNKNOWN:${input.relation}`);
   const words = (input.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const all = await prisma.supplier.findMany({ where: { active: true, ...(cat ? { categories: { has: cat } } : {}) }, orderBy: { name: "asc" }, select: { code: true, name: true, nameLocal: true, countryCode: true, categories: true, mainCategories: true, brands: true, products: true, platform: true, note: true, paymentTerms: true, leadTimeDays: true, isPartner: true, _count: { select: { orders: true, quotes: true } } } });
+  const all = await prisma.supplier.findMany({ where: { active: true, ...(cat ? { categories: { has: cat } } : {}), ...(rel ? { relations: { has: rel } } : {}) }, orderBy: { name: "asc" }, select: { code: true, name: true, nameLocal: true, countryCode: true, categories: true, mainCategories: true, relations: true, brands: true, products: true, platform: true, note: true, paymentTerms: true, leadTimeDays: true, isPartner: true, _count: { select: { orders: true, quotes: true } } } });
   const hitTags = new Set<string>(cat ? [cat] : []);
   const rows = all.filter((s) => words.every((w) => { const t = wordHitsCategory(w, s); if (t) { hitTags.add(t); return true; } return [s.code, s.name, s.nameLocal, s.brands, s.products, s.platform, s.note].join(" ").toLowerCase().includes(w); }));
-  return mainFirst(rows, [...hitTags]).slice(0, Math.min(60, Math.max(1, input.limit ?? 30))).map((s) => ({ code: s.code, name: s.name, nameLocal: s.nameLocal, country: s.countryCode, categories: s.categories, mainFor: s.mainCategories, brands: s.brands, products: s.products, platform: s.platform, note: s.note, paymentTerms: s.paymentTerms, leadTimeDays: s.leadTimeDays, partnerRepair: s.isPartner, purchaseOrders: s._count.orders, quotes: s._count.quotes }));
+  return mainFirst(rows, [...hitTags]).slice(0, Math.min(60, Math.max(1, input.limit ?? 30))).map((s) => ({ code: s.code, name: s.name, nameLocal: s.nameLocal, country: s.countryCode, categories: s.categories, mainFor: s.mainCategories, relations: s.relations, brands: s.brands, products: s.products, platform: s.platform, note: s.note, paymentTerms: s.paymentTerms, leadTimeDays: s.leadTimeDays, partnerRepair: s.isPartner, purchaseOrders: s._count.orders, quotes: s._count.quotes }));
 }

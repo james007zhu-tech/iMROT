@@ -1371,6 +1371,8 @@ model Supplier {
   /// 供货品类 (朱总 2026-12-20): tags from one pool (src/lib/supplier-tags.ts) — what to ask this supplier for; mainCategories = the ones it is 主力 for
   categories     String[] @default([])
   mainCategories String[] @default([])
+  /// 关系类型 (2026-12-20): what this company is to us beyond a seller — MANUFACTURER 原厂 · AUTHORIZED 授权代理 · DISTRIBUTOR 经销商 · TRADER 贸易商 · PARTNER 合作伙伴 · REPAIRER 第三方维修 · PLATFORM 线上平台
+  relations      String[] @default([])
   products     String? /// what we buy from it, one line
   platform     String? /// Taobao, 1688, Lazada, Shopee … when the supplier is a shop on a platform
   website      String? /// the shop's or the company's link

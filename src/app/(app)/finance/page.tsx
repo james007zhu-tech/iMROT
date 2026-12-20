@@ -6,6 +6,8 @@ import { hasRole } from "@/lib/caps";
 import { cashJournal } from "@/server/fin-report";
 import { Flash } from "@/components/Flash";
 import { Card, PageHeader } from "@/components/ui";
+import { setReimburseAction } from "./ledger/actions";
+import { REIMBURSE } from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +32,13 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
   const j = await cashJournal(me.entityId, range, { withPayroll: md });
   const src = (SOURCES as readonly string[]).includes(sp.src ?? "") ? sp.src! : "all";
   const q = (sp.q ?? "").trim().toLowerCase();
+  const backHref = `/finance?${new URLSearchParams(Object.entries({ m: sp.m, acc: sp.acc, dir: sp.dir, src: sp.src, q: sp.q }).filter(([, v]) => !!v) as [string, string][]).toString()}`;
   const rows = j.accounts.flatMap((a) => a.rows.map((r) => ({ ...r, accLabel: a.label })))
     .filter((r) => (!sp.acc || r.account === sp.acc) && (!sp.dir || (sp.dir === "IN" ? r.inAmt > 0 : r.outAmt > 0)) && (src === "all" || sourceOf(r.href) === src))
     .filter((r) => !q || `${r.no} ${r.who} ${r.ref}`.toLowerCase().includes(q))
     .sort((a, b) => a.date.getTime() - b.date.getTime());
   const ids = rows.filter((r) => sourceOf(r.href) === "book").map((r) => r.href.split("/").pop()!);
-  const book = new Map((ids.length ? await prisma.ledgerEntry.findMany({ where: { id: { in: ids } }, select: { id: true, detail: true, reviewedBy: true, source: true } }) : []).map((x) => [x.id, x]));
+  const book = new Map((ids.length ? await prisma.ledgerEntry.findMany({ where: { id: { in: ids } }, select: { id: true, detail: true, reviewedBy: true, source: true, reimburse: true } }) : []).map((x) => [x.id, x]));
   const [waiting, voided] = await Promise.all([
     prisma.ledgerEntry.count({ where: { entityId: me.entityId, voidedAt: null, reviewedAt: null } }),
     prisma.ledgerEntry.count({ where: { entityId: me.entityId, voidedAt: { not: null }, day: { gte: new Date(`${range.from}T00:00:00Z`), lte: new Date(`${range.to}T00:00:00Z`) } } }),
@@ -78,7 +81,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
         {rows.length === 0 ? <p className="text-sm text-navy/60">{t("none")}</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-[13px]" data-ledger>
-              <thead><tr className="border-b text-left text-navy/70"><th className="py-2 pr-2">{t("day")}</th><th className="pr-2">{t("account")}</th><th className="pr-2 text-right">{t("in")}</th><th className="pr-2 text-right">{t("out")}</th><th className="pr-2">{t("category")}</th><th className="pr-2">{t("payeeDetail")}</th><th className="pr-2">{t("voucher")}</th><th className="pr-2">{t("source")}</th></tr></thead>
+              <thead><tr className="border-b text-left text-navy/70"><th className="py-2 pr-2">{t("day")}</th><th className="pr-2">{t("account")}</th><th className="pr-2 text-right">{t("in")}</th><th className="pr-2 text-right">{t("out")}</th><th className="pr-2">{t("category")}</th><th className="pr-2">{t("payeeDetail")}</th><th className="pr-2">{t("voucher")}</th><th className="pr-2">{t("reimburse")}</th><th className="pr-2">{t("source")}</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => {
                   const s = sourceOf(r.href), id = s === "book" ? r.href.split("/").pop()! : "", b = book.get(id);
@@ -91,6 +94,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
                       <td className="pr-2">{s === "papers" ? "" : r.ref.replace(/ · （未分类）$/, "")}</td>
                       <td className="max-w-[320px] pr-2">{r.who}{b?.detail && b.detail !== r.who ? <span className="block text-xs text-navy/60">{b.detail}</span> : null}</td>
                       <td className="whitespace-nowrap pr-2 font-mono text-xs">{s === "papers" ? "" : r.no === "帐目" || r.no === "原系统" ? "" : r.no}</td>
+                      <td className="whitespace-nowrap pr-2">{s === "book" && b ? <form action={setReimburseAction.bind(null, id, backHref)} data-nodraft data-reimburse={id} className="flex items-center gap-1"><select name="reimburse" defaultValue={b.reimburse} aria-label={t("reimburse")} className={`rounded border px-1 py-0.5 text-xs ${b.reimburse === "NEEDED" ? "border-alert-ink text-alert-ink" : b.reimburse === "DONE" ? "border-[#1E7A44] text-[#1E7A44]" : "text-navy/70"}`}>{REIMBURSE.map((x) => <option key={x} value={x}>{t(`reimburse_${x}`)}</option>)}</select><button className="rounded border px-1.5 py-0.5 text-xs text-blue">{t("quickSave")}</button></form> : null}</td>
                       <td className="whitespace-nowrap pr-2"><Link href={r.href} className="text-blue hover:underline">{s === "papers" ? r.no : tag(r.href, r.no)}</Link>{s === "book" && <span className={`ml-1 text-xs ${b?.reviewedBy ? "text-[#1E7A44]" : "text-navy/50"}`}>{b?.reviewedBy ? `✓${t("reviewed")}` : t("notReviewed")}</span>}</td>
                     </tr>
                   );

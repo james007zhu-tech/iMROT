@@ -64,6 +64,25 @@ async function main() {
   assert(t1.status === 200 && t1.body.result.categories.includes("轴承") && (await prisma.supplier.findUniqueOrThrow({ where: { id: c.id } })).categories.length === 2, "tag_supplier by a purchasing bot's key");
   const t2 = await run("tag_supplier", k2, { supplier: c.code, categories: [] });
   assert(t2.status !== 200 && /PURCHASING_ONLY/.test(JSON.stringify(t2.body)), "a Sales bot's key cannot tag");
+  console.log("6. 关系类型和多位联系人");
+  const r2 = await run("tag_supplier", k, { supplier: a.code, categories: ["IGBT"], main: ["IGBT"], relations: ["合作伙伴", "MANUFACTURER", "nonsense"] });
+  assert(r2.status === 200 && JSON.stringify(r2.body.result.relations) === JSON.stringify(["PARTNER", "MANUFACTURER"]), "relations are kept as kinds (合作伙伴 → PARTNER); an unknown word is dropped");
+  const r3 = await run("tag_supplier", k, { supplier: a.code, categories: ["IGBT", "电容"], main: ["IGBT"] });
+  assert(JSON.stringify(r3.body.result.relations) === JSON.stringify(["PARTNER", "MANUFACTURER"]), "tagging 品类 without relations leaves the relations as they are");
+  const sp = mine((await run("search_suppliers", k, { relation: "合作伙伴" })).body.result);
+  assert(sp.length === 1 && sp[0].code === a.code && sp[0].relations.includes("PARTNER"), "search by relation finds the partner");
+  const c1 = await run("set_supplier_contacts", k, { supplier: a.code, website: "example.com", phone: "02-000-0000", contacts: [{ name: "TEST One", role: "Sales", email: "one@example.com", phone: "081" }, { name: "TEST Two", line: "two-line" }] });
+  assert(c1.status === 200 && c1.body.result.contacts.length === 2 && c1.body.result.website?.startsWith("http") && c1.body.result.phone === "02-000-0000", `two contacts written as contacts, website and the company number kept (${c1.body.error ?? "ok"})`);
+  const c2 = await run("set_supplier_contacts", k, { supplier: a.code, contacts: [{ name: "test one", phone: "089" }, { name: "TEST Three", email: "three@example.com" }] });
+  const ppl = c2.body.result.contacts as { name: string; phone?: string; email?: string }[];
+  assert(ppl.length === 3 && ppl.find((x) => /one/i.test(x.name))?.phone === "089" && ppl.find((x) => /one/i.test(x.name))?.email === "one@example.com", "the same person again is updated, not doubled; a new one is added");
+  const after = await prisma.supplier.findUniqueOrThrow({ where: { id: a.id } });
+  assert(after.products === "IGBT modules, capacitors" && after.brands === "Infineon" && after.categories.length === 2 && after.name === a.name, "what was not sent stays: products, brands, 品类, name");
+  const bad = await run("set_supplier_contacts", k, { supplier: a.code, contacts: [{ name: "TEST Bad", email: "not-an-email" }] });
+  assert(bad.status !== 200 && /EMAIL_BAD/.test(JSON.stringify(bad.body)), "the file's own checks hold (a bad e-mail is refused)");
+  const g = await run("get_supplier", k, { supplier: a.code });
+  assert(g.status === 200 && g.body.result.contacts.length === 3 && g.body.result.relations.length === 2 && g.body.result.website, "get_supplier shows every contact, the relations and the website");
+  assert((await run("get_supplier", k2, { supplier: a.code })).status !== 200 && (await run("set_supplier_contacts", k2, { supplier: a.code, note: "x" })).status !== 200, "a Sales bot's key gets neither");
   console.log("SUPPLIER-TAGS OK");
 }
 main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());

@@ -4258,7 +4258,17 @@
     "ownCarbon": "Person in charge",
     "ownSilicon": "Silicon KAM",
     "ownAliases": "Aliases / short names",
-    "ownAliasesHint": "e.g. 鼎亨, Dingheng"
+    "ownAliasesHint": "e.g. 鼎亨, Dingheng",
+    "scRelations": "Relationship",
+    "rel_MANUFACTURER": "Manufacturer",
+    "rel_AUTHORIZED": "Authorized agent",
+    "rel_DISTRIBUTOR": "Distributor",
+    "rel_TRADER": "Trader",
+    "rel_PARTNER": "Partner",
+    "rel_REPAIRER": "Repair shop",
+    "rel_PLATFORM": "Online platform",
+    "err_LEDGER_NOTHING_TO_CHANGE": "Nothing to change",
+    "err_RELATION_UNKNOWN": "RELATION?"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -5687,6 +5697,7 @@
     "importBad_currency": "currency differs from the account",
     "importErr_LEDGER_IMPORT_EMPTY": "Nothing to read: a heading row and at least one line",
     "importErr_LEDGER_IMPORT_HEADINGS": "The first row needs headings such as 日期 and 金额",
-    "importErr_LEDGER_FINANCE_ONLY": "Only finance and the MD write in the book"
+    "importErr_LEDGER_FINANCE_ONLY": "Only finance and the MD write in the book",
+    "quickSave": "Set"
   }
 }

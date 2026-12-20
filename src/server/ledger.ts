@@ -108,6 +108,23 @@ export async function correctEntry(input: LedgerInput & { id: string; actorCode:
   return e;
 }
 
+/**
+ * 纠偏 (财务反馈 2026-12-20): change a few words of a line — 是否报销, 类别, 备注 … — without sending the whole line again.
+ * The same road as correctEntry: finance and the MD only, the change is kept in the line's history and the audit, a
+ * changed line waits for 复核 again. Day, direction, account, currency and amount are not changed here (use the line's page).
+ */
+export const PATCHABLE = ["category", "sub", "item", "payee", "detail", "voucherNo", "handledBy", "reimburse", "note"] as const;
+export async function patchEntry(input: { id: string; actorCode: string } & Partial<Record<(typeof PATCHABLE)[number], string | null>>) {
+  const me = await bookkeeper(input.actorCode);
+  const old = await prisma.ledgerEntry.findUnique({ where: { id: input.id } });
+  if (!old || old.entityId !== me.entityId) throw new Error("NOT_FOUND");
+  const given = PATCHABLE.filter((k) => input[k] !== undefined);
+  if (!given.length) throw new Error("LEDGER_NOTHING_TO_CHANGE");
+  const now: Record<string, string | undefined> = { category: old.category, sub: old.sub ?? undefined, item: old.item ?? undefined, payee: old.payee ?? undefined, detail: old.detail ?? undefined, voucherNo: old.voucherNo ?? undefined, handledBy: old.handledBy ?? undefined, reimburse: old.reimburse, note: old.note ?? undefined };
+  for (const k of given) now[k] = input[k] == null || input[k] === "" ? undefined : String(input[k]);
+  return correctEntry({ ...(now as unknown as LedgerInput), day: old.day.toISOString().slice(0, 10), direction: old.direction as "IN" | "OUT", account: old.account, currency: old.currency as LedgerInput["currency"], amount: Number(old.amount), id: old.id, actorCode: input.actorCode, notDuplicate: true });
+}
+
 /** 复核: somebody other than who wrote or last changed the line looks at it against the slip and says it is right. */
 export async function reviewEntry(input: { id: string; actorCode: string }) {
   const me = await bookkeeper(input.actorCode);

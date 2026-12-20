@@ -4258,7 +4258,17 @@
     "ownCarbon": "碳基负责人",
     "ownSilicon": "硅基负责人（KAM）",
     "ownAliases": "别名 / 中文简称",
-    "ownAliasesHint": "例如 鼎亨、Dingheng"
+    "ownAliasesHint": "例如 鼎亨、Dingheng",
+    "scRelations": "关系类型",
+    "rel_MANUFACTURER": "原厂",
+    "rel_AUTHORIZED": "授权代理",
+    "rel_DISTRIBUTOR": "经销商",
+    "rel_TRADER": "贸易商",
+    "rel_PARTNER": "合作伙伴",
+    "rel_REPAIRER": "第三方维修",
+    "rel_PLATFORM": "线上平台",
+    "err_LEDGER_NOTHING_TO_CHANGE": "没有要改的内容",
+    "err_RELATION_UNKNOWN": "RELATION?"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -5687,6 +5697,7 @@
     "importBad_currency": "币种和账户不一致",
     "importErr_LEDGER_IMPORT_EMPTY": "没有内容，至少要有表头和一行",
     "importErr_LEDGER_IMPORT_HEADINGS": "第一行要有「日期」和「金额」等表头",
-    "importErr_LEDGER_FINANCE_ONLY": "只有财务和朱总能记账"
+    "importErr_LEDGER_FINANCE_ONLY": "只有财务和朱总能记账",
+    "quickSave": "改"
   }
 }

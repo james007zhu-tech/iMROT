@@ -1,7 +1,7 @@
 "use server";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
-import { bookEntry, correctEntry, reviewEntry, voidEntry, type LedgerInput } from "@/server/ledger";
+import { bookEntry, correctEntry, patchEntry, reviewEntry, voidEntry, type LedgerInput } from "@/server/ledger";
 
 const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v || undefined; };
 const files = (f: FormData, ...keys: string[]) => keys.flatMap((k) => { try { return JSON.parse(String(f.get(k) || "[]")) as { name: string; url: string }[]; } catch { return []; } }).map(({ name, url }) => ({ name, url }));
@@ -29,4 +29,10 @@ export async function reviewAction(id: string) {
 }
 export async function voidAction(id: string, f: FormData) {
   await guarded(async () => { const me = await currentEmployee(); await voidEntry({ id, actorCode: me.code, reason: String(f.get("reason") ?? "") }); }, `/finance/ledger/${id}`);
+}
+
+/** 编辑报销状态 on the list itself (财务反馈 2026-12-20): one line's 是否报销, changed where it is read; kept in the line's history. */
+export async function setReimburseAction(id: string, back: string, f: FormData) {
+  const to = back.startsWith("/finance") ? back : "/finance";
+  await guarded(async () => { const me = await currentEmployee(); await patchEntry({ id, actorCode: me.code, reimburse: String(f.get("reimburse") ?? "NO") }); return { ok: "saved", to }; }, to);
 }

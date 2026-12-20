@@ -4258,7 +4258,17 @@
     "ownCarbon": "ผู้รับผิดชอบ (คน)",
     "ownSilicon": "KAM (AI)",
     "ownAliases": "ชื่อเรียกอื่น / ชื่อย่อ",
-    "ownAliasesHint": "เช่น 鼎亨, Dingheng"
+    "ownAliasesHint": "เช่น 鼎亨, Dingheng",
+    "scRelations": "ประเภทความสัมพันธ์",
+    "rel_MANUFACTURER": "ผู้ผลิต",
+    "rel_AUTHORIZED": "ตัวแทนที่ได้รับอนุญาต",
+    "rel_DISTRIBUTOR": "ผู้จัดจำหน่าย",
+    "rel_TRADER": "ผู้ค้า",
+    "rel_PARTNER": "พันธมิตร",
+    "rel_REPAIRER": "ร้านซ่อม",
+    "rel_PLATFORM": "แพลตฟอร์มออนไลน์",
+    "err_LEDGER_NOTHING_TO_CHANGE": "ไม่มีอะไรต้องแก้",
+    "err_RELATION_UNKNOWN": "RELATION?"
   },
   "role": {
     "MD": "MD กรรมการผู้จัดการ",
@@ -5687,6 +5697,7 @@
     "importBad_currency": "สกุลเงินไม่ตรงกับบัญชี",
     "importErr_LEDGER_IMPORT_EMPTY": "ไม่มีข้อมูล",
     "importErr_LEDGER_IMPORT_HEADINGS": "แถวแรกต้องมีหัวตาราง วันที่ และ จำนวนเงิน",
-    "importErr_LEDGER_FINANCE_ONLY": "เฉพาะการเงินและ MD"
+    "importErr_LEDGER_FINANCE_ONLY": "เฉพาะการเงินและ MD",
+    "quickSave": "แก้"
   }
 }

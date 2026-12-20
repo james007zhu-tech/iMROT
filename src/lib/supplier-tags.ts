@@ -73,3 +73,16 @@ export function wordHitsCategory(word: string, s: Tagged): string | null {
 }
 /** 主力 first, then the others that carry the tag. */
 export const mainFirst = <T extends Tagged>(rows: T[], tags: string[]) => [...rows].sort((a, b) => Number(tags.some((t) => b.mainCategories.includes(t))) - Number(tags.some((t) => a.mainCategories.includes(t))));
+
+/**
+ * 关系类型 (采购反馈 2026-12-20: 西门子泰国是合作伙伴，不只是供应商): what a company on the supplier list is to us. A few
+ * fixed kinds, several may hold at once (原厂 and 合作伙伴). Not the same as 合作维修 (isPartner), which is who repairs for us.
+ */
+export const RELATIONS = ["MANUFACTURER", "AUTHORIZED", "DISTRIBUTOR", "TRADER", "PARTNER", "REPAIRER", "PLATFORM"] as const;
+export type Relation = (typeof RELATIONS)[number];
+const RELATION_WORDS: Record<Relation, string[]> = { MANUFACTURER: ["原厂", "厂家", "manufacturer", "oem"], AUTHORIZED: ["授权代理", "代理", "authorized", "agent"], DISTRIBUTOR: ["经销商", "distributor", "dealer"], TRADER: ["贸易商", "trader", "trading"], PARTNER: ["合作伙伴", "伙伴", "partner"], REPAIRER: ["第三方维修", "维修商", "repairer", "repair shop"], PLATFORM: ["线上平台", "平台", "platform", "淘宝", "1688", "lazada", "shopee"] };
+export function canonRelation(typed: string): Relation | null {
+  const k = fold(typed);
+  return RELATIONS.find((r) => r.toLowerCase() === k || RELATION_WORDS[r].some((w) => fold(w) === k)) ?? null;
+}
+export const cleanRelations = (xs: string[]): Relation[] => [...new Set(xs.map(canonRelation).filter((x): x is Relation => !!x))];
