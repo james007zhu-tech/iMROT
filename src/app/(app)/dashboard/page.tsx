@@ -34,7 +34,7 @@ export default async function DashboardHome({ searchParams }: { searchParams: Pr
   const head = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2"><h1 className="text-2xl font-bold text-navy">{u("bdTitle")}</h1>
       <nav className="flex gap-1 text-sm" data-board-tabs>{(["customers", "devices", "ops"] as const).map((k) => <a key={k} href={k === "customers" ? "/dashboard" : `/dashboard?tab=${k}`} data-tab={k} className={`rounded-full border px-3 py-1 ${tab === k ? "border-navy bg-navy text-white" : "bg-white"}`}>{u(`bdTab_${k}`)}</a>)}</nav></div>);
-  const tile = (label: string, value: number | string, unit?: string) => <div className="rounded-xl border bg-white px-3 py-3 text-center"><div className="text-2xl font-bold tabular-nums text-navy">{typeof value === "number" ? value.toLocaleString("en-US") : value}{unit ? <span className="ml-1 text-sm font-normal text-navy/60">{unit}</span> : null}</div><div className="text-xs text-navy/70">{label}</div></div>;
+  const tile = (label: string, value: number | string, unit?: string, sub?: string) => <div className="rounded-xl border bg-white px-3 py-3 text-center"><div className="text-2xl font-bold tabular-nums text-navy">{typeof value === "number" ? value.toLocaleString("en-US") : value}{unit ? <span className="ml-1 text-sm font-normal text-navy/60">{unit}</span> : null}</div><div className="text-xs text-navy/70">{label}</div>{sub ? <div className="text-[11px] text-navy/50">{sub}</div> : null}</div>;
   const box = (title: string, body: React.ReactNode, wide = false) => <section className={`rounded-xl border bg-white p-3 ${wide ? "lg:col-span-2" : ""}`}><h2 className="mb-2 text-sm font-semibold text-navy">{title}</h2>{body}</section>;
   const series = (m: Map<string, number>, name: (k: string) => string) => { const e = [...m.entries()].sort((x, y) => y[1] - x[1]); return { labels: e.map((x) => name(x[0])), values: e.map((x) => Math.round(x[1])) }; };
 
@@ -60,8 +60,14 @@ export default async function DashboardHome({ searchParams }: { searchParams: Pr
           {box(u("bdDevAddedPerMonth"), <BarChart data={d.addedPerMonth} height={240} />)}
         </div>
         <h2 className="rounded-lg bg-navy px-3 py-2 text-center text-base font-bold text-white">{u("bdRepair", { year: d.year })}</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">{tile(u("bdR_reported"), R.reported)}{tile(u("bdR_er"), R.er)}{tile(u("bdR_inth"), R.inth)}{tile(u("bdR_quoted"), R.quoted)}{tile(u("bdR_rp"), R.rp)}{tile(u("bdR_dn"), R.dn)}{tile(u("bdR_open"), R.open)}</div>
-        <div className="grid gap-3 lg:grid-cols-2">{box(u("bdRepairByType"), <Donut data={series(d.repairsByType, (k) => (t.has(k) ? t(k) : k))} />)}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">{tile(u("bdR_reported"), R.reported)}{tile(u("bdR_er"), R.er)}{tile(u("bdR_inth"), R.inth, undefined, d.old.inspections ? u("bdOldOf", { n: d.old.inspections }) : undefined)}{tile(u("bdR_quoted"), R.quoted)}{tile(u("bdR_rp"), R.rp, undefined, d.old.repairs ? u("bdOldOf", { n: d.old.repairs }) : undefined)}{tile(u("bdR_dn"), R.dn)}{tile(u("bdR_open"), R.open)}</div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          {box(u("bdInspPerMonth", { year: d.year }), <BarChart data={d.inspectionsPerMonth} height={220} />)}
+          {box(u("bdRepPerMonth", { year: d.year }), <BarChart data={d.repairsPerMonth} height={220} />)}
+          {box(u("bdRepairByType"), <Donut data={series(d.repairsByType, (k) => (t.has(k) ? t(k) : k))} />)}
+          {d.repairsByBrand.labels.length ? box(u("bdRepairByBrand"), <Donut data={d.repairsByBrand} />) : null}
+          {d.repairsByCustomer?.labels.length ? box(u("bdRepairByCustomer"), <BarChart data={d.repairsByCustomer} height={240} />, true) : null}
+        </div>
       </div>
     );
   }
@@ -89,7 +95,8 @@ export default async function DashboardHome({ searchParams }: { searchParams: Pr
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{tile(u("bdOpsCustAll"), o.customers)}{tile(u("bdOpsCustSurveyed"), o.withAssets)}{tile(u("bdOpsCustMonth"), o.thisMonth)}{tile(u("bdOpsCustWeek"), o.thisWeek)}</div>
           <h2 className="rounded-lg bg-navy px-3 py-2 text-center text-base font-bold text-white">{u("bdOpsInvoicing", { year: o.year })}</h2>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">{tile(u("bdOpsInvoiced"), o.invoiced, "THB")}{o.quarters.map((v, i) => <div key={i}>{tile(`Q${i + 1}`, v, "THB")}</div>)}</div>
-          <div className="grid gap-3 lg:grid-cols-2">{box(u("bdOpsByCustomer"), <Donut data={o.byCustomer} />)}{box(u("bdOpsBySales"), <Donut data={o.bySales} />)}{box(u("bdOpsByMode"), <Donut data={series(o.byMode, (k) => (u.has(`mode_${k}`) ? u(`mode_${k}`) : k))} />)}</div>
+          {o.old.count ? <p className="text-xs text-navy/60" data-old-note>{u("bdOpsOld", { n: o.old.count, sum: o.old.sum.toLocaleString("en-US") })}</p> : null}
+          <div className="grid gap-3 lg:grid-cols-2">{box(u("bdOpsPerMonth"), <BarChart data={o.perMonth} height={220} />)}{box(u("bdOpsByCustomer"), <Donut data={o.byCustomer} />)}{box(u("bdOpsBySales"), <Donut data={o.bySales} />)}{box(u("bdOpsByMode"), <Donut data={series(o.byMode, (k) => (u.has(`mode_${k}`) ? u(`mode_${k}`) : k))} />)}</div>
         </>}
         <h2 className="rounded-lg bg-navy px-3 py-2 text-center text-base font-bold text-white">{u("bdOpsCharts")}</h2>
         <div className="flex flex-wrap items-center gap-2"><nav className="flex flex-wrap gap-1 text-sm">{list.map((d) => <Link key={d.id} href={`/dashboard/${d.id}`} className="rounded-full border px-3 py-1 hover:bg-white">{d.name}</Link>)}</nav><div className="ml-auto w-full md:w-auto"><DashboardBuilder /></div></div>

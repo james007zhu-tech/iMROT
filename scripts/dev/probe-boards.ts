@@ -75,6 +75,17 @@ async function main() {
   assert(r.status !== 200, "so the Sales bot still cannot write the book");
   if (!had.length) { await closeAll(md.code); const back = await prisma.employee.findUniqueOrThrow({ where: { code: kam.code } }); assert(back.extraRoles.length === 0 && !back.openUntil, "closing puts the bot back to its own role"); }
   else for (const e of had) await prisma.employee.update({ where: { id: e.id }, data: { openUntil: e.openUntil } });
+  console.log("5. 原系统的历史记录算进看板");
+  const before = (await deviceBoard(md, c0.code))!, ob = (await opsBoard(md))!;
+  const mk = (kind: "INSPECTION" | "REPAIR" | "TAX_INVOICE", i: number, fields: [string, string][], amount?: number) => prisma.legacyDoc.create({ data: { legacyId: `probe-${stamp}-${kind}-${i}`, kind, form: "probe", no: `OLD${stamp}${i}`, docDate: new Date(), customerId: c0.id, amount, currency: amount ? "THB" : null, refs: [], data: { fields } } });
+  await mk("INSPECTION", 1, [["检测单号", "x"], ["设备类型", "变频器"], ["品牌", "TESTBRAND"]]); await mk("INSPECTION", 2, [["设备类型", "电机"], ["品牌", "testbrand"]]); await mk("REPAIR", 1, [["维修单号", "x"]]);
+  await mk("TAX_INVOICE", 1, [["小计（Total）", "1,000.00"], ["总金额（Total price with VAT）", "1,070.00"], ["业务类型", "国内贸易/Domestic trading"], ["销售（Seller）", "TEST Seller"]], 1070);
+  const after = (await deviceBoard(md, c0.code))!, oa = (await opsBoard(md))!;
+  assert(after.repair.inth === before.repair.inth + 2 && after.repair.reported === before.repair.reported + 2 && after.repair.rp === before.repair.rp + 1 && after.old.inspections === before.old.inspections + 2, "two old inspection reports and one old repair report are counted for their customer");
+  assert(after.repairsByBrand.labels.includes("TESTBRAND") && after.repairsByBrand.values[after.repairsByBrand.labels.indexOf("TESTBRAND")] >= 2 && (after.repairsByType.get("MOTOR") ?? 0) === (before.repairsByType.get("MOTOR") ?? 0) + 1, "by brand (as written there, one spelling) and by kind of machine");
+  assert(after.inspectionsPerMonth.values.reduce((a, b) => a + b, 0) === before.inspectionsPerMonth.values.reduce((a, b) => a + b, 0) + 2 && after.total === before.total, "the month's bar grows; no machine file is made from an old record");
+  assert(oa.invoiced === ob.invoiced + 1000 && oa.old.count === ob.old.count + 1 && (oa.byMode.get("DOMESTIC_TRADE") ?? 0) - (ob.byMode.get("DOMESTIC_TRADE") ?? 0) === 1000, "an old tax invoice counts with its 小计 (before VAT), under its kind of business");
+  assert(oa.quarters.reduce((a, b) => a + b, 0) - oa.invoiced <= 4 && oa.perMonth.values.reduce((a, b) => a + b, 0) - oa.invoiced <= 12, "quarters and months still add up");
   console.log("BOARDS OK");
 }
 main().catch((e) => { console.error(e); process.exit(1); }).finally(() => prisma.$disconnect());

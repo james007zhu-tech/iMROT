@@ -4223,7 +4223,14 @@
     "bdOpsByCustomer": "Invoiced by customer",
     "bdOpsBySales": "By salesperson",
     "bdOpsByMode": "Invoiced by kind of business",
-    "bdOpsCharts": "Business charts"
+    "bdOpsCharts": "Business charts",
+    "bdOldOf": "{n} from the old system",
+    "bdInspPerMonth": "Machines inspected per month, {year}",
+    "bdRepPerMonth": "Machines repaired per month, {year}",
+    "bdRepairByBrand": "Inspections and repairs by brand",
+    "bdRepairByCustomer": "Inspections and repairs by customer",
+    "bdOpsOld": "Includes {n} tax invoices of the old system, {sum} THB before VAT (up to 20 November; later ones are issued here). The charts under Business charts count this system only.",
+    "bdOpsPerMonth": "Invoiced per month (before VAT, THB)"
   },
   "role": {
     "MD": "MD Managing Director",

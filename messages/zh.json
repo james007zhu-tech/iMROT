@@ -4223,7 +4223,14 @@
     "bdOpsByCustomer": "开票金额按客户分布",
     "bdOpsBySales": "按销售人员统计",
     "bdOpsByMode": "开票金额按业务类型分布",
-    "bdOpsCharts": "经营图表"
+    "bdOpsCharts": "经营图表",
+    "bdOldOf": "其中原系统 {n}",
+    "bdInspPerMonth": "{year} 年每月检测台数",
+    "bdRepPerMonth": "{year} 年每月维修台数",
+    "bdRepairByBrand": "检测维修按品牌",
+    "bdRepairByCustomer": "检测维修按客户",
+    "bdOpsOld": "含原系统发票 {n} 张，未税 {sum} THB（到 11 月 20 日为止；之后的在本系统开）。下面「经营图表」只算本系统。",
+    "bdOpsPerMonth": "每月开票金额（未税，THB）"
   },
   "role": {
     "MD": "MD 董事总经理",
