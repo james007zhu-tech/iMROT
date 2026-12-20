@@ -3,7 +3,7 @@
  * 签字角色不搞混"). Until the day set, every carbon employee carries the three business roles — Sales, Engineer,
  * Purchasing — on top of their own: every business page and action is theirs. What is a signature stays where it is,
  * because those roles are not handed out: the MD's approvals (POTH, margin, voids, rates), finance's tax invoices,
- * receipts, payments and cost recognition, HR's files and salaries. Silicon employees keep their own roles.
+ * receipts, payments and cost recognition, HR's files and salaries. Silicon employees are opened the same way (朱总 2026-12-20).
  * The roles are data on the file (visible on the permissions page), put back per person at the first request after the day.
  */
 import type { EmployeeRole } from "@prisma/client";
@@ -18,7 +18,8 @@ export async function openAll(actorCode: string, until: Date) {
   const a = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } });
   if (!hasRole(a, "MD")) throw new Error("MD_ONLY");
   if (!(until > new Date())) throw new Error("OPEN_UNTIL_PAST");
-  const people = await prisma.employee.findMany({ where: { kind: "CARBON", active: true, role: { not: "MD" } } });
+  // 硅基员工和碳基员工一样全开 (朱总 2026-12-20: "硅基员工的权限：按照碳基员工的处理方式一样，都全开。月底再做减法")
+  const people = await prisma.employee.findMany({ where: { active: true, role: { not: "MD" } } });
   for (const e of people) await prisma.employee.update({ where: { id: e.id }, data: { openBefore: e.openUntil ? e.openBefore : e.extraRoles, extraRoles: widen(e.role, e.extraRoles), openUntil: until } });
   await audit(a.id, "OPEN_PERIOD", "ALL", { on: true, until: until.toISOString(), people: people.length, roles: OPEN_ROLES });
   return people.length;

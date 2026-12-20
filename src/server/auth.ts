@@ -154,3 +154,30 @@ export async function revealActive(customerCode: string): Promise<boolean> {
   const [emp, cust, until] = p.split("|");
   return cust === customerCode && Number(until) > Date.now() && emp === (await sessionEmployeeCode());
 }
+
+// ───────────── 经营看板要再输一次密码 (朱总 2026-12-20: "经营看板是对内的，需要再次输入密码才能查看") ─────────────
+const OPS_COOKIE = "dcit_ops", OPS_MINUTES = 30;
+const opsTries = new Map<string, number[]>();
+/** Is the business board open for the signed-in person right now? (their own password, typed again within the last 30 minutes) */
+export async function opsUnlocked(): Promise<boolean> {
+  const me = await sessionEmployeeCode();
+  const p = verify((await cookies()).get(OPS_COOKIE)?.value);
+  if (!me || !p) return false;
+  const [code, until] = p.split("|");
+  return code === me && Number(until) > Date.now();
+}
+/** The signed-in person types their own password again: right → the board opens for 30 minutes on this device. Five wrong tries in ten minutes and it waits. */
+export async function unlockOps(password: string): Promise<"ok" | "wrong" | "wait"> {
+  const code = await sessionEmployeeCode();
+  if (!code) return "wrong";
+  const now = Date.now(), tries = (opsTries.get(code) ?? []).filter((t) => now - t < 600_000);
+  if (tries.length >= 5) return "wait";
+  const e = await prisma.employee.findUnique({ where: { code }, select: { passwordHash: true, active: true, kind: true } });
+  const plain = password.normalize("NFKC").trim();
+  const good = !!e && e.active && e.kind !== "SILICON" && !!e.passwordHash && (verifyPassword(password, e.passwordHash) || (plain !== password && verifyPassword(plain, e.passwordHash)));
+  if (!good) { tries.push(now); opsTries.set(code, tries); console.warn(`[ops-unlock-fail] ${new Date().toISOString()} ${code}`); return "wrong"; }
+  opsTries.delete(code);
+  (await cookies()).set(OPS_COOKIE, sign(`${code}|${now + OPS_MINUTES * 60_000}`), { httpOnly: true, sameSite: "strict", secure: await overHttps(), path: "/", maxAge: OPS_MINUTES * 60 });
+  return "ok";
+}
+export async function lockOps() { (await cookies()).delete(OPS_COOKIE); }

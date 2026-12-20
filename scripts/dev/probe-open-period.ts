@@ -23,7 +23,7 @@ async function main() {
   assert(hasRole(e, "SALES") && hasRole(e, "PURCHASING") && can.editPrice(e) && can.cost(e) && menuAllows(e, "purchaseOrders") && menuAllows(e, "customers"), "an engineer now quotes, buys and sees every business page");
   assert(!can.invoice(e) && !can.margin(e) && !hasRole(e, "FINANCE", "HR", "MD") && !can.staff(e) && !menuAllows(e, "cashPlan") && !menuAllows(e, "ledger"), "but signs nothing: no tax invoice, no margin, no finance pages, no HR, nobody else's file or salary");
   assert(hasRole(f, "SALES", "ENGINEER") && can.invoice(f), "finance does business too, and still issues the tax invoices");
-  assert(!(await get(bot.code)).openUntil && (await get(bot.code)).extraRoles.length === 0, "a silicon employee keeps its own role");
+  { const b = await get(bot.code); assert(!!b.openUntil && b.extraRoles.length > 0 && !b.extraRoles.includes("FINANCE") && !b.extraRoles.includes("MD"), `a silicon employee is opened the same way (朱总 2026-12-20): ${b.role} + ${b.extraRoles.join(", ")} — no finance, no MD`); }
   assert((await get(md.code)).openUntil === null, "the MD is untouched");
   // the MD changes a person's own roles during the period: kept for afterwards, the business roles stay on top
   await setRole(md.code, eng.code, "ENGINEER", ["HR"]);
