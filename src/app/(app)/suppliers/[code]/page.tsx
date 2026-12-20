@@ -6,7 +6,9 @@ import { prisma } from "@/lib/db";
 import { averageScore, ratingScore } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
-import { importPriceListAction, saveNoteAction, savePartnerAction, setPartnerLocationAction } from "./actions";
+import { importPriceListAction, saveCategoriesAction, saveNoteAction, savePartnerAction, setPartnerLocationAction } from "./actions";
+import { CategoryPicker } from "@/components/CategoryPicker";
+import { categoryCounts, suggestedFor } from "@/server/supplier-tags";
 import { LocationPicker } from "@/components/LocationPicker";
 import { currentPriceList, priceListVersions } from "@/server/price-list";
 import { oddRows } from "@/lib/price-list";
@@ -51,6 +53,8 @@ export default async function SupplierPage({ params, searchParams }: { params: P
     [u("supWebsite"), link ? <a href={link} target="_blank" rel="noreferrer" className="break-all text-blue hover:underline">{s.website}</a> : null], [t("address"), place],
   ] as [string, React.ReactNode][]).filter(([, v]) => v);
   const avg = averageScore(s.ratings);
+  const inUse = mayEdit ? (await categoryCounts()).tags.map((c) => c.tag) : [];
+  const pk = { main: u("scMain"), mainHint: u("scMainHint"), suggested: u("scSuggested"), add: u("scAdd"), addHint: u("scAddHint"), similar: u("scSimilar"), useNew: u("scUseNew"), more: u("scMore"), less: u("scLess") };
   const extra = s.capabilities.filter((c) => !(ASSET_TYPES as readonly string[]).includes(c)).join(", ");
   return (
     <div className="space-y-4">
@@ -59,6 +63,14 @@ export default async function SupplierPage({ params, searchParams }: { params: P
       <Flash ok={ok?.startsWith("PL:") ? u("plImported", { v: ok.split(":")[1], n: ok.split(":")[2] }) : ok} error={error} />
       {asCustomer ? <p className="rounded-lg border border-hair bg-white px-4 py-3 text-sm">{u("alsoCustomer")} <Link href={`/customers/${asCustomer.code}`} className="ml-1 font-mono text-blue hover:underline">{asCustomer.code}</Link> <span className="text-navy/75">{asCustomer.name}</span></p>
         : can.customers(me) ? <p className="text-sm"><Link href={`/customers/new?name=${encodeURIComponent(s.name)}`} className="text-blue hover:underline">{u("fileAsCustomer")} →</Link></p> : null}
+      <Card title={u("scTitle")} accent={!s.categories.length}>
+        {mayEdit ? (
+          <form action={saveCategoriesAction.bind(null, code)} data-nodraft className="space-y-2" id="categories">
+            <CategoryPicker chosen={s.categories} main={s.mainCategories} suggested={suggestedFor(s)} inUse={inUse} labels={pk} />
+            <div className="text-right"><button className={`${btnGhost} !min-h-9 !px-3`}>{t("save")}</button></div>
+          </form>
+        ) : s.categories.length ? <div className="flex flex-wrap gap-1.5">{s.categories.map((c) => <span key={c} className="rounded-full border border-navy/30 px-3 py-1 text-sm">{s.mainCategories.includes(c) ? <b className="text-[#D99A00]">★ </b> : null}{c}</span>)}</div> : <p className="text-sm text-navy/60">—</p>}
+      </Card>
       <Card title={u("supNote")} accent={!!s.note}>
         {mayEdit ? (
           <form action={saveNoteAction.bind(null, code)} className="space-y-2">

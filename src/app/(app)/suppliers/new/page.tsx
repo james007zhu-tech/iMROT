@@ -11,6 +11,8 @@ import { FormMemory } from "@/components/FormMemory";
 import { SupplierCountry } from "@/components/SupplierCountry";
 import { SupplierSameName } from "@/components/SupplierSameName";
 import { Card, Field, Grid, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
+import { CategoryPicker } from "@/components/CategoryPicker";
+import { categoryCounts, setSupplierCategories, suggestedFor } from "@/server/supplier-tags";
 
 export const dynamic = "force-dynamic";
 const PLATFORMS = ["Taobao", "Tmall", "1688", "JD", "Alibaba", "Lazada", "Shopee", "Misumi", "RS", "Amazon"];
@@ -45,6 +47,7 @@ export default async function NewSupplier({ searchParams }: { searchParams: Prom
       };
       const me = await currentEmployee();
       const r = id ? await updateSupplier({ ...data, id, actorCode: me.code }) : await createSupplier({ ...data, actorCode: me.code });
+      await setSupplierCategories({ actorCode: me.code, supplierId: r.id, categories: f.getAll("cat").map(String), main: f.getAll("mainCat").map(String) });
       // straight to the file that was just saved — the list is one click away, the file is what the person wants to see
       return { ok: r.code ?? r.name, to: back && back.startsWith("/") ? back : r.code ? `/suppliers/${r.code}` : "/suppliers" };
     }, `/suppliers/new${id ? `?id=${id}` : ""}`);
@@ -100,6 +103,9 @@ export default async function NewSupplier({ searchParams }: { searchParams: Prom
             <Field label={u("supPlatform")}><input name="platform" list="platforms" defaultValue={v0.platform ?? ""} placeholder={u("supPlatformHint")} className={inputCls} /><datalist id="platforms">{PLATFORMS.map((x) => <option key={x} value={x} />)}</datalist></Field>
             <Field label={u("supWebsite")}><input name="website" defaultValue={v0.website ?? ""} placeholder="https://" className={inputCls} /></Field>
           </Grid>
+          <div className="mt-3"><div className="mb-1 text-sm font-semibold text-navy">{u("scTitle")}</div>
+            <CategoryPicker chosen={s?.categories ?? []} main={s?.mainCategories ?? []} suggested={s ? suggestedFor(s) : []} inUse={(await categoryCounts()).tags.map((c) => c.tag)} compact
+              labels={{ main: u("scMain"), mainHint: u("scMainHint"), suggested: u("scSuggested"), add: u("scAdd"), addHint: u("scAddHint"), similar: u("scSimilar"), useNew: u("scUseNew"), more: u("scMore"), less: u("scLess") }} /></div>
         </Card>
         <Card title={t("address")}>
           <Grid cols={4}>

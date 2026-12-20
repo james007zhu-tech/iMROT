@@ -31,7 +31,12 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
   const seeCost = can.cost(me);
   if (!seeCost) { inq.quotes = inq.quotes.filter(() => false); }
   const sub = inq.kind === "SUBCONTRACT"; // 合作维修: partners only, warranty + repair plan, warranty back-to-back on the POTH
-  const suppliers = await prisma.supplier.findMany({ where: { active: true, ...(sub ? { isPartner: true } : {}) }, orderBy: { name: "asc" } });
+  const byName = await prisma.supplier.findMany({ where: { active: true, ...(sub ? { isPartner: true } : {}) }, orderBy: { name: "asc" } });
+  // 供货品类 (朱总 2026-12-20): what the lines ask for → the suppliers tagged for it, 主力 first, at the top of every supplier list of this page
+  const rec = sub ? { want: [] as string[], hits: [] } : await (await import("@/server/supplier-tags")).suppliersFor(((inq.lines as unknown as InquiryLine[]) ?? []).map((l) => [l.description, l.vendorPartNo, l.partSku].filter(Boolean).join(" ")).join(" ; "));
+  const recIds = new Map(rec.hits.map((h, i) => [h.id, { i, main: h.main, match: h.match }]));
+  const suppliers = [...byName].sort((a, b) => (recIds.get(a.id)?.i ?? 999) - (recIds.get(b.id)?.i ?? 999));
+  const optLabel = (x: { id: string; code: string | null; name: string }) => { const r = recIds.get(x.id); return `${r ? (r.main ? "★ " : "✓ ") : ""}${x.code} · ${x.name}${r ? ` — ${r.match.join("、")}` : ""}`; };
   const lines = inq.lines as InquiryLine[];
   const selected = inq.quotes.find((q) => q.selected);
   const open = seeCost && (inq.status === "OPEN" || inq.status === "COMPARED");
@@ -86,7 +91,7 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         actions={<>
           {/* 选供应商 → 下载询价单 / 发询价邮件 (朱总 2026-11-27) */}
           {inq.status !== "CANCELLED" && <InquirySend no={inq.no} sender={me.name} neededBy={localIso(inq.neededBy)?.slice(0, 10) ?? null}
-            suppliers={suppliers.map((x) => ({ id: x.id, name: x.name, email: x.email, contactName: x.contactName }))}
+            suppliers={suppliers.map((x) => ({ id: x.id, name: recIds.has(x.id) ? `${recIds.get(x.id)!.main ? "★" : "✓"} ${x.name}` : x.name, email: x.email, contactName: x.contactName }))}
             lines={lines.map((l, i) => ({ lineNo: l.lineNo ?? i + 1, part: l.vendorPartNo ?? l.partSku ?? "", description: l.description, qty: Number(l.qty), unit: l.unit ?? "pcs" }))}
             labels={{ download: u("rfqDownload"), email: u("rfqEmail"), supplier: u("supplier"), any: u("rfqAnySupplier"), noEmail: u("rfqNoEmail"), attachHint: u("rfqAttachHint") }} />}
           {seeCost && inq.status === "COMPARED" && inq.orders.length === 0 && !inq.serviceOrder?.lockedAt ? <form action={raisePo}><button className={btnBlue}>{u("raisePo")} →</button></form> : null}
@@ -139,13 +144,18 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         {selected && inq.serviceOrder && <p className="text-xs text-navy/70">{u("costFlowedBack", { order: inq.serviceOrder.no })}</p>}
       </Card>
 
+      {!sub && rec.want.length > 0 && inq.status !== "CANCELLED" && <Card title={<>{u("scRecTitle")} <span className="text-sm font-normal text-navy/70">{rec.want.join("、")}</span></>}>
+        {rec.hits.length ? <Table head={[u("supplier"), u("scCategories"), u("paymentTerms"), u("leadTime"), "PRTH / POTH"]}>
+          {rec.hits.slice(0, 12).map((h) => <tr key={h.id} data-rec={h.code}><td><Link href={`/suppliers/${h.code}`} className="font-semibold text-blue hover:underline">{h.name}</Link>{h.main ? <span className="ml-1 rounded bg-[#F5B700] px-1.5 py-0.5 text-[11px] font-bold text-navy">★ {u("scMain")}</span> : null}<span className="ml-1 font-mono text-xs text-navy/60">{h.code}</span></td><td className="text-xs">{h.match.join("、")}</td><td>{h.paymentTerms ?? ""}</td><td>{h.leadTimeDays != null ? `${h.leadTimeDays} d` : ""}</td><td className="tabular-nums">{h._count.quotes} / {h._count.orders}</td></tr>)}
+        </Table> : <p className="text-sm text-navy/70" data-rec-none>{u("scRecNone", { tag: rec.want.join("、") })} <Link href={`/suppliers?cat=${encodeURIComponent(rec.want[0])}`} className="text-blue hover:underline">{u("suppliers")} →</Link></p>}
+      </Card>}
       {open && (<>
         <FormMemory formId="q" />
         <UploadRecognize kind="purchase" formId="q" title={u("upSupplierQuoteTitle")} hint={u("upSupplierQuoteHint")} lineFields={{ vendorPartNo: "v", unitPrice: "p", qty: "q" }} />
         <form id="q" action={addQuote}>
           <Card title={u("addSupplierQuote")}>
             <Grid>
-              <Field label={u("supplier")} required><select name="supplierId" required={sub} className={inputCls}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</select></Field>
+              <Field label={u("supplier")} required><select name="supplierId" required={sub} className={inputCls}><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{optLabel(s)}</option>)}</select></Field>
               {!sub && <Field label={u("supNewOnQuote")}><input name="supplier" className={inputCls} /></Field>}
               {!sub && <Field label={u("supNewTaxId")}><input name="supplierTaxId" className={`${inputCls} font-mono`} /></Field>}
               <Field label={u("quoteNo")}><input name="quoteNo" className={`${inputCls} font-mono`} /></Field>

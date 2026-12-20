@@ -46,3 +46,13 @@ export async function setPartnerLocationAction(code: string, f: FormData) {
     await (await import("@/server/customer-map")).setLocation({ actorCode: me.code, kind: "SUPPLIER", id: s.id, link: String(f.get("link") ?? "") });
   }, `/suppliers/${code}`);
 }
+
+/** 供货品类 and 主力 (朱总 2026-12-20), saved on the page they are read on. */
+export async function saveCategoriesAction(code: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee();
+    await (await import("@/server/supplier-tags")).setSupplierCategories({ actorCode: me.code, code, categories: f.getAll("cat").map(String), main: f.getAll("mainCat").map(String) });
+    const to = String(f.get("to") ?? "");
+    return to.startsWith("/suppliers") ? { ok: code, to } : "saved";
+  }, `/suppliers/${code}`);
+}

@@ -1361,6 +1361,9 @@ model Supplier {
   note         String? /// free words: how to order, who to ask, what to watch out for
   lineId       String?
   brands       String? /// brands it sells or represents, one line
+  /// 供货品类 (朱总 2026-12-20): tags from one pool (src/lib/supplier-tags.ts) — what to ask this supplier for; mainCategories = the ones it is 主力 for
+  categories     String[] @default([])
+  mainCategories String[] @default([])
   products     String? /// what we buy from it, one line
   platform     String? /// Taobao, 1688, Lazada, Shopee … when the supplier is a shop on a platform
   website      String? /// the shop's or the company's link
