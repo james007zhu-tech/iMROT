@@ -86,6 +86,49 @@ export async function createCustomer(input: z.input<typeof CustomerInput>) {
   return created;
 }
 
+/**
+ * 修改客户档案 (硅基员工反馈 2026-12-20 #3 / 23:47): the words of a customer's file — names, tax number and branch,
+ * addresses, phone, short name, notes. Only what is sent changes; an empty string clears an optional word. Who: the MD
+ * and Sales; a 硅基 KAM only for the customers given to it. A Thai tax number must pass its check and may not be another
+ * customer's (same number and branch). Every change is audited with what it was before.
+ */
+const EDITABLE = ["name", "nameLocal", "shortName", "taxId", "branchCode", "addressEn", "addressLocal", "billingAddress", "phone", "notes"] as const;
+export async function updateCustomer(input: { actorCode: string; code: string } & Partial<Record<(typeof EDITABLE)[number], string | null>>) {
+  const actor = await actorWith(input.actorCode, can.customers);
+  const c = await prisma.customer.findUnique({ where: { code: input.code } });
+  if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${input.code}`);
+  const { isSiliconKam } = await import("@/server/scope");
+  if ((await isSiliconKam(actor)) && c.siliconId !== actor.id) throw new Error(`CUSTOMER_NOT_YOURS:${c.code}`);
+  const data: Record<string, string | null> = {};
+  for (const k of EDITABLE) { if (input[k] === undefined) continue; const v = input[k] == null ? "" : String(input[k]).trim(); data[k] = v || null; }
+  if ("name" in data && !data.name) throw new Error("CUSTOMER_NAME_REQUIRED");
+  if (data.taxId) { data.taxId = data.taxId.replace(/[\s-]/g, ""); const { isThaiTaxId } = await import("@/server/dbd"); if (/^\d{13}$/.test(data.taxId) && !isThaiTaxId(data.taxId)) throw new Error(`TAX_ID_BAD:${data.taxId}`); }
+  if (data.branchCode && !/^\d{5}$/.test(data.branchCode)) throw new Error(`BRANCH_CODE_BAD:${data.branchCode}`);
+  const taxId = "taxId" in data ? data.taxId : c.taxId, branch = "branchCode" in data ? data.branchCode : c.branchCode;
+  if (taxId && ("taxId" in data || "branchCode" in data)) { const dupe = await prisma.customer.findFirst({ where: { id: { not: c.id }, taxId, branchCode: branch } }); if (dupe) throw new Error(`CUSTOMER_EXISTS:${dupe.code}:${dupe.name}`); }
+  const changes = Object.fromEntries(Object.entries(data).filter(([k, v]) => ((c as Record<string, unknown>)[k] ?? null) !== v).map(([k, v]) => [k, [(c as Record<string, unknown>)[k] ?? null, v]]));
+  if (!Object.keys(changes).length) return { customer: c, changes };
+  const saved = await prisma.customer.update({ where: { id: c.id }, data: Object.fromEntries(Object.keys(changes).map((k) => [k, data[k]])) });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_UPDATED", target: c.code, detail: { changes } as Prisma.InputJsonValue } });
+  return { customer: saved, changes };
+}
+/** 新增工厂 / 厂区 to a customer: the next free code (P1, P2 …) when none is given; the same name twice is refused. Same people as updateCustomer. */
+export async function addPlantFor(input: { actorCode: string; code: string; name: string; plantCode?: string; address?: string; accessNotes?: string }) {
+  const actor = await actorWith(input.actorCode, can.customers);
+  const c = await prisma.customer.findUnique({ where: { code: input.code }, include: { plants: true } });
+  if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${input.code}`);
+  const { isSiliconKam } = await import("@/server/scope");
+  if ((await isSiliconKam(actor)) && c.siliconId !== actor.id) throw new Error(`CUSTOMER_NOT_YOURS:${c.code}`);
+  const name = input.name.trim(); if (!name) throw new Error("PLANT_NAME_REQUIRED");
+  if (c.plants.some((p) => p.name.trim().toLowerCase() === name.toLowerCase())) throw new Error(`PLANT_EXISTS:${name}`);
+  let code = input.plantCode?.trim().toUpperCase() ?? "";
+  if (code && c.plants.some((p) => p.code.toUpperCase() === code)) throw new Error(`PLANT_EXISTS:${code}`);
+  if (!code) { let n = c.plants.length + 1; while (c.plants.some((p) => p.code.toUpperCase() === `P${n}`)) n++; code = `P${n}`; }
+  const p = await prisma.plant.create({ data: { customerId: c.id, code, name, address: input.address?.trim() || null, accessNotes: input.accessNotes?.trim() || null } });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "PLANT_ADDED", target: `${c.code}/${code}`, detail: { name, address: p.address } } });
+  return p;
+}
+
 export async function addPlant(customerCode: string, p: z.input<typeof Plant>) {
   const c = await prisma.customer.findUniqueOrThrow({ where: { code: customerCode } });
   return prisma.plant.create({ data: { customerId: c.id, ...Plant.parse(p) } });

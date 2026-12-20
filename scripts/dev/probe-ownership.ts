@@ -91,6 +91,35 @@ async function main() {
     assert(po.status === 403 && po.body.error === `AGENT_NOT_YOUR_ORDER:${ob.no}`, "confirming the PO of another KAM's order is refused");
     const rb = await run("receive_batch", kA, {});
     assert(!/AGENT_NEEDS_PERSON/.test(JSON.stringify(rb.body)), `receive_batch is no longer sent back to a person (${rb.status} ${String(rb.body.error ?? "ran").slice(0, 60)})`);
+    console.log("6. 修改客户档案、新增工厂");
+    const was = await prisma.customer.findUniqueOrThrow({ where: { id: ca.id }, include: { plants: true } });
+    try {
+      const u = await run("update_customer", kA, { customer: ca.code, addressLocal: `ที่อยู่ทดสอบ ${stamp}`, phone: "038-000-000", notes: `probe ${stamp}` });
+      assert(u.status === 200 && u.body.result.changed.addressLocal?.[1] === `ที่อยู่ทดสอบ ${stamp}` && !("name" in u.body.result.changed), "update_customer changes what was sent and says what it was before");
+      const now = await prisma.customer.findUniqueOrThrow({ where: { id: ca.id } });
+      assert(now.name === was.name && now.taxId === was.taxId && now.phone === "038-000-000" && now.siliconId === A.id, "name, tax number and ownership are untouched");
+      assert((await prisma.auditLog.count({ where: { actorId: A.id, action: "CUSTOMER_UPDATED", target: ca.code } })) === 1, "audited under the bot");
+      const again = await run("update_customer", kA, { customer: ca.code, phone: "038-000-000" });
+      assert(again.status === 200 && again.body.result.nothingToChange === true, "the same again changes nothing");
+      const badTax = await run("update_customer", kA, { customer: ca.code, taxId: "1234567890123" });
+      assert(badTax.status === 400 && /TAX_ID_BAD/.test(badTax.body.error), "a Thai tax number that fails its check is refused (400)");
+      if (cb.taxId) { const dup = await run("update_customer", kA, { customer: ca.code, taxId: cb.taxId, branchCode: cb.branchCode ?? "00000" }); assert((dup.status === 409 && /CUSTOMER_EXISTS/.test(dup.body.error)) || (dup.status === 400 && /TAX_ID_BAD/.test(dup.body.error)), `another customer's tax number is refused (${dup.status} ${dup.body.error})`); }
+      { const { thaiTaxIdFrom } = await import("../../src/lib/supplier"); const good = thaiTaxIdFrom(`0105${stamp}00`.slice(0, 12)); await prisma.customer.update({ where: { id: cb.id }, data: { taxId: good, branchCode: "00000" } });
+        const dup2 = await run("update_customer", kA, { customer: ca.code, taxId: good, branchCode: "00000" }); await prisma.customer.update({ where: { id: cb.id }, data: { taxId: cb.taxId, branchCode: cb.branchCode } });
+        assert(dup2.status === 409 && /CUSTOMER_EXISTS/.test(dup2.body.error), "a valid tax number that is another customer's is refused (409)"); }
+      const other = await run("update_customer", kA, { customer: cb.code, phone: "x" });
+      assert(other.status === 403 && /CUSTOMER_NOT_YOURS/.test(other.body.error), "another KAM's customer cannot be changed");
+      const p1 = await run("add_plant", kA, { customer: ca.code, name: `TEST Plant ${stamp}`, address: "Rayong" });
+      assert(p1.status === 200 && /^P\d+$/.test(p1.body.result.plantCode) && !was.plants.some((p) => p.code === p1.body.result.plantCode), `add_plant gives the next free code (${p1.body.result?.plantCode ?? p1.body.error})`);
+      const p2 = await run("add_plant", kA, { customer: ca.code, name: `test plant ${stamp}` });
+      assert(p2.status === 409 && /PLANT_EXISTS/.test(p2.body.error), "the same plant name twice is refused (409)");
+      assert((await run("add_plant", kA, { customer: cb.code, name: "x" })).status === 403, "no plant on another KAM's customer");
+      const back = await run("get_customer", kA, { customer: ca.code });
+      assert(back.body.result.plants.some((p: { name: string; code: string }) => p.name === `TEST Plant ${stamp}` && p.code === p1.body.result.plantCode) && back.body.result.notes === `probe ${stamp}`, "get_customer reads the change and the new plant back");
+    } finally {
+      await prisma.plant.deleteMany({ where: { customerId: ca.id, name: `TEST Plant ${stamp}` } });
+      await prisma.customer.update({ where: { id: ca.id }, data: { addressLocal: was.addressLocal, phone: was.phone, notes: was.notes } });
+    }
     console.log("OWNERSHIP OK");
   } finally {
     await prisma.customer.update({ where: { id: ca.id }, data: { siliconId: null, salesId: ca.salesId, aliases: ca.aliases } });
