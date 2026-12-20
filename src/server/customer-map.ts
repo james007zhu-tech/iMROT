@@ -185,8 +185,10 @@ export async function mapData(me: Me, f: MapFilters = {}, now = new Date()) {
     const sup = await prisma.supplier.findMany({ where: { isPartner: true }, select: { code: true, name: true, lat: true, lng: true } });
     return sup.map((x) => ({ code: x.code ?? "", name: x.name, lat: x.lat, lng: x.lng, held: held.get(x.name) ?? 0 }));
   })() : [];
-  // on the board: the customers we have machines of, or work with right now
-  const shown = [...all.values()].filter((c) => c.machines + c.n.drives + c.n.waiting + c.n.inhouse + c.n.partner + c.n.done + c.unrepaired > 0).sort((a, b) => order(b) - order(a));
+  // on the board: the customers we have machines of, or work with right now — and every customer that has a point
+  // (朱总 2026-12-20 23:40: "将这些有坐标的客户都更新进看板"), also one we have no machine file of yet. A customer with
+  // neither a machine nor a point stays off, so the "no position" tray does not fill with 200 names.
+  const shown = [...all.values()].filter((c) => c.located !== "NONE" || c.machines + c.n.drives + c.n.waiting + c.n.inhouse + c.n.partner + c.n.done + c.unrepaired > 0).sort((a, b) => order(b) - order(a));
   return { type, totals, customers: shown, todo, partners,
     unlocated: shown.filter((c) => c.located === "NONE"), rough: shown.filter((c) => c.located !== "NONE" && c.hollow && !c.historical), historical: shown.filter((c) => c.historical) };
 }

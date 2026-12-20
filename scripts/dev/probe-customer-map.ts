@@ -127,7 +127,19 @@ async function main() {
     console.log("验收 34：经营概览的三个数");
     const avg = await metricById("avg_days_report_to_accept")!.run(prisma as never, {}, undefined), rev = await metricById("revenue_per_month")!.run(prisma as never, { months: 12 }, undefined);
     assert(avg.values[0] >= 0 && rev.unit === "THB", `报修到验收平均天数不再是负数（${avg.values[0]}）；每月开票收入用泰铢`);
-    console.log("CUSTOMER-MAP PROBE OK");
+    { // 有坐标的客户都上看板 (朱总 2026-12-20): a customer with a point and no machine file is on the board; one with neither is not
+    const mdX = await prisma.employee.findFirstOrThrow({ where: { role: "MD", active: true } });
+    const bare = await prisma.customer.findFirstOrThrow({ where: { assets: { none: {} }, serviceOrders: { none: {} }, lat: null, plants: { none: {} } }, orderBy: { code: "desc" } });
+    const off = await mapData(mdX, {});
+    assert(!off!.customers.some((c) => c.id === bare.id), "a customer with no machine and no point is not on the board");
+    await prisma.customer.update({ where: { id: bare.id }, data: { lat: 12.93, lng: 101.11, locationConfidence: "HIGH", locationSource: "probe" } });
+    try { const on = await mapData(mdX, {}); const c = on!.customers.find((x) => x.id === bare.id);
+      assert(c && c.located === "SITE" && c.machines === 0 && !c.historical, "given a point it is on the board, with no machines");
+      await prisma.customer.update({ where: { id: bare.id }, data: { locationConfidence: "HISTORICAL" } });
+      assert((await mapData(mdX, {}))!.customers.find((x) => x.id === bare.id)?.historical === true, "a reference point comes as historical (hidden until asked for)");
+    } finally { await prisma.customer.update({ where: { id: bare.id }, data: { lat: null, lng: null, locationConfidence: null, locationSource: null } }); }
+  }
+  console.log("CUSTOMER-MAP PROBE OK");
   } finally {
     await prisma.repairRoutingRule.deleteMany({});
     for (const r of before) await prisma.repairRoutingRule.create({ data: { assetType: r.assetType, mode: r.mode, supplierId: r.supplierId, updatedBy: r.updatedBy } });
