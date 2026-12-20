@@ -31,4 +31,9 @@ describe("客户地图 · 坐标", () => {
     expect(rows.map((r) => [r.cth, r.confidence, r.lat])).toEqual([["CTH1", "HIGH", 12.7], ["CTH2", "LOW", 13], ["CTH3", "NONE", null]]);
     expect(bad).toEqual([5, 6]);
   });
+  it("reads the EEC pack: sourced points, historical ones, plants of one customer; no_pin rows are left alone", () => {
+    const { rows, bad, skipped } = parseCoordsCsv('record_id,opth_customer_id,legal_name,site,province,estate,address_reference,latitude,longitude,coordinate_type,position_status,map_policy,priority_sector,opth_industry_raw,source_urls,note\nCTH1,CTH1,"A Co., Ltd.",OPTH,Rayong,,"7/1 Moo 4, X",,,,address_only,no_pin,,,http://x,\nCTH2,CTH2,B,OPTH,Rayong,,addr,12.96,101.10,company_published_poi,site_reference,site_layer,,,http://x,"two\nlines"\nCTH3,CTH3,C,OPTH,Rayong,,addr,12.86,101.07,historical_factory_registry,historical,review_layer_only,,,http://x,old\nCTH4-P2,CTH4,D,第2厂,Rayong,,addr,12.93,101.11,mapped_plant_site,site_reference,site_layer,,,http://x,');
+    expect(rows.map((r) => [r.cth, r.plant, r.confidence, r.lat])).toEqual([["CTH2", null, "HIGH", 12.96], ["CTH3", null, "HISTORICAL", 12.86], ["CTH4", "2", "HIGH", 12.93]]);
+    expect(bad).toEqual([]); expect(skipped).toBe(1);
+  });
 });

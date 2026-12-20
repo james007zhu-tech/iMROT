@@ -16,7 +16,7 @@ import { prisma } from "@/lib/db";
 import { hasRole } from "@/lib/caps";
 import { orderScope, ownCustomers } from "@/server/scope";
 import { audit } from "@/server/audit";
-import { isHollow, isShortMapLink, parseCoordsCsv, parseMapLink, provinceCentre, type LatLng } from "@/lib/geo";
+import { isHollow, isShortMapLink, parseCoordsCsv, parseMapLink, type LatLng } from "@/lib/geo";
 
 export const MAP_STATES = ["drives", "waiting", "inhouse", "partner", "done"] as const;
 export type MapState = (typeof MAP_STATES)[number];
@@ -125,64 +125,73 @@ export async function devices(me: Me, f: MapFilters = {}, now = new Date()): Pro
   const rank = { partner: 0, inhouse: 1, waiting: 2, done: 3 } as const, seen = new Set<string>();
   const now_ = out.filter((d) => d.state !== "done").sort((a, b) => rank[a.state] - rank[b.state]).filter((d) => (seen.has(d.assetCode) ? false : (seen.add(d.assetCode), true)));
   const all = [...now_, ...out.filter((d) => d.state === "done")];
-  return all.filter((d) => (!f.type || d.type === f.type) && (!f.site || d.site === f.site));
+  return all.filter((d) => (!f.type || d.type === f.type) && (!f.site || d.site === f.site || f.site === `cust:${d.customerId}`));
 }
 
-export type Site = { key: string; customerId: string; customerCode: string; customerName: string; plantName: string; sales: string | null; lat: number | null; lng: number | null; hollow: boolean; located: "SITE" | "CUSTOMER" | "PROVINCE" | "NONE"; confidence: string | null;
-  n: Record<MapState, number>; unrepaired: number; late: number; color: "grey" | "blue" | "orange" };
+export type Site = { key: string; customerId: string; plantCode: string; plantName: string; lat: number | null; lng: number | null; hollow: boolean; confidence: string | null;
+  n: Record<MapState, number>; unrepaired: number; late: number };
+/** 地图只到客户一层，点进去再下钻到分厂 (朱总 2026-12-20): one point per customer; its plants come with it. */
+export type MapCustomer = { key: string; id: string; code: string; name: string; nameLocal: string | null; address: string | null; taxId: string | null; sales: string | null; since: Date | null;
+  lat: number | null; lng: number | null; hollow: boolean; /** SITE = its own point · PLANT = the point of its first located plant · NONE = no point (never a centre of a province or an estate) */ located: "SITE" | "PLANT" | "NONE"; confidence: string | null; historical: boolean;
+  machines: number; plantCount: number; /** 1–10 for the ten customers with the most machines on file */ rank: number | null;
+  n: Record<MapState, number>; unrepaired: number; late: number; color: "grey" | "blue" | "orange"; plants: Site[] };
 
-/** The board: every site with its five numbers and where to draw it, the totals, what needs a hand, who is not located. */
+/** The board: every customer with its five numbers, its plants and where to draw it; the totals; what needs a hand; who is not located. */
 export async function mapData(me: Me, f: MapFilters = {}, now = new Date()) {
   if (!mayMap(me)) return null;
   const customer = await customersOf(me, f);
   const type = f.type || "VFD";
-  const [list, drives, customers, plants] = await Promise.all([
+  const [list, drives, machines, customers, plants] = await Promise.all([
     devices(me, { ...f, type: undefined, site: undefined }, now),
     prisma.asset.groupBy({ by: ["customerId", "plantId"], where: { type: type as never, status: "IN_SERVICE", customer }, _count: { _all: true } }),
-    prisma.customer.findMany({ where: customer, select: { id: true, code: true, name: true, addressEn: true, addressLocal: true, lat: true, lng: true, locationConfidence: true, sales: { select: { name: true } } } }),
-    prisma.plant.findMany({ where: { customer }, select: { id: true, customerId: true, name: true, lat: true, lng: true, locationConfidence: true } }),
+    prisma.asset.groupBy({ by: ["customerId"], where: { status: { not: "RETIRED" }, customer: await customersOf(me, {}) }, _count: { _all: true } }),
+    prisma.customer.findMany({ where: customer, select: { id: true, code: true, name: true, nameLocal: true, addressEn: true, addressLocal: true, taxId: true, createdAt: true, lat: true, lng: true, locationConfidence: true, sales: { select: { name: true } } } }),
+    prisma.plant.findMany({ where: { customer }, orderBy: { code: "asc" }, select: { id: true, customerId: true, code: true, name: true, lat: true, lng: true, locationConfidence: true } }),
   ]);
-  const cOf = new Map(customers.map((c) => [c.id, c])), pOf = new Map(plants.map((p) => [p.id, p]));
-  const sites = new Map<string, Site>();
-  const site = (customerId: string, plantId: string | null): Site | null => {
-    const c = cOf.get(customerId); if (!c) return null;
+  // 前十大客户: the ten with the most machines on file (no money on the map) — ranked over everyone the person may see, whatever the filters
+  const ranks = new Map(machines.filter((m) => m.customerId).sort((a, b) => b._count._all - a._count._all).slice(0, 10).map((m, i) => [m.customerId!, i + 1]));
+  const count = new Map(machines.map((m) => [m.customerId, m._count._all]));
+  const pOf = new Map(plants.map((p) => [p.id, p]));
+  const zero = (): Record<MapState, number> => ({ drives: 0, waiting: 0, inhouse: 0, partner: 0, done: 0 });
+  const all = new Map<string, MapCustomer>();
+  for (const c of customers) {
+    const own = c.lat != null && c.lng != null && c.locationConfidence !== "NONE";
+    const mine = plants.filter((p) => p.customerId === c.id), firstPlant = own ? undefined : mine.find((p) => p.lat != null && p.lng != null && p.locationConfidence !== "NONE");
+    const confidence = own ? c.locationConfidence : firstPlant?.locationConfidence ?? c.locationConfidence ?? null;
+    all.set(c.id, { key: `cust:${c.id}`, id: c.id, code: c.code, name: c.name, nameLocal: c.nameLocal, address: c.addressEn || c.addressLocal, taxId: c.taxId, sales: c.sales?.name ?? null, since: c.createdAt,
+      lat: own ? c.lat : firstPlant?.lat ?? null, lng: own ? c.lng : firstPlant?.lng ?? null, hollow: isHollow(confidence), located: own ? "SITE" : firstPlant ? "PLANT" : "NONE", confidence, historical: confidence === "HISTORICAL",
+      machines: count.get(c.id) ?? 0, plantCount: mine.length, rank: ranks.get(c.id) ?? null, n: zero(), unrepaired: 0, late: 0, color: "grey", plants: [] });
+  }
+  const site = (customerId: string, plantId: string | null): { c: MapCustomer; s: Site } | null => {
+    const c = all.get(customerId); if (!c) return null;
     const p = plantId ? pOf.get(plantId) : undefined, key = p ? p.id : `c:${c.id}`;
-    let s = sites.get(key);
-    if (!s) {
-      const own = p && p.lat != null && p.lng != null && p.locationConfidence !== "NONE", cus = c.lat != null && c.lng != null && c.locationConfidence !== "NONE";
-      const prov = !own && !cus ? provinceCentre(c.addressLocal) ?? provinceCentre(c.addressEn) : null;
-      const pt: LatLng | null = own ? { lat: p!.lat!, lng: p!.lng! } : cus ? { lat: c.lat!, lng: c.lng! } : prov;
-      const confidence = own ? p!.locationConfidence : cus ? c.locationConfidence : prov ? "PROVINCE" : c.locationConfidence;
-      s = { key, customerId: c.id, customerCode: c.code, customerName: c.name, plantName: p?.name ?? "", sales: c.sales?.name ?? null, lat: pt?.lat ?? null, lng: pt?.lng ?? null, hollow: isHollow(confidence), located: own ? "SITE" : cus ? "CUSTOMER" : prov ? "PROVINCE" : "NONE", confidence: confidence ?? null,
-        n: { drives: 0, waiting: 0, inhouse: 0, partner: 0, done: 0 }, unrepaired: 0, late: 0, color: "grey" };
-      sites.set(key, s);
-    }
-    return s;
+    let s = c.plants.find((x) => x.key === key);
+    if (!s) { const has = !!p && p.lat != null && p.lng != null && p.locationConfidence !== "NONE";
+      s = { key, customerId: c.id, plantCode: p?.code ?? "", plantName: p?.name ?? "", lat: has ? p!.lat : null, lng: has ? p!.lng : null, hollow: isHollow(p?.locationConfidence), confidence: p?.locationConfidence ?? null, n: zero(), unrepaired: 0, late: 0 }; c.plants.push(s); }
+    return { c, s };
   };
-  for (const g of drives) if (g.customerId) { const s = site(g.customerId, g.plantId); if (s) s.n.drives += g._count._all; }
+  for (const g of drives) if (g.customerId) { const x = site(g.customerId, g.plantId); if (x) { x.s.n.drives += g._count._all; x.c.n.drives += g._count._all; } }
   for (const d of list) {
     if (f.type && d.type !== f.type) continue;
-    const s = site(d.customerId, d.site.startsWith("c:") ? null : d.site); if (!s) continue;
-    if (d.state === "done") { if (d.unrepaired) s.unrepaired++; else s.n.done++; } else { s.n[d.state]++; if (d.late) s.late++; }
+    const x = site(d.customerId, d.site.startsWith("c:") ? null : d.site); if (!x) continue;
+    for (const t of [x.c, x.s]) { if (d.state === "done") { if (d.unrepaired) t.unrepaired++; else t.n.done++; } else { t.n[d.state]++; if (d.late) t.late++; } }
   }
-  const all = [...sites.values()];
-  for (const s of all) { const busy = s.n.waiting + s.n.inhouse + s.n.partner; s.color = s.late ? "orange" : busy ? "blue" : "grey"; }
-  const totals = { drives: 0, waiting: 0, inhouse: 0, partner: 0, done: 0 } as Record<MapState, number>;
-  for (const s of all) for (const k of MAP_STATES) totals[k] += s.n[k];
-  const order = (s: Site) => s.late * 1000 + (s.n.waiting + s.n.inhouse + s.n.partner) * 10 + Math.min(9, s.n.drives / 100);
-  const todo = list.filter((d) => d.state !== "done" && d.late && (!f.type || d.type === f.type)).sort((a, b) => (a.state === b.state ? b.days - a.days : ({ partner: 0, inhouse: 1, waiting: 2 } as Record<string, number>)[a.state] - ({ partner: 0, inhouse: 1, waiting: 2 } as Record<string, number>)[b.state]));
+  for (const c of all.values()) { const busy = c.n.waiting + c.n.inhouse + c.n.partner; c.color = c.late ? "orange" : busy ? "blue" : "grey"; c.plants.sort((a, b) => (a.plantCode || "~").localeCompare(b.plantCode || "~")); }
+  const totals = zero();
+  for (const c of all.values()) for (const k of MAP_STATES) totals[k] += c.n[k];
+  const order = (c: MapCustomer) => c.late * 1e6 + (c.n.waiting + c.n.inhouse + c.n.partner) * 1e4 + (c.rank ? 11 - c.rank : 0) * 100 + Math.min(99, c.machines / 100);
+  const rankOf = { partner: 0, inhouse: 1, waiting: 2 } as Record<string, number>;
+  const todo = list.filter((d) => d.state !== "done" && d.late && (!f.type || d.type === f.type)).sort((a, b) => (a.state === b.state ? b.days - a.days : rankOf[a.state] - rankOf[b.state]));
   // partners: where they are and how many machines of ours they hold (the MD and purchasing only)
   const partners = mayPartnerLayer(me) ? await (async () => {
     const held = new Map<string, number>(); for (const d of list) if (d.state === "partner") held.set(d.holder, (held.get(d.holder) ?? 0) + 1);
     const sup = await prisma.supplier.findMany({ where: { isPartner: true }, select: { code: true, name: true, lat: true, lng: true } });
     return sup.map((x) => ({ code: x.code ?? "", name: x.name, lat: x.lat, lng: x.lng, held: held.get(x.name) ?? 0 }));
   })() : [];
-  const withWork = all.filter((s) => s.n.drives + s.n.waiting + s.n.inhouse + s.n.partner + s.n.done + s.unrepaired > 0);
-  return {
-    type, totals, sites: withWork.sort((a, b) => order(b) - order(a)), todo, partners,
-    unlocated: withWork.filter((s) => s.located === "NONE").sort((a, b) => order(b) - order(a)),
-    rough: withWork.filter((s) => s.located !== "NONE" && s.hollow).sort((a, b) => order(b) - order(a)),
-  };
+  // on the board: the customers we have machines of, or work with right now
+  const shown = [...all.values()].filter((c) => c.machines + c.n.drives + c.n.waiting + c.n.inhouse + c.n.partner + c.n.done + c.unrepaired > 0).sort((a, b) => order(b) - order(a));
+  return { type, totals, customers: shown, todo, partners,
+    unlocated: shown.filter((c) => c.located === "NONE"), rough: shown.filter((c) => c.located !== "NONE" && c.hollow && !c.historical), historical: shown.filter((c) => c.historical) };
 }
 
 /** A pasted map link → the point. A short link is followed (to the map service only — nothing of ours goes with it). */
@@ -217,19 +226,35 @@ export async function setLocation(input: { actorCode: string; kind: "PLANT" | "C
 }
 
 /** The coordinates table (cth, lat, lng, source, confidence): written to the customers it names. A point a person confirmed is never overwritten. MD only. */
+
+/**
+ * The coordinates table (ours, or the EEC 交接包's 01 file — lib/geo parseCoordsCsv): written to the customers it names,
+ * and to a plant where a row is one plant of a customer (matched by the plant's number: P2 ↔ plant code P2 / 二厂).
+ * A point a person confirmed is never overwritten. A row without coordinates places nothing. MD only.
+ */
 export async function importCoords(input: { actorCode: string; csv: string }) {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (!hasRole(actor, "MD")) throw new Error("MD_ONLY");
-  const { rows, bad } = parseCoordsCsv(input.csv);
+  const { rows, bad, skipped } = parseCoordsCsv(input.csv);
   if (bad.length) throw new Error(`COORDS_CSV_ROWS:${bad.slice(0, 20).join("、")}`);
   if (!rows.length) throw new Error("COORDS_CSV_EMPTY");
-  const known = new Map((await prisma.customer.findMany({ where: { code: { in: rows.map((r) => r.cth) } }, select: { id: true, code: true, locationConfidence: true } })).map((c) => [c.code, c]));
-  const unknown = rows.filter((r) => !known.has(r.cth)).map((r) => r.cth), kept: string[] = [];
-  let written = 0;
+  const known = new Map((await prisma.customer.findMany({ where: { code: { in: rows.map((r) => r.cth) } }, select: { id: true, code: true, locationConfidence: true, plants: { select: { id: true, code: true, name: true, locationConfidence: true } } } })).map((c) => [c.code, c]));
+  const unknown = [...new Set(rows.filter((r) => !known.has(r.cth)).map((r) => r.cth))], kept: string[] = [], noPlant: string[] = [];
+  const CN = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+  let written = 0, plantsWritten = 0;
   await prisma.$transaction(async (tx) => {
-    for (const r of rows) { const c = known.get(r.cth); if (!c) continue; if (c.locationConfidence === "CONFIRMED") { kept.push(r.cth); continue; }
-      await tx.customer.update({ where: { id: c.id }, data: { lat: r.lat, lng: r.lng, locationSource: r.source, locationConfidence: r.confidence } }); written++; }
-    await audit(actor.id, "COORDS_IMPORTED", "customer-map", { rows: rows.length, written, unknown, kept }, tx);
+    for (const r of rows) { const c = known.get(r.cth); if (!c) continue;
+      const data = { lat: r.lat, lng: r.lng, locationSource: r.source, locationConfidence: r.confidence };
+      if (r.plant) {
+        const n = /^\d+$/.test(r.plant) ? Number(r.plant) : NaN;
+        const p = c.plants.find((x) => x.code.toUpperCase() === `P${r.plant}`.toUpperCase() || x.code === r.plant) ?? (n >= 1 && n <= 9 ? c.plants.find((x) => x.name.includes(`${CN[n]}厂`) || x.name.includes(`${CN[n]}分厂`) || x.name.includes(`第${n}厂`)) : undefined);
+        if (!p) { noPlant.push(`${r.cth}/${r.plant}`); continue; }
+        if (p.locationConfidence === "CONFIRMED") { kept.push(`${r.cth}/${p.code}`); continue; }
+        await tx.plant.update({ where: { id: p.id }, data }); plantsWritten++; continue;
+      }
+      if (c.locationConfidence === "CONFIRMED") { kept.push(r.cth); continue; }
+      await tx.customer.update({ where: { id: c.id }, data }); written++; }
+    await audit(actor.id, "COORDS_IMPORTED", "customer-map", { rows: rows.length, written, plantsWritten, skipped, unknown, kept, noPlant }, tx);
   });
-  return { written, unknown, kept };
+  return { written, plantsWritten, skipped, unknown, kept, noPlant };
 }

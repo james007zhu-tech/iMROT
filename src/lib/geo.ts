@@ -51,9 +51,10 @@ export function provinceCentre(address: string | null | undefined): (LatLng & { 
 }
 
 /** HIGH / MEDIUM / CONFIRMED are drawn solid; LOW and a province centre hollow; NONE not at all. */
-export const CONFIDENCES = ["HIGH", "MEDIUM", "LOW", "NONE", "CONFIRMED"] as const;
-export const confidenceOf = (v: string | null | undefined): (typeof CONFIDENCES)[number] | null => { const t = (v ?? "").trim().toUpperCase(); const map: Record<string, (typeof CONFIDENCES)[number]> = { 高: "HIGH", HIGH: "HIGH", 中: "MEDIUM", MEDIUM: "MEDIUM", 低: "LOW", LOW: "LOW", 无: "NONE", NONE: "NONE", 人工确认: "CONFIRMED", CONFIRMED: "CONFIRMED" }; return map[t] ?? null; };
-export const isHollow = (confidence: string | null | undefined) => confidence === "LOW" || confidence === "PROVINCE";
+export const CONFIDENCES = ["HIGH", "MEDIUM", "LOW", "NONE", "CONFIRMED", "HISTORICAL"] as const;
+export const confidenceOf = (v: string | null | undefined): (typeof CONFIDENCES)[number] | null => { const t = (v ?? "").trim().toUpperCase(); const map: Record<string, (typeof CONFIDENCES)[number]> = { 高: "HIGH", HIGH: "HIGH", 中: "MEDIUM", MEDIUM: "MEDIUM", 低: "LOW", LOW: "LOW", 无: "NONE", NONE: "NONE", 人工确认: "CONFIRMED", CONFIRMED: "CONFIRMED", 历史: "HISTORICAL", HISTORICAL: "HISTORICAL", SITE_LAYER: "HIGH", REVIEW_LAYER_ONLY: "HISTORICAL", NO_PIN: "NONE" }; return map[t] ?? null; };
+/** LOW and HISTORICAL (an old registry coordinate, to be checked — shown only when asked for) are drawn hollow. */
+export const isHollow = (confidence: string | null | undefined) => confidence === "LOW" || confidence === "HISTORICAL";
 
 /** Web Mercator: a point in "world pixels" at a zoom (256-pixel tiles). */
 export function project(p: LatLng, zoom: number): { x: number; y: number } {
@@ -74,20 +75,33 @@ export function fitView(points: LatLng[], w: number, h: number, max = 13): { cen
   return { centre, zoom: 3 };
 }
 
-/** The rows of the coordinates table (cth, lat, lng, source, confidence, note …), read from CSV text. */
-export function parseCoordsCsv(text: string): { rows: { cth: string; lat: number | null; lng: number | null; source: string | null; confidence: (typeof CONFIDENCES)[number] }[]; bad: number[] } {
-  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
+/**
+ * The rows of a coordinates table, read from CSV text. Two layouts are understood:
+ *   ours        cth, lat, lng, source, confidence (高 / 中 / 低 / 无), note
+ *   EEC 交接包   record_id, opth_customer_id, site, latitude, longitude, coordinate_type, map_policy, note — site_layer is a
+ *               sourced plant / company reference (HIGH), review_layer_only an old registry coordinate (HISTORICAL: off the
+ *               map unless asked for), no_pin carries no point and is left alone. A record whose id is not the customer's
+ *               own (…-P2) is one plant of it: `plant` holds the plant number.
+ * An empty coordinate is missing — never 0, never a centre of anything.
+ */
+export type CoordRow = { cth: string; plant: string | null; lat: number | null; lng: number | null; source: string | null; confidence: (typeof CONFIDENCES)[number] };
+export function parseCoordsCsv(text: string): { rows: CoordRow[]; bad: number[]; skipped: number } {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
+  // quoted cells may hold line breaks: rows are split on the breaks outside quotes
+  const recs: string[] = []; { let cur = "", q = false; for (const l of lines) { cur = cur ? `${cur}\n${l}` : l; for (const ch of l) if (ch === '"') q = !q; if (!q) { if (cur.trim()) recs.push(cur); cur = ""; } } if (cur.trim()) recs.push(cur); }
   const cells = (l: string) => { const out: string[] = []; let cur = "", q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ",") { out.push(cur.trim()); cur = ""; } else cur += ch; } out.push(cur.trim()); return out; };
-  if (!lines.length) return { rows: [], bad: [] };
-  const head = cells(lines[0]).map((h) => h.toLowerCase()), at = (n: string) => head.indexOf(n);
-  const c = { cth: at("cth"), lat: at("lat"), lng: at("lng"), source: at("source"), confidence: at("confidence"), note: at("note") };
-  if (c.cth < 0 || c.lat < 0 || c.lng < 0) return { rows: [], bad: [1] };
-  const rows: ReturnType<typeof parseCoordsCsv>["rows"] = [], bad: number[] = [];
-  lines.slice(1).forEach((l, i) => {
+  if (!recs.length) return { rows: [], bad: [], skipped: 0 };
+  const head = cells(recs[0]).map((h) => h.toLowerCase()), at = (...n: string[]) => n.map((x) => head.indexOf(x)).find((i) => i >= 0) ?? -1;
+  const c = { cth: at("opth_customer_id", "cth"), rec: at("record_id"), site: at("site"), lat: at("latitude", "lat"), lng: at("longitude", "lng"), source: at("coordinate_type", "source"), confidence: at("map_policy", "confidence"), note: at("note") };
+  if (c.cth < 0 || c.lat < 0 || c.lng < 0) return { rows: [], bad: [1], skipped: 0 };
+  const rows: CoordRow[] = [], bad: number[] = []; let skipped = 0;
+  recs.slice(1).forEach((l, i) => {
     const v = cells(l), cth = v[c.cth], conf = c.confidence >= 0 ? confidenceOf(v[c.confidence]) : "MEDIUM";
-    const has = v[c.lat] !== "" && v[c.lng] !== "", p = has ? ok(Number(v[c.lat]), Number(v[c.lng])) : null;
+    const has = (v[c.lat] ?? "") !== "" && (v[c.lng] ?? "") !== "", p = has ? ok(Number(v[c.lat]), Number(v[c.lng])) : null;
+    if (c.rec >= 0 && conf === "NONE") { skipped++; return; } // the pack's no_pin rows: nothing to write
     if (!cth || !conf || (has && !p) || (!has && conf !== "NONE")) { bad.push(i + 2); return; }
-    rows.push({ cth, lat: conf === "NONE" ? null : p!.lat, lng: conf === "NONE" ? null : p!.lng, source: [c.source >= 0 ? v[c.source] : "", c.note >= 0 ? v[c.note] : ""].filter(Boolean).join(" · ").slice(0, 300) || null, confidence: conf });
+    const rec = c.rec >= 0 ? v[c.rec] : cth, plant = rec !== cth ? (/-P(\w+)$/i.exec(rec)?.[1] ?? (c.site >= 0 ? v[c.site] : rec)) : null;
+    rows.push({ cth, plant, lat: conf === "NONE" ? null : p!.lat, lng: conf === "NONE" ? null : p!.lng, source: [c.source >= 0 ? v[c.source] : "", c.note >= 0 ? v[c.note] : ""].filter(Boolean).join(" · ").slice(0, 300) || null, confidence: conf });
   });
-  return { rows, bad };
+  return { rows, bad, skipped };
 }
