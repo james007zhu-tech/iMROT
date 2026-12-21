@@ -173,6 +173,31 @@ const TOOLS: ActionTool[] = [
     run: async (i, ctx) => { const no = str(i.no)!; const files = supplierFiles(i.files).map((f) => ({ ...f, kind: "PO" })); await confirmCustomerPo({ no, actorCode: ctx.employeeCode, customerRef: str(i.customerRef), poLines: await poLinesFromQuote(no), note: str(i.note), attachments: files.length ? files : undefined }); return { ok: true, summary: `${no}: PO ${str(i.customerRef) ?? ""} confirmed, work started${files.length ? ` + ${files.length} file(s)` : ""}`, href: `/service-orders/${no}` }; } },
   { name: "request_supplier_quotes", tier: "auto", description: "Send what the shelf cannot cover on an order out for supplier quotes (PRTH).", input_schema: obj({ no: S }, ["no"]),
     run: async (i, ctx) => { const pr = await autoInquiryForOrder(str(i.no)!, ctx.employeeCode); return pr ? { ok: true, summary: `${pr} for ${str(i.no)}`, href: `/purchasing/inquiries/${pr}` } : { ok: true, summary: `${str(i.no)}: nothing short, or an inquiry is already open`, href: `/service-orders/${str(i.no)}` }; } },
+  // 硅基员工反馈 2026-12-21 15:49: 转合作维修被 ROUTE_PARTNER_NEEDS_PHOTO 挡住，接口里没有把图挂到设备上的办法
+  { name: "add_machine_photos", tier: "auto", description: "Put photos on a machine (ATH…): kind = NAMEPLATE (铭牌) | OVERVIEW (整机) | LOCATION (安装位置) | OTHER; files = [{name, url}] as answered by POST /api/agent/v1/files (photos or videos). They go on the machine's file and — when the machine was taken in on an ERTH that is still open — on that ERTH as the machine's own photos, which is what a partner-repair route (ROUTE_PARTNER_NEEDS_PHOTO) and the hand-over to the partner need. Call it once per kind. Photos are only added, never removed; one already there is not added twice.", input_schema: obj({ assetCode: S, kind: { type: "string", enum: ["NAMEPLATE", "OVERVIEW", "LOCATION", "OTHER"] }, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["assetCode", "kind", "files"]),
+    run: async (i, ctx) => {
+      const code = str(i.assetCode)!.toUpperCase(), kind = str(i.kind) ?? "", files = supplierFiles(i.files);
+      if (!files.length) throw new Error("PHOTO_NEEDS_FILE");
+      const { mediaKind } = await import("@/lib/uploads");
+      if (files.some((f) => !/^\/api\/uploads\/[A-Za-z0-9._-]+$/.test(f.url) || mediaKind(f.url) === "file")) throw new Error("PHOTO_NOT_A_PICTURE"); // an uploaded photo or video of this system, nothing else
+      const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode }, select: { id: true, role: true, extraRoles: true, kind: true } });
+      const { assetScope } = await import("@/server/scope");
+      const a = await prisma.asset.findFirst({ where: { AND: [{ code }, await assetScope(me as never)] }, select: { id: true, code: true } });
+      if (!a) throw new Error(`AGENT_NOT_YOUR_MACHINE:${code}`); // the same answer for a machine that does not exist
+      const { addAssetPhotos, assetShots } = await import("@/server/asset-first");
+      const onFile = await addAssetPhotos({ assetCode: a.code, actorCode: ctx.employeeCode, kind, files }).catch((e) => { if ((e as Error).message === "PHOTO_NEEDS_FILE") return 0; throw e; }); // all of them already on the file: fine, the ERTH may still need them
+      // the ERTH it came in on (the latest), while that note can still be changed
+      const ev = await prisma.assetEvent.findFirst({ where: { assetId: a.id, type: "RECEIVED_WORKSHOP", sourceDocNo: { startsWith: "ER" } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } });
+      let onErth = 0, erNote = "";
+      if (ev?.sourceDocNo) {
+        const { addReceivingPhotos } = await import("@/server/amend");
+        try { onErth = await addReceivingPhotos({ no: ev.sourceDocNo, actorCode: ctx.employeeCode, assetCode: a.code, files: files.map((f) => ({ ...f, kind })) }); erNote = ` · ${ev.sourceDocNo}: +${onErth}`; }
+        catch (e) { const c = (e as Error).message.split(":")[0]; if (c !== "REPORT_LOCKED") throw e; erNote = ` · ${ev.sourceDocNo} is closed, not changed`; }
+      }
+      const row = await prisma.asset.findUniqueOrThrow({ where: { id: a.id }, select: { photos: true, configuration: true, nameplatePhoto: true } });
+      const shots = assetShots(row), n = (k: string) => shots.filter((x) => x.kind === k).length;
+      return { ok: true, summary: `${a.code}: +${onFile} ${kind} on the file (now NAMEPLATE ${n("NAMEPLATE")}, OVERVIEW ${n("OVERVIEW")}, LOCATION ${n("LOCATION")})${erNote}`, href: `/assets/${a.code}` };
+    } },
   // 硅基员工反馈 2026-12-21: 合作维修单的 PRTH 接口里建不了 (request_supplier_quotes 只管缺料). One PRTH, one partner — the same createSubcontractInquiry the order's page uses.
   { name: "request_partner_quote", tier: "auto", description: "合作维修: write the inquiry (PRTH) of a PARTNER_REPAIR order for ONE partner — the partner sees it in its portal at once and quotes there. no = the order (QTTH…), supplier = the partner's code (STH…, a supplier marked 合作维修 partner). One line per machine is written by the system (make, model, S/N, symptom, our findings) — never the customer. note is shown to the partner: it must not name the customer, the plant or a contact. An inquiry already open for the same partner is returned as it is; one open without a partner takes this partner; one open for another partner is refused.", input_schema: obj({ no: S, supplier: S, neededBy: { type: "string", description: "YYYY-MM-DD" }, note: S }, ["no", "supplier"]),
     run: async (i, ctx) => {

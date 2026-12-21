@@ -164,6 +164,27 @@ export async function amendReceiving(input: {
   });
 }
 
+/**
+ * Photos added to ONE machine of an ERTH as its own (硅基员工反馈 2026-12-21: a partner-repair route was held for photos and
+ * a bot had no way to put them on). Only adds — nothing else on the note is touched, a photo already there is not
+ * added twice. The same gate as amending the note (MD, engineer, sales; while its order is open).
+ */
+export async function addReceivingPhotos(input: { no: string; actorCode: string; assetCode: string; files: Att[] }) {
+  const doc = await prisma.document.findUniqueOrThrow({ where: { no: input.no }, include: { serviceOrder: { select: { id: true, no: true, status: true, lockedAt: true } } } });
+  if (doc.type !== "ER" || doc.voidedAt) throw new Error(`REPORT_LOCKED:${input.no}`);
+  const actor = await gate(input.actorCode, "ER", doc.no, doc.serviceOrder);
+  const ev = await prisma.assetEvent.findFirst({ where: { sourceDocNo: doc.no, type: "RECEIVED_WORKSHOP", asset: { code: input.assetCode } } });
+  if (!ev) throw new Error(`ASSET_NOT_ON_ERTH:${input.assetCode}`);
+  const had = (ev.attachments as (Att & { own?: boolean })[] | null) ?? [];
+  const fresh = input.files.filter((f) => /^\/api\/uploads\/[A-Za-z0-9._-]+$/.test(f.url) && !had.some((x) => x.url === f.url && x.own)).map((f) => ({ name: f.name, url: f.url, kind: f.kind ?? "ER_PHOTO", own: true }));
+  if (!fresh.length) return 0;
+  await prisma.$transaction(async (tx) => {
+    await tx.assetEvent.update({ where: { id: ev.id }, data: { attachments: [...had, ...fresh] as unknown as Prisma.InputJsonValue, payload: { ...((ev.payload as object | null) ?? {}), amendedAt: new Date() } as unknown as Prisma.InputJsonValue } });
+    await audit(actor.id, "REPORT_AMENDED", doc.no, { order: doc.serviceOrder?.no, changed: { [`${input.assetCode}.photos`]: [null, fresh.length] } } as Record<string, unknown>, tx);
+  });
+  return fresh.length;
+}
+
 /** What the form of an issued report may do for this person: change it, or only show it — and why. */
 export async function editState(me: Parameters<typeof hasRole>[0], type: string, order: OrderLock): Promise<{ editable: boolean; why: "reportAmendNote" | "reportLocked" | "reportViewOnly" }> {
   const open = await reportsOpen(order);
