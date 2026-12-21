@@ -173,6 +173,34 @@ const TOOLS: ActionTool[] = [
     run: async (i, ctx) => { const no = str(i.no)!; const files = supplierFiles(i.files).map((f) => ({ ...f, kind: "PO" })); await confirmCustomerPo({ no, actorCode: ctx.employeeCode, customerRef: str(i.customerRef), poLines: await poLinesFromQuote(no), note: str(i.note), attachments: files.length ? files : undefined }); return { ok: true, summary: `${no}: PO ${str(i.customerRef) ?? ""} confirmed, work started${files.length ? ` + ${files.length} file(s)` : ""}`, href: `/service-orders/${no}` }; } },
   { name: "request_supplier_quotes", tier: "auto", description: "Send what the shelf cannot cover on an order out for supplier quotes (PRTH).", input_schema: obj({ no: S }, ["no"]),
     run: async (i, ctx) => { const pr = await autoInquiryForOrder(str(i.no)!, ctx.employeeCode); return pr ? { ok: true, summary: `${pr} for ${str(i.no)}`, href: `/purchasing/inquiries/${pr}` } : { ok: true, summary: `${str(i.no)}: nothing short, or an inquiry is already open`, href: `/service-orders/${str(i.no)}` }; } },
+  // 硅基员工反馈 2026-12-21: 合作维修单的 PRTH 接口里建不了 (request_supplier_quotes 只管缺料). One PRTH, one partner — the same createSubcontractInquiry the order's page uses.
+  { name: "request_partner_quote", tier: "auto", description: "合作维修: write the inquiry (PRTH) of a PARTNER_REPAIR order for ONE partner — the partner sees it in its portal at once and quotes there. no = the order (QTTH…), supplier = the partner's code (STH…, a supplier marked 合作维修 partner). One line per machine is written by the system (make, model, S/N, symptom, our findings) — never the customer. note is shown to the partner: it must not name the customer, the plant or a contact. An inquiry already open for the same partner is returned as it is; one open without a partner takes this partner; one open for another partner is refused.", input_schema: obj({ no: S, supplier: S, neededBy: { type: "string", description: "YYYY-MM-DD" }, note: S }, ["no", "supplier"]),
+    run: async (i, ctx) => {
+      const no = str(i.no)!, code = str(i.supplier)!.toUpperCase(), note = str(i.note);
+      const partner = await prisma.supplier.findFirst({ where: { code }, select: { id: true, code: true, name: true, isPartner: true, active: true } });
+      if (!partner || !partner.active) throw new Error(`SUPPLIER_NOT_FOUND:${code}`);
+      if (!partner.isPartner) throw new Error(`NOT_A_PARTNER:${code}`);
+      const order = await prisma.serviceOrder.findUnique({ where: { no }, select: { id: true, mode: true, customer: { select: { name: true, nameLocal: true, shortName: true, aliases: true, contacts: { select: { name: true } }, plants: { select: { name: true } } } } } });
+      if (!order) throw new Error(`ORDER_NOT_FOUND:${no}`);
+      if (order.mode !== "PARTNER_REPAIR") throw new Error(`NOT_PARTNER_ORDER:${no}`);
+      if (note) { // 询价不得带任何客户信息 — the partner reads this note
+        const c = order.customer, words = [c.name, c.nameLocal, c.shortName, ...c.aliases, ...c.contacts.map((x) => x.name), ...c.plants.map((x) => x.name)].map((w) => (w ?? "").trim().toLowerCase()).filter((w) => w.length >= 2);
+        if (words.some((w) => note.toLowerCase().includes(w))) throw new Error("PARTNER_NOTE_NAMES_CUSTOMER");
+      }
+      const neededBy = str(i.neededBy) ? new Date(`${str(i.neededBy)}T00:00:00+07:00`) : undefined;
+      if (neededBy && Number.isNaN(neededBy.getTime())) throw new Error("BAD_DATE:neededBy");
+      const open = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: order.id, kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] } }, select: { id: true, no: true, supplierId: true } });
+      if (open?.supplierId && open.supplierId !== partner.id) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`); // a machine is in one pair of hands
+      if (open?.supplierId) return { ok: true, summary: `${open.no} is already open for ${partner.code} on ${no}`, href: `/purchasing/inquiries/${open.no}` };
+      if (open) { // written before a partner was chosen: it becomes this partner's
+        const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode }, select: { id: true } });
+        await prisma.purchaseInquiry.update({ where: { id: open.id }, data: { supplierId: partner.id } });
+        await audit(me.id, "PARTNER_INQUIRY_ASSIGNED", open.no, { order: no, supplier: partner.code });
+        return { ok: true, summary: `${open.no} on ${no} now goes to ${partner.code}`, href: `/purchasing/inquiries/${open.no}` };
+      }
+      const inq = await (await import("@/server/srm")).createSubcontractInquiry({ no, actorCode: ctx.employeeCode, supplierId: partner.id, neededBy, note });
+      return { ok: true, summary: `${inq.no} for ${no} → ${partner.code} (${inq.kind})`, href: `/purchasing/inquiries/${inq.no}` };
+    } },
   { name: "issue_delivery", tier: "auto", description: "Issue the delivery note (DNTH) for everything still due on an order.", input_schema: obj({ no: S, deliverOn: { type: "string", description: "YYYY-MM-DD, default today" }, remark: S }, ["no"]),
     run: async (i, ctx) => {
       const no = str(i.no)!;
