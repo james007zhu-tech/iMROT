@@ -191,6 +191,48 @@ export async function createServiceOrder(input: z.input<typeof CreateServiceOrde
   return created;
 }
 
+/**
+ * 在已有 QTTH 下新增设备 (朱总 2026-12-22: "允许在发票提交以前，在 QTTH 下新增设备。硅基和碳基员工均可。") — machines that came
+ * in after the order was opened used to get an order of their own (two duplicate QTTH that morning). Until the order
+ * has an invoice, a machine of the same customer that stands on no other open order is put on it: what it was received
+ * with or inspected for (ERTH, INTH) comes along, exactly as when an order is opened. MD, Sales, engineers — a person
+ * or a 硅基员工 — within the orders they may open. Nothing is ever taken off an order here.
+ */
+export async function addMachinesToOrder(input: { no: string; actorCode: string; assetCodes: string[] }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "SALES", "ENGINEER")) throw new Error("NO_PERMISSION");
+  const order = await prisma.serviceOrder.findUnique({ where: { no: input.no }, include: { assets: { select: { assetId: true } }, invoices: { where: { cancelledAt: null }, select: { no: true } }, taxInvoices: { where: { voidedAt: null }, select: { no: true } } } });
+  if (!order) throw new Error(`ORDER_NOT_FOUND:${input.no}`);
+  if (!(await mayOpenOrder(actor, order.id))) throw new Error("NO_PERMISSION");
+  if (!modeNeedsAsset(order.mode)) throw new Error(`ORDER_TAKES_NO_MACHINES:${order.no}`);
+  if (["CLOSED", "CANCELLED", "DECLINED"].includes(order.status) || order.lockedAt) throw new Error(`ORDER_CLOSED:${order.no}`);
+  const billed = order.invoices[0]?.no ?? order.taxInvoices[0]?.no;
+  if (billed || order.status === "INVOICED") throw new Error(`ORDER_ALREADY_INVOICED:${billed ?? order.no}`);
+  const codes = [...new Set(input.assetCodes.map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  if (!codes.length) throw new Error("ORDER_NEEDS_MACHINE");
+  const { assetScope } = await import("@/server/scope");
+  const assets = await prisma.asset.findMany({ where: { AND: [{ code: { in: codes } }, await assetScope(actor)] }, select: { id: true, code: true, customerId: true } });
+  for (const c of codes) if (!assets.some((a) => a.code === c)) throw new Error(`ASSET_NOT_FOUND:${c}`);
+  const { openOrderFor } = await import("@/server/asset-first");
+  const fresh: typeof assets = [];
+  for (const a of assets) {
+    if (order.assets.some((x) => x.assetId === a.id)) continue; // already on it: nothing to do
+    if (a.customerId !== order.customerId) throw new Error(`ASSET_OTHER_CUSTOMER:${a.code}`);
+    const other = await openOrderFor(prisma, a.id);
+    if (other) throw new Error(`ASSET_ON_OPEN_ORDER:${a.code}:${other.no}`); // a machine is in one order at a time
+    fresh.push(a);
+  }
+  if (!fresh.length) return { order: order.no, added: [] as string[], adopted: [] as string[] };
+  const adopted = await prisma.$transaction(async (tx) => {
+    for (const a of fresh) await tx.serviceOrderAsset.create({ data: { serviceOrderId: order.id, assetId: a.id, isPrimary: false } });
+    const got = await adoptLooseDocs(tx, order, fresh.map((a) => a.id));
+    for (const a of fresh) await tx.assetEvent.create({ data: { assetId: a.id, type: "SERVICE_REQUESTED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: order.no, summary: `Added to ${order.no}`, payload: { mode: order.mode, kind: order.kind, added: true } as Prisma.InputJsonValue } });
+    await tx.auditLog.create({ data: { actorId: actor.id, action: "ORDER_MACHINE_ADDED", target: order.no, detail: { machines: fresh.map((a) => a.code) } } });
+    return got;
+  });
+  return { order: order.no, added: fresh.map((a) => a.code), adopted: adopted.nos };
+}
+
 export async function advanceServiceOrder(no: string, to: ServiceOrderStatus, actorEmployeeCode: string, note?: string, assigneeCode?: string) {
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { assets: true } });
   if (order.status === to) return order; // documents may already have moved the order there (progressOrder)

@@ -4269,7 +4269,10 @@
     "rel_PLATFORM": "线上平台",
     "err_LEDGER_NOTHING_TO_CHANGE": "没有要改的内容",
     "err_RELATION_UNKNOWN": "RELATION?",
-    "termsHint": "只有 MD 和财务能改。改后用于之后新开的报价和发票；已开出的发票到期日不变。"
+    "termsHint": "只有 MD 和财务能改。改后用于之后新开的报价和发票；已开出的发票到期日不变。",
+    "addMachines": "加到这张单",
+    "addMachinesPh": "设备编号 ATH…，多台用空格隔开",
+    "addMachinesHint": "开发票之前都可以加。只能加这个客户的、没有挂在别的未结业务单上的设备；它的接收单和检测单会一起跟过来。"
   },
   "role": {
     "MD": "MD 董事总经理",

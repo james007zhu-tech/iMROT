@@ -29,7 +29,7 @@ import { pdfAvailable } from "@/server/office";
 import { marginFloor, modeRules } from "@/server/modes";
 import { RepairModeBox } from "@/components/RepairModeBox";
 import { isRepairPair, modeChangeState } from "@/server/repair-mode";
-import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, billsBeforeTax, simpleFlowAllowed, agreeAllowed } from "@/lib/modes";
+import { isTradeMode, isItemMode, isConsultingMode, quoteJustCancels, billsBeforeTax, simpleFlowAllowed, agreeAllowed, modeNeedsAsset } from "@/lib/modes";
 import { exportCloseBlockers, incotermLine, missingExportDocs, requiredExportDocs, type TradeTerms } from "@/lib/export";
 import { advanceOpen } from "@/server/export";
 import { invoiceDue, nextMilestone, type ProjectInfo } from "@/lib/project";
@@ -139,6 +139,13 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     prisma.employee.findMany({ where: { active: true, OR: [{ role: { in: ["SALES", "MD"] } }, { extraRoles: { has: "SALES" } }] }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } }),
     prisma.employee.findUnique({ where: { id: order.createdById }, select: { name: true } }),
   ]);
+  // machines may join the order until it is invoiced; the list offers this customer's machines that were taken in and stand on no order yet
+  const mayAddMachines = hasRole(me, "MD", "SALES", "ENGINEER") && modeNeedsAsset(order.mode) && !["CLOSED", "CANCELLED", "DECLINED", "INVOICED"].includes(order.status) && !order.lockedAt && (await prisma.invoice.count({ where: { serviceOrderId: order.id, cancelledAt: null } })) === 0 && (await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) === 0;
+  const looseMachines = mayAddMachines ? await prisma.asset.findMany({ where: { customerId: order.customerId, events: { some: { type: "RECEIVED_WORKSHOP", serviceOrderId: null, sourceDocNo: { not: null } } }, orderLinks: { none: { serviceOrder: { status: { notIn: ["CLOSED", "CANCELLED", "DECLINED"] } } } } }, orderBy: { createdAt: "desc" }, take: 30, select: { code: true, type: true, serialNumber: true, model: { select: { code: true } } } }) : [];
+  async function addMachines(form: FormData) {
+    "use server";
+    await guarded(async () => { const actor = await currentEmployee(); const { addMachinesToOrder } = await import("@/server/slm"); await addMachinesToOrder({ no, actorCode: actor.code, assetCodes: String(form.get("codes") ?? "").split(/[\s,，、;；]+/) }); }, `/service-orders/${no}`);
+  }
   async function setSales(form: FormData) {
     "use server";
     await guarded(async () => { const actor = await currentEmployee(); await setOrderSales({ no, actorCode: actor.code, salesCode: String(form.get("sales") || "") || null }); }, `/service-orders/${no}`);
@@ -274,7 +281,10 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             {atts.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{atts.map((a) => <a key={a.url} href={a.url} target="_blank" className="rounded-full border border-navy/35 bg-white px-2.5 py-0.5 font-semibold"><Icon name="doc" /> {a.name}</a>)}</div>}
           </Card> : <Card title={u("assetAndReport")}>
             <Grid>
-              <Field label={t("asset")}><div className="space-y-2 rounded-md border bg-white px-2.5 py-2 text-sm">{order.assets.map((l) => <AssetTriple key={l.assetId} asset={l.asset} />)}</div></Field>
+              <Field label={t("asset")}><div className="space-y-2 rounded-md border bg-white px-2.5 py-2 text-sm">{order.assets.map((l) => <AssetTriple key={l.assetId} asset={l.asset} />)}
+                {/* 朱总 2026-12-22: 发票提交以前，可以在这张 QTTH 下新增设备 — machines that arrived later no longer open an order of their own */}
+                {mayAddMachines ? <form action={addMachines} data-nodraft data-add-machines className="flex flex-wrap items-center gap-2 border-t border-hair pt-2"><input name="codes" required list="loose-machines" placeholder={u("addMachinesPh")} className="min-h-10 min-w-0 flex-1 rounded-md border px-2.5 font-mono text-sm" /><datalist id="loose-machines">{looseMachines.map((a) => <option key={a.code} value={a.code}>{`${a.model?.code ?? a.type} · S/N ${a.serialNumber ?? "—"}`}</option>)}</datalist><button className={btnGhost}>＋ {u("addMachines")}</button><span className="basis-full text-xs text-navy/60">{u("addMachinesHint")}</span></form> : null}
+              </div></Field>
               <Field label={u("customerPlantLocation")}><Value>{order.customer.name}{order.plant ? ` · ${order.plant.code}` : ""}{order.assets[0]?.asset.location ? ` · ${order.assets[0].asset.location}` : ""}</Value></Field>
               <Field label={t("customerRef")}><Value className="font-mono">{order.customerRef ?? "—"}</Value></Field>
               {refs.requestNos.length > 0 && <Field label={u("erRequestNo")}><Value className="font-mono">{refs.requestNos.join("、")}</Value></Field>}

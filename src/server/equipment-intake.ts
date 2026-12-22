@@ -270,6 +270,8 @@ export async function receiveBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   const shots = await plateShots(codes, []);
   const ev = await receiveEquipment({ actorCode: me.code, sender: str(a.sender), items: codes.map((c) => ({ assetCode: c, fault: str(a.fault), accessories: str(a.accessories), attachments: shots.get(c) })) });
   const erNo = ev.sourceDocNo!;
+  // 朱总 2026-12-22: these machines belong to an order that already exists — they join it, and nothing new is opened for them
+  if (str(i.orderNo)) { const got = await (await import("@/server/slm")).addMachinesToOrder({ no: str(i.orderNo)!, actorCode: me.code, assetCodes: codes }); return { ok: true, summary: `${erNo} · ${got.order}: + ${got.added.join(", ") || "—"}`, href: `/service-orders/${got.order}` }; }
   const r = await routeNow(erNo, me);
   return { ok: true, summary: [erNo, ...r.summary].join(" · "), href: `/doc/${erNo}`, next: [...r.cards, ...(await routeProposals(codes.filter((c) => !r.cards.some((x) => x.machines?.some((m) => m.code === c))), erNo, me))] };
 }
