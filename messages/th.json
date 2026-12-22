@@ -4268,7 +4268,8 @@
     "rel_REPAIRER": "ร้านซ่อม",
     "rel_PLATFORM": "แพลตฟอร์มออนไลน์",
     "err_LEDGER_NOTHING_TO_CHANGE": "ไม่มีอะไรต้องแก้",
-    "err_RELATION_UNKNOWN": "RELATION?"
+    "err_RELATION_UNKNOWN": "RELATION?",
+    "termsHint": "แก้ไขได้เฉพาะ MD และฝ่ายการเงิน ใช้กับใบเสนอราคาและใบแจ้งหนี้ที่ออกหลังจากนี้ ใบแจ้งหนี้ที่ออกแล้ววันครบกำหนดไม่เปลี่ยน"
   },
   "role": {
     "MD": "MD กรรมการผู้จัดการ",

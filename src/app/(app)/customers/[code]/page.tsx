@@ -83,6 +83,10 @@ export default async function CustomerDetail({ params, searchParams }: { params:
     "use server";
     await guarded(async () => { await mayChange(code); await addPlant(code, { code: String(f.get("code")), name: String(f.get("name")), address: String(f.get("address") || "") || undefined, accessNotes: String(f.get("access") || "") || undefined }); }, `/customers/${code}`);
   }
+  async function setTerms(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const { setCustomerTerms } = await import("@/server/crm"); await setCustomerTerms({ actorCode: me.code, code, paymentTermDays: Number(f.get("days")), monthlyStatement: f.get("monthly") === "on" }); }, `/customers/${code}`);
+  }
   async function portalEntry(f: FormData) {
     "use server";
     const s = (k: string) => String(f.get(k) ?? "").trim() || undefined;
@@ -208,7 +212,9 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           <Field label={u("addressTh")}><Value>{c.addressLocal ?? "—"}</Value></Field>
           <Field label={u("addressEnLabel")}><Value>{c.addressEn ?? "—"}</Value></Field>
           {<Field label={u("billingAddress")}><Value>{c.billingAddress ?? "—"}</Value></Field>}
-          {full && <Field label={t("termDays")}><Value>{c.paymentTermDays} · {c.defaultCurrency}{c.monthlyStatement ? ` · ${u("monthlyCustomer")}` : ""}</Value></Field>}
+          {full && <Field label={t("termDays")}>{hasRole(me0, "MD", "FINANCE")
+            ? <form action={setTerms} data-nodraft data-terms className="flex flex-wrap items-center gap-2"><input name="days" type="number" min={0} max={365} step={1} required defaultValue={c.paymentTermDays} className={`${inputCls} w-24`} /><span className="text-sm text-navy/70">{c.defaultCurrency}</span><label className="flex items-center gap-1.5 text-sm text-navy"><input type="checkbox" name="monthly" defaultChecked={c.monthlyStatement} className="h-4 w-4" />{u("monthlyCustomer")}</label><button className={btnGhost}>{t("save")}</button><span className="basis-full text-xs text-navy/60">{u("termsHint")}</span></form>
+            : <Value>{c.paymentTermDays} · {c.defaultCurrency}{c.monthlyStatement ? ` · ${u("monthlyCustomer")}` : ""}</Value>}</Field>}
           <Field label={u("legalEntity")}><Value>{c.entity.code}</Value></Field>
           <Field label={t("phone")}><Value>{c.phone ?? "—"}</Value></Field>
           <Field label={u("shortNameLabel")}>{mayEdit ? <form action={setShort} data-nodraft className="flex gap-2"><input name="shortName" defaultValue={c.shortName ?? ""} placeholder={shortName(c.name) || c.code} maxLength={24} className={`${inputCls} font-mono`} /><button className={btnGhost}>{t("save")}</button></form> : <Value><span className="font-mono">{c.shortName || shortName(c.name) || c.code}</span></Value>}<span className="mt-1 block text-xs text-navy/60">{u("shortNameHint", { example: `QTTH…_${c.shortName || shortName(c.name) || c.code}_G120C.pdf` })}</span></Field>

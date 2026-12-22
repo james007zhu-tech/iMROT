@@ -4268,7 +4268,8 @@
     "rel_REPAIRER": "Repair shop",
     "rel_PLATFORM": "Online platform",
     "err_LEDGER_NOTHING_TO_CHANGE": "Nothing to change",
-    "err_RELATION_UNKNOWN": "RELATION?"
+    "err_RELATION_UNKNOWN": "RELATION?",
+    "termsHint": "Only the MD and finance can change this. It applies to quotes and invoices made from now on; invoices already issued keep their due date."
   },
   "role": {
     "MD": "MD Managing Director",

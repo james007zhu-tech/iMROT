@@ -112,6 +112,27 @@ export async function updateCustomer(input: { actorCode: string; code: string } 
   await prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_UPDATED", target: c.code, detail: { changes } as Prisma.InputJsonValue } });
   return { customer: saved, changes };
 }
+/**
+ * 账期 (朱总 2026-12-22 "客户的账期在哪里修改？我改不动"): until now it was set when the customer was created and never again.
+ * The MD or finance changes the days and whether the customer is on a monthly statement; every change is audited with
+ * the old and the new value. It is the term NEW quotes and invoices start from — an invoice already issued keeps its due date.
+ */
+export async function setCustomerTerms(input: { actorCode: string; code: string; paymentTermDays: number; monthlyStatement?: boolean }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "FINANCE")) throw new Error("NO_PERMISSION");
+  const days = Number(input.paymentTermDays);
+  if (!Number.isInteger(days) || days < 0 || days > 365) throw new Error("TERM_DAYS_BAD");
+  const c = await prisma.customer.findUnique({ where: { code: input.code } });
+  if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${input.code}`);
+  const monthly = input.monthlyStatement ?? c.monthlyStatement;
+  const changes: Record<string, [unknown, unknown]> = {};
+  if (c.paymentTermDays !== days) changes.paymentTermDays = [c.paymentTermDays, days];
+  if (c.monthlyStatement !== monthly) changes.monthlyStatement = [c.monthlyStatement, monthly];
+  if (!Object.keys(changes).length) return { customer: c, changes };
+  const saved = await prisma.customer.update({ where: { id: c.id }, data: { paymentTermDays: days, monthlyStatement: monthly } });
+  await prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_TERMS", target: c.code, detail: { changes } as Prisma.InputJsonValue } });
+  return { customer: saved, changes };
+}
 /** 新增工厂 / 厂区 to a customer: the next free code (P1, P2 …) when none is given; the same name twice is refused. Same people as updateCustomer. */
 export async function addPlantFor(input: { actorCode: string; code: string; name: string; plantCode?: string; address?: string; accessNotes?: string }) {
   const actor = await actorWith(input.actorCode, can.customers);

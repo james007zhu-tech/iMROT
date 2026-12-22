@@ -4268,7 +4268,8 @@
     "rel_REPAIRER": "第三方维修",
     "rel_PLATFORM": "线上平台",
     "err_LEDGER_NOTHING_TO_CHANGE": "没有要改的内容",
-    "err_RELATION_UNKNOWN": "RELATION?"
+    "err_RELATION_UNKNOWN": "RELATION?",
+    "termsHint": "只有 MD 和财务能改。改后用于之后新开的报价和发票；已开出的发票到期日不变。"
   },
   "role": {
     "MD": "MD 董事总经理",
