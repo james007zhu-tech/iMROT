@@ -8,6 +8,7 @@
  *            stored as AiAction PENDING and executed when the person presses confirm (/api/ai/confirm)
  * A tool returns {ok, summary, href?} or {pending: id, summary}; errors go back to the model as text so it can ask.
  */
+import { mediaKind } from "@/lib/media-kind";
 import { localIso } from "@/lib/dates";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -178,7 +179,6 @@ const TOOLS: ActionTool[] = [
     run: async (i, ctx) => {
       const code = str(i.assetCode)!.toUpperCase(), kind = str(i.kind) ?? "", files = supplierFiles(i.files);
       if (!files.length) throw new Error("PHOTO_NEEDS_FILE");
-      const { mediaKind } = await import("@/lib/uploads");
       if (files.some((f) => !/^\/api\/uploads\/[A-Za-z0-9._-]+$/.test(f.url) || mediaKind(f.url) === "file")) throw new Error("PHOTO_NOT_A_PICTURE"); // an uploaded photo or video of this system, nothing else
       const me = await prisma.employee.findUniqueOrThrow({ where: { code: ctx.employeeCode }, select: { id: true, role: true, extraRoles: true, kind: true } });
       const { assetScope } = await import("@/server/scope");

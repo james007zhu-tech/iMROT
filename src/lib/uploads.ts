@@ -21,12 +21,10 @@ export async function saveUpload(file: File, prefix = "f"): Promise<{ name: stri
  * large. A video is the reason this exists — it never fits the 10 MB of a form post, so files go up one by one, as a
  * stream that is written straight to disk (the server has 1 GB of memory) and cut off at the limit.
  */
-export const VIDEO_EXT = new Set([".mp4", ".mov", ".m4v"]);
-export const IMAGE_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic"]);
+import { VIDEO_EXT, IMAGE_EXT, mediaKind, type MediaKind } from "@/lib/media-kind";
+export { VIDEO_EXT, IMAGE_EXT, mediaKind, type MediaKind };
 const FILE_EXT = new Set([".pdf", ".txt", ".csv", ".docx", ".xlsx"]);
 export const MAX_FILE = 25 * 1024 * 1024, MAX_VIDEO = 100 * 1024 * 1024;
-export type MediaKind = "image" | "video" | "file";
-export const mediaKind = (nameOrUrl: string): MediaKind => { const ext = path.extname(nameOrUrl.split("?")[0]).toLowerCase(); return VIDEO_EXT.has(ext) ? "video" : IMAGE_EXT.has(ext) ? "image" : "file"; };
 
 export async function saveStream(body: ReadableStream<Uint8Array>, original: string, prefix = "f"): Promise<{ name: string; url: string; size: number }> {
   const ext = path.extname(original).toLowerCase().replace(SAFE, "").slice(0, 10);

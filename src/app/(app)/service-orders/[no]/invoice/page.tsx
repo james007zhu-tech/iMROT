@@ -165,7 +165,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
                 <td className="font-mono"><a className="text-blue hover:underline" href={`/api/documents/${x.no}/render?format=pdf`}>{x.no}</a></td>
                 <td className="font-mono text-xs">{x.bookNo ? `${x.bookNo} / ${x.bookSeq}` : "—"}</td>
                 <td>{localIso(x.issuedAt)!.slice(0, 10)}</td><td>{x.currency} {Number(x.total).toFixed(2)}</td>
-                <td className="font-mono text-xs">{x.invoices.map((i) => <span key={i.no} className={`block ${i.cancelledAt ? "line-through" : ""}`}>{i.no}</span>)}</td>
+                <td className="font-mono text-xs">{x.invoices.map((i) => <a key={i.no} data-paper={i.no} href={`/api/documents/${i.no}/render?format=pdf`} target="_blank" rel="noopener" className={`block text-blue hover:underline ${i.cancelledAt ? "line-through" : ""}`}>{i.no}</a>)}</td>
                 <td className="no-underline">{voidTag(x)}</td>
                 <td className="text-xs">{x.voidRequestReason ?? ""}{x.voidDecisionNote ? <span className="block text-navy/60">MD: {x.voidDecisionNote}</span> : null}</td>
                 <td className="space-y-1 text-xs no-underline">

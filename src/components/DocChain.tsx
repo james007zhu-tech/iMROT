@@ -4,6 +4,9 @@ import type { ChainSlot } from "@/lib/doc-chain";
 import { DOC_PLACES } from "@/lib/doc-center";
 import { ChainFocus } from "./ChainFocus";
 
+/** Papers that are read as a PDF and have no form of their own to open. */
+const PAPERS = new Set(["IV", "TI", "RC"]);
+
 /**
  * 单据链: one strip across the order page — every document this kind of order walks through, which exist (with
  * their numbers, each a link), which one is next, and which are optional. Scrolls sideways on a phone.
@@ -23,7 +26,7 @@ export function DocChain({ order, slots, here, intl }: { order: string; slots: C
             <div aria-current={isHere(s) ? "step" : undefined} data-next={s.next ? "" : undefined} className={`min-w-[5.5rem] rounded-lg border px-2 py-1 ${isHere(s) ? "outline outline-2 outline-offset-1 outline-navy " : ""}${s.done ? "border-navy/30 bg-blue/10" : s.next ? "border-blue bg-white ring-1 ring-blue" : s.optional ? "border-dashed border-navy/25 bg-white text-navy/50" : "border-navy/25 bg-white text-navy/60"}`}>
               <div className={`font-semibold ${s.next ? "text-blue" : s.done ? "text-navy" : ""}`}>{t(intl && ["DN", "RC", "CPO"].includes(s.key) ? `${s.key}_X` : s.key)}{isHere(s) ? ` · ${t("here")}` : s.next ? ` · ${t("next")}` : ""}</div>
               {s.docs.length === 0 ? <div className="text-[11px]">{s.optional ? t("optional") : "—"}</div>
-                : s.docs.map((d) => d.hidden ? <span key={d.no} className="block text-[11px] text-navy/60">{/* a paper this role does not open: only that the step is done, and when — money papers say who handled them */}{["TI", "IV", "RC", "CN", "PV", "BL"].includes(d.type) ? t("finHandled") : t("doneStep")}{d.date ? <span className="ml-1">{d.date.slice(5)}</span> : null}</span> : <Link key={d.no} href={href(d.type, d.no, s.key)} className="block font-mono text-[11px] text-blue hover:underline">{d.no}{d.date ? <span className="ml-1 font-sans text-navy/60">{d.date.slice(5)}</span> : null}</Link>)}
+                : s.docs.map((d) => d.hidden ? <span key={d.no} className="block text-[11px] text-navy/60">{/* a paper this role does not open: only that the step is done, and when — money papers say who handled them */}{["TI", "IV", "RC", "CN", "PV", "BL"].includes(d.type) ? t("finHandled") : t("doneStep")}{d.date ? <span className="ml-1">{d.date.slice(5)}</span> : null}</span> : <span key={d.no} className="block whitespace-nowrap"><Link href={href(d.type, d.no, s.key)} className="font-mono text-[11px] text-blue hover:underline">{d.no}{d.date ? <span className="ml-1 font-sans text-navy/60">{d.date.slice(5)}</span> : null}</Link>{/* 朱总 2026-12-22: the IVTH could not be opened or downloaded from the chain — the money papers have no form of their own, so the paper itself is one tap away */}{PAPERS.has(d.type) && /^(TEST-)?[A-Z]{2}(TH|VN|CN)\d/.test(d.no) ? <a data-chain-pdf={d.no} href={`/api/documents/${d.no}/render?format=pdf`} target="_blank" rel="noopener" className="ml-1 rounded border border-blue/40 px-1 text-[10px] font-semibold text-blue hover:bg-blue/10">PDF</a> : null}</span>)}
             </div>
           </li>
         ))}
