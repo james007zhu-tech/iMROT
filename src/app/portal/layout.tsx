@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { doorShutHere } from "@/lib/portal";
 import { MenuFit } from "@/components/MenuFit";
 import { FileShare } from "@/components/FileShare";
 import type { Metadata } from "next";
@@ -14,6 +16,8 @@ export const metadata: Metadata = { title: "DCiT Portal", manifest: "/portal.web
 /** Customer portal: phone-first, one column, big tap targets. Same data, restricted to the contact's customer. */
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const t = await getTranslations("common");
+  // 旧地址全废掉 (朱总 2026-12-22): once PORTAL_ONLY=on, this portal answers on its own host only — elsewhere a notice, no redirect
+  if (doorShutHere((await headers()).get("host"))) return <div className="mx-auto max-w-xl p-6"><p className="rounded-lg border bg-white p-5 text-sm text-navy/80" data-door-shut>{(await getTranslations("ui"))("doorGone")}</p></div>;
   return (
     <div className="mx-auto min-h-screen max-w-xl">
       <header className="sticky top-0 z-10 flex items-center justify-between bg-navy px-4 py-3 text-white">

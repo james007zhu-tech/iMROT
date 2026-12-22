@@ -1340,6 +1340,8 @@ enum StockKind {
 
 /// Suppliers — master data numbered like customers: STH + YYMM + 3-digit serial (decided 2026-11-08).
 model Supplier {
+  /// 门户 (朱总 2026-12-22): the supplier's own door — portal.ducheng-industrial.com/<portalSlug> (thth …). One namespace with Customer.portalSlug.
+  portalSlug   String?  @unique
   lat                Float? /// 客户地图 §13.2: the partner layer
   lng                Float?
   routingRules RepairRoutingRule[]
@@ -1616,7 +1618,12 @@ model SubcontractMilestone {
   stage           PartnerStage
   at              DateTime      @default(now())
   note            String?
-  attachments     Json? /// photos, test report, warranty card
+  attachments     Json? /// photos, test report, warranty card — [{name, url, kind?, takenAt?}] (takenAt = capture time read from the file)
+  /// 供应商验收由销售负责 (朱总 2026-12-22): on a COMPLETED milestone — the sales person's verdict on the partner's photos and videos
+  checkResult     String? /// OK | REDO (null = waits for sales)
+  checkedAt       DateTime?
+  checkedBy       String? /// employee code
+  checkNote       String?
   sourceDocNo     String? /// OBTH / IBTH that wrote it
   byId            String
   by              Employee      @relation("MilestoneBy", fields: [byId], references: [id])
@@ -2559,8 +2566,9 @@ model PortalRequest {
   at          DateTime  @default(now())
   customerId  String
   customer    Customer  @relation(fields: [customerId], references: [id])
-  contactId   String
-  contact     Contact   @relation(fields: [contactId], references: [id])
+  contactId   String? /// null when the MD entered the company's door and acted for it (byStaff says who)
+  contact     Contact?  @relation(fields: [contactId], references: [id])
+  byStaff     String? /// 由 DCiT 管理员代办 (朱总 2026-12-22): the employee code of the MD who wrote this for the customer — his name is shown, never a customer's person
   kind        String /// REPAIR | FILES
   topic       String? /// FILES only — what the papers are: RFQ (物料询价) | REPAIR_LIST (待修设备清单) | PO (订单) | OTHER
   refNo       String? /// the customer's own number for it (their PO number, their request number) — kept as written

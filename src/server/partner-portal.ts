@@ -13,9 +13,10 @@
  * Accounts are opened by the MD or purchasing (decision 6 of 11-30); the person sets their own password through a
  * one-time link — nobody at DCiT sets or sees it. Not built yet: progress on the POTH, delivery notes, invoices.
  */
+import { doorCodeFree } from "@/lib/portal";
 import { partnerQuoteOpen, quoteFromPartner } from "@/server/auto-quote";
 import { hasRole } from "@/lib/caps";
-import { cycleOf, partnerDone } from "@/server/partner-flow";
+import { cycleOf, partnerDone, evidenceState } from "@/server/partner-flow";
 import { currentPriceList } from "@/server/price-list";
 import { freightShares, itemsTotal, tickedItems, type MotorSpec, type RepairChoice } from "@/lib/price-list";
 import { intakeMediaOf } from "@/server/slm-docs";
@@ -69,6 +70,18 @@ export async function openPartnerLogin(input: { actorCode: string; supplierCode?
   return { login: l.login, token, days: INVITE_DAYS };
 }
 /** Close: the name stays (what it entered stays attributed), the door no longer opens for it. */
+/** MD: the supplier's own door — portal.ducheng-industrial.com/<code> (朱总 2026-12-22). One namespace with the customers' doors. */
+export async function setSupplierDoor(input: { supplierCode: string; actorCode: string; slug?: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (actor.role !== "MD" || !actor.active) throw new Error("NO_PERMISSION");
+  const s = await prisma.supplier.findUniqueOrThrow({ where: { code: input.supplierCode } });
+  const slug = input.slug?.trim().toLowerCase() || null;
+  if (slug && !doorCodeFree(slug)) throw new Error(`PORTAL_SLUG_BAD:${slug}`);
+  if (slug && ((await prisma.supplier.findFirst({ where: { portalSlug: slug, id: { not: s.id } } })) || (await prisma.customer.findFirst({ where: { portalSlug: slug } })))) throw new Error(`PORTAL_SLUG_TAKEN:${slug}`);
+  await prisma.supplier.update({ where: { id: s.id }, data: { portalSlug: slug } });
+  await audit(actor.id, "SUPPLIER_DOOR_SET", s.code ?? s.id, { slug });
+  return slug;
+}
 export async function closePartnerLogin(input: { actorCode: string; loginId: string }) {
   const actor = await actorWith(input.actorCode, can.purchase);
   const l = await prisma.supplierLogin.findUniqueOrThrow({ where: { id: input.loginId }, include: { supplier: true } });
@@ -91,7 +104,7 @@ export async function acceptPartnerInvite(token: string, password: string) {
 
 // ── the partner's side ──
 const MINE = (me: Me): Prisma.PurchaseInquiryWhereInput => ({ supplierId: me.supplierId, kind: "SUBCONTRACT", status: { not: "CANCELLED" } });
-const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true, expectedAt: true, warrantyDays: true, milestones: { orderBy: { at: "asc" as const }, select: { assetId: true, stage: true, at: true, note: true, attachments: true } } } }, serviceOrder: { select: { status: true, quoteSentAt: true, quoteSource: true, lockedAt: true } } };
+const PICK = { id: true, no: true, status: true, createdAt: true, neededBy: true, note: true, lines: true, handover: true, quotes: { orderBy: { createdAt: "desc" as const } }, orders: { where: { status: { not: "CANCELLED" as const } }, select: { no: true, status: true, expectedAt: true, warrantyDays: true, milestones: { orderBy: { at: "asc" as const }, select: { assetId: true, stage: true, at: true, note: true, attachments: true, checkResult: true, checkNote: true } } } }, serviceOrder: { select: { status: true, quoteSentAt: true, quoteSource: true, lockedAt: true } } };
 /** The inquiries written for this partner, newest first — and nothing of who the machines belong to. */
 export async function partnerInquiries(me: Me) {
   const rows = await prisma.purchaseInquiry.findMany({ where: MINE(me), orderBy: { createdAt: "desc" }, take: 100, select: PICK });
@@ -148,8 +161,9 @@ function view(q: Row, me: Me) {
     // 流程简化 §5.2: an order that is sent is the partner's to work on — each machine with where it stands (its own stages only)
     orders: q.orders.map((o) => ({ no: o.no, status: o.status, expectedAt: o.expectedAt, warrantyDays: o.warrantyDays, sent: o.status === "SENT" || o.status === "PARTIAL" || o.status === "RECEIVED",
       machines: (h?.items ?? []).map((it) => { const ms = o.milestones.filter((m) => m.assetId === it.assetId), c = cycleOf(ms.map((m) => m.stage)); const mine = ms.slice(ms.length - c.length);
-        return { assetCode: it.assetCode, serial: it.serial, here: c.length > 0 && !c.includes("RETURNED"), done: partnerDone(ms.map((m) => m.stage)), back: c.includes("RETURNED"),
-          steps: mine.filter((m) => m.stage !== "SENT" && m.stage !== "RETURNED" && !m.stage.startsWith("RETEST")).map((m) => ({ stage: m.stage, at: m.at, note: (m.note ?? "").replace(/\s*— .*$/, ""), files: ((m.attachments as { name: string; url: string }[] | null) ?? []).map((f) => ({ name: f.name, url: f.url })) })) }; }) })),
+        const check = evidenceState(o.milestones, it.assetId); // 销售验收: OK | REDO (new evidence wanted) | WAITING
+        return { assetCode: it.assetCode, serial: it.serial, here: c.length > 0 && !c.includes("RETURNED"), done: partnerDone(ms.map((m) => m.stage)) && check !== "REDO", back: c.includes("RETURNED"), check, redoNote: check === "REDO" ? mine.filter((m) => m.stage === "COMPLETED").at(-1)?.checkNote ?? null : null,
+          steps: mine.filter((m) => m.stage !== "SENT" && m.stage !== "RETURNED" && !m.stage.startsWith("RETEST")).map((m) => ({ stage: m.stage, at: m.at, note: (m.note ?? "").replace(/\s*— .*$/, ""), files: ((m.attachments as { name: string; url: string; takenAt?: string | null }[] | null) ?? []).map((f) => ({ name: f.name, url: f.url, takenAt: f.takenAt ?? null })) })) }; }) })),
   };
 }
 export type PartnerInquiry = ReturnType<typeof view>;

@@ -7,13 +7,16 @@ import { recommendPartners, type Handover } from "@/server/srm";
 import { custodyOf, MANUAL_STAGES, type PartnerStageKind } from "@/lib/srm";
 import { Flash } from "@/components/Flash";
 import { ReportFiles } from "@/components/ReportFiles";
+import { EVIDENCE_RULE_FROM } from "@/server/partner-flow";
+import { hasRole } from "@/lib/caps";
+import { currentEmployee } from "@/server/auth";
 import { MediaBox } from "@/components/MediaBox";
 import { intakeMediaOf } from "@/server/slm-docs";
 import { UploadRecognize } from "@/components/UploadRecognize";
 import { OrderStatusBadge } from "@/components/StatusBadge";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnBlue, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { OrderBrief, loadOrder } from "../_shell";
-import { batchReturnAction, dispatchAction, handoverAction, inquiryAction, unrepairedReturnAction, milestoneAction, rateAction, retestAction, returnAction, reviseAction, supplierInvoiceAction } from "./actions";
+import { batchReturnAction, dispatchAction, handoverAction, inquiryAction, unrepairedReturnAction, milestoneAction, rateAction, retestAction, returnAction, evidenceAction, reviseAction, supplierInvoiceAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +35,9 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
     prisma.purchaseOrder.findMany({ where: { serviceOrderId: order.id, kind: "SUBCONTRACT" }, orderBy: { createdAt: "asc" }, include: { supplier: true, milestones: { orderBy: { at: "asc" }, include: { by: { select: { name: true } } } }, invoices: { orderBy: { createdAt: "asc" } }, ratings: true, receipts: { where: { kind: { in: ["SUBCONTRACT_OUT", "SUBCONTRACT_RETURN"] } }, orderBy: [{ movedAt: "asc" }, { direction: "desc" }] } } }),
   ]);
   const locked = !!order.lockedAt;
+  // 销售验收: the MD, or a sales person (the page itself is only reached by those who may open the order)
+  const meNow = await currentEmployee();
+  const maySales = !locked && (hasRole(meNow, "MD") || hasRole(meNow, "SALES"));
   const openInquiry = inquiries.find((i) => i.status === "OPEN" || i.status === "COMPARED");
   const day = (d?: Date | null) => (d ? localIso(d)!.slice(0, 10) : "—");
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -206,6 +212,27 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
                   </div>
                 );
               })}
+
+              {/* 供应商验收由销售负责 (朱总 2026-12-22): each 完成 the partner reported, with its photos and videos and when each was taken */}
+              {po.milestones.some((m) => m.stage === "COMPLETED") && <div className="mt-3 rounded-lg border border-hair p-3" data-evidence>
+                <div className="text-sm font-semibold text-navy">{u("evTitle")}</div>
+                <ul className="mt-2 space-y-3">{po.milestones.filter((m) => m.stage === "COMPLETED").map((m) => {
+                  const code = order.assets.find((a) => a.assetId === m.assetId)?.asset.code ?? "";
+                  const files = (m.attachments as { name: string; url: string; takenAt?: string | null }[] | null) ?? [];
+                  return (
+                    <li key={m.id} className="text-sm" data-evidence-row={code}>
+                      <div><span className="font-mono font-semibold">{code}</span> · {localIso(m.at)!.slice(0, 16).replace("T", " ")} {m.checkResult === "OK" ? <Tag>{u("evOk")}</Tag> : m.checkResult === "REDO" ? <Tag hot>{u("evRedo")}</Tag> : m.at < EVIDENCE_RULE_FROM ? null : <Tag hot>{u("evWaiting")}</Tag>}{m.checkResult ? <span className="ml-2 text-xs text-navy/65">{u("evBy", { who: m.checkedBy ?? "", at: m.checkedAt ? localIso(m.checkedAt)!.slice(0, 16).replace("T", " ") : "" })}{m.checkNote ? ` · ${m.checkNote}` : ""}</span> : null}</div>
+                      <ul className="mt-1 space-y-0.5 text-[13px]">{files.map((a) => <li key={a.url}><a href={a.url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{a.name}</a>{a.takenAt ? <span className="ml-2 text-navy/70" data-taken>{u("evTaken", { at: localIso(new Date(a.takenAt))!.slice(0, 16).replace("T", " ") })}</span> : null}</li>)}</ul>
+                      {!m.checkResult && m.at >= EVIDENCE_RULE_FROM && maySales && <form action={evidenceAction.bind(null, order.no)} className="mt-2 flex flex-wrap items-end gap-2" data-evidence-form>
+                        <input type="hidden" name="assetCode" value={code} />
+                        <label className="min-w-[14rem] flex-1 text-xs text-navy/70">{u("evRedoReason")}<input name="note" className={inputCls} /></label>
+                        <button name="verdict" value="OK" className={btnPrimary}>{u("evOk")}</button>
+                        <button name="verdict" value="REDO" className={btnGhost}>{u("evRedo")}</button>
+                      </form>}
+                    </li>
+                  );
+                })}</ul>
+              </div>}
 
               {po.milestones.length > 0 && <div className="mt-3"><Table head={[u("time"), t("asset"), u("milestone"), t("note"), u("executor")]}>
                 {po.milestones.map((m) => <tr key={m.id}><td className="whitespace-nowrap">{localIso(m.at)!.slice(0, 16).replace("T", " ")}</td><td className="font-mono">{order.assets.find((a) => a.assetId === m.assetId)?.asset.code ?? ""}</td><td>{stageLabel(m.stage)}{m.sourceDocNo ? <span className="ml-1 font-mono text-xs">{m.sourceDocNo}</span> : null}</td><td>{m.note ?? ""}{((m.attachments as { name: string; url: string }[] | null) ?? []).map((a) => <a key={a.url} href={a.url} target="_blank" className="ml-1 text-blue"><Icon name="clip" /></a>)}</td><td>{m.by.name}</td></tr>)}

@@ -7,8 +7,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { gateKey } from "@/lib/gate-key";
 
-/** The host customers come in by: customer.<our domain> (or PORTAL_HOST). */
-const onPortalHost = (host: string | null) => { const h = (host ?? "").split(":")[0].toLowerCase(); return !!h && (h === (process.env.PORTAL_HOST ?? "").toLowerCase() || h.startsWith("customer.")); };
+import { onPortalHost, portalOnly } from "@/lib/portal";
 
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname + req.nextUrl.search;
@@ -19,10 +18,18 @@ export async function middleware(req: NextRequest) {
   if (onPortalHost(req.headers.get("host"))) {
     const seg = req.nextUrl.pathname.split("/").filter(Boolean);
     const to = req.nextUrl.clone();
-    if (seg.length === 1 && /^[a-z][a-z0-9-]{1,39}$/.test(seg[0])) { to.pathname = `/portal/at/${seg[0]}`; return NextResponse.rewrite(to, { request: { headers } }); }
-    // the address the person typed, not the one the server listens on behind the proxy
-    return NextResponse.redirect(new URL("/portal", `${req.headers.get("x-forwarded-proto") ?? "https"}://${req.headers.get("host")}`));
+    // 一个域名、一家一个入口 (朱总 2026-12-22): /<code> is that company's door — a customer's or a supplier's, the page finds out which
+    if (seg.length === 1 && /^[a-z][a-z0-9-]{1,39}$/i.test(seg[0])) { to.pathname = `/portal/at/${seg[0].toLowerCase()}`; return NextResponse.rewrite(to, { request: { headers } }); }
+    // a file of the site itself (fonts, the home-screen manifest, icons) is served as it is
+    if (/\.[a-z0-9]{2,5}$/i.test(req.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
+    // the old customers' host, until it is switched off (PORTAL_ONLY=on): as before, everything else leads to the general sign-in
+    if ((req.headers.get("host") ?? "").toLowerCase().startsWith("customer.")) return NextResponse.redirect(new URL("/portal", `${req.headers.get("x-forwarded-proto") ?? "https"}://${req.headers.get("host")}`));
+    // the bare domain and every other path: a notice that names no company (a signed-in person is sent on to their own home)
+    to.pathname = "/portal/door"; to.search = "";
+    return NextResponse.rewrite(to, { request: { headers } });
   }
+  // 旧地址全废掉: after PORTAL_ONLY=on the old customers' host answers with the same notice, nothing else
+  if (portalOnly() && (req.headers.get("host") ?? "").toLowerCase().startsWith("customer.")) { const to = req.nextUrl.clone(); to.pathname = "/portal/door"; to.search = "?gone=1"; return NextResponse.rewrite(to, { request: { headers } }); }
   if (req.nextUrl.pathname === "/no-access" && req.method !== "GET" && req.method !== "HEAD") return new NextResponse("NO_ACCESS:roles=MD", { status: 403, headers: { "content-type": "text/plain" } }); // nothing is ever posted to the 无权限 page (N-43)
   if (req.nextUrl.pathname === "/no-access") return NextResponse.rewrite(req.nextUrl, { status: 403, request: { headers } }); // every refusal answers 403 (派修单 v2 第 9 条)
   if (req.cookies.has("dcit_session")) {

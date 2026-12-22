@@ -1,3 +1,4 @@
+import { requestFrom } from "@/lib/portal";
 import { acceptEvidence, invoiceBar } from "./slm-docs";
 import { Prisma } from "@prisma/client";
 import { marginFloor } from "./modes";
@@ -224,9 +225,9 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const days = (at: Date) => -Math.max(0, Math.floor((today.getTime() - at.getTime()) / 86_400_000));
     // 朱总 2026-12-02 13:55 ("在铃铛里看不到提醒"): it was there — in the middle of the list, named "门户申请：<company>" and
     // marked a day late the minute it arrived. Now: what it is (物料询价 / 待修清单 / 订单 / 报修), today is today, one line a request, on top.
-    for (const r of d.requests.filter((x) => x.status === "NEW")) out.push({ id: `portal:${r.id}`, kind: r.kind === "REPAIR" ? "portalRepair" : `portal_${r.topic ?? "OTHER"}`, level: days(r.at) < 0 ? "late" : "soon", days: days(r.at), ref: `${r.customer.shortName || r.customer.name}${r.refNo ? ` · ${r.refNo}` : ""}`, who: r.contact.name, href: `/customer-requests/${r.id}` });
+    for (const r of d.requests.filter((x) => x.status === "NEW")) out.push({ id: `portal:${r.id}`, kind: r.kind === "REPAIR" ? "portalRepair" : `portal_${r.topic ?? "OTHER"}`, level: days(r.at) < 0 ? "late" : "soon", days: days(r.at), ref: `${r.customer.shortName || r.customer.name}${r.refNo ? ` · ${r.refNo}` : ""}`, who: r.contact?.name ?? requestFrom(r), href: `/customer-requests/${r.id}` });
     // an item list the system carried to an order: Sales knows it exists and where it stands
-    for (const r of d.requests.filter((x) => x.status === "IN_HAND" && x.orderNo && x.lines != null && !x.reply)) out.push({ id: `portal:${r.id}`, kind: "portalAuto", level: "soon", days: days(r.at), ref: `${r.customer.shortName || r.customer.name} · ${r.orderNo}${r.inquiryNo ? ` · ${r.inquiryNo}` : ""}`, who: r.contact.name, href: `/customer-requests/${r.id}` });
+    for (const r of d.requests.filter((x) => x.status === "IN_HAND" && x.orderNo && x.lines != null && !x.reply)) out.push({ id: `portal:${r.id}`, kind: "portalAuto", level: "soon", days: days(r.at), ref: `${r.customer.shortName || r.customer.name} · ${r.orderNo}${r.inquiryNo ? ` · ${r.inquiryNo}` : ""}`, who: r.contact?.name ?? requestFrom(r), href: `/customer-requests/${r.id}` });
     for (const s of d.signups) push("portalSignup", days(s.at) - 1, (s.company as { name?: string }).name ?? s.email, "/customer-requests");
     for (const c of d.newCustomers) push("portalSignup", days(c.selfRegisteredAt!), `${c.code} ${c.name}`, "/customer-requests");
   } catch (e) { console.warn(`[portal] notices: ${(e as Error).message.slice(0, 200)}`); }
@@ -246,6 +247,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     const w = await (await import("@/server/partner-flow")).partnerWatch(mine, today);
     for (const q of w.quiet) push("partnerQuiet", -q.days, q.no, `/purchasing/orders/${q.no}`, q.who);
     for (const q of w.done) push("partnerDone", 0, q.no, `/purchasing/orders/${q.no}`, q.who);
+    for (const q of w.check) push("partnerCheck", 0, q.no, q.order ? `/service-orders/${q.order}/partner` : `/purchasing/orders/${q.no}`, q.who);
   } catch (e) { console.warn(`[partner] notices: ${(e as Error).message.slice(0, 200)}`); }
   // INTH 的有效性 = 是否已生成 QTTH (开发说明 §3.5): an issued inspection report of our own repair whose order still has no quote after a day — the 维修主管 (and the MD) hear of it
   if (lead || (me as { repairLead?: boolean }).repairLead) try {

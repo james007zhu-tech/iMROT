@@ -84,8 +84,7 @@ async function main() {
     assert(st.color === "orange" && st.late >= 2 && board.todo[0].state === "partner" && board.todo[0].days === 31 && board.todo.some((x) => x.assetCode === w.code && x.state === "waiting"), "31 天后：橙色；「要处理的」里在供应商处的两台排最前，报修超过 3 天还没进门的那台也在");
 
     console.log("验收 26（续）、33：维修完成 → 取回之后才算；时间段只影响「维修完成」");
-    await partnerProgress(pme, pr, { assetCode: m1.code, stage: "COMPLETED", note: "ok", files: [{ name: "report.pdf", url: `/api/uploads/pt-r1-${stamp}.pdf` }] });
-    await partnerProgress(pme, pr, { assetCode: m2.code, stage: "COMPLETED", link: "https://example.com/v/t2" });
+    for (const m of [m1, m2]) { await partnerProgress(pme, pr, { assetCode: m.code, stage: "COMPLETED", note: "ok", files: [{ name: "run.mp4", url: `/api/uploads/pt-r-${m.code}-${stamp}.mp4`, takenAt: new Date().toISOString() }] }); await (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: no, assetCode: m.code, ok: true, actorCode: sales.code }); }
     assert((await prisma.deliveryNote.count({ where: { serviceOrder: { no }, status: "ISSUED" } })) === 1 && (await n()) === "1/0/2/0", "合作伙伴报完成、送货单已开出，但设备还没取回：仍然算在供应商处，不算维修完成");
     await collectFromPartner({ poNo: po.no, actorCode: sales.code, serials: [m1.code, m2.code] });
     assert((await n()) === "1/0/0/2", "点「已从合作伙伴取回」之后：在供应商处 0，维修完成 2");

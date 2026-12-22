@@ -136,7 +136,10 @@ export interface ReqMachine { line: number; photo?: { name: string; url: string 
   /** from a customer's repair list: their own number for the machine, where it stands, what they say is wrong */
   customerNo?: string; location?: string; fault?: string }
 export interface Pickup { place?: string; wish?: string; who?: string; phone?: string; when?: string; by?: string }
-type Me = { id: string; customerId: string; customerIds: string[] };
+type Me = { id: string; customerId: string; customerIds: string[]; /** 管理员进门: the MD's employee code when he acts for the customer */ admin?: string | null };
+/** Who wrote a request: the customer's own person, or — the MD acting for them — nobody of theirs and his code in byStaff. */
+const author = (me: Me) => (me.admin ? { contactId: null, byStaff: me.admin } : { contactId: me.id });
+const mine = (me: Me) => (me.admin ? { byStaff: me.admin } : { contactId: me.id });
 
 async function stateOf(serial: string | undefined, ids: string[]): Promise<Pick<ReqMachine, "state" | "assetCode">> {
   const sn = serial?.trim();
@@ -166,13 +169,13 @@ export async function startRepairRequest(me: Me, input: { files: IntakeFile[]; a
     machines.push({ line: machines.length + 1, photo: p.photo, type: p.type, brand: p.brand, series: p.series, model: p.model, serial: p.serial, powerKw: p.powerKw, voltageV: p.voltageV, currentA: p.currentA, doubt: p.doubt, ...(await stateOf(p.serial, me.customerIds)) });
   }
   if (!machines.length) throw new Error("REQUEST_NO_MACHINE");
-  const r = await prisma.portalRequest.create({ data: { customerId, contactId: me.id, kind: "REPAIR", note: clean(input.note), machines: machines as unknown as Prisma.InputJsonValue, pickup: input.pickup as object, files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
+  const r = await prisma.portalRequest.create({ data: { customerId, ...author(me), kind: "REPAIR", note: clean(input.note), machines: machines as unknown as Prisma.InputJsonValue, pickup: input.pickup as object, files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
   return r.id;
 }
 
 /** The person has checked the reading (and may have corrected a serial or a model): the new machines are filed, the request goes to DCiT. */
 export async function submitRepairRequest(me: Me, id: string, fixes: { line: number; serial?: string; model?: string; brand?: string }[], more?: { note?: string; pickup?: Pickup }) {
-  const r = await prisma.portalRequest.findFirst({ where: { id, contactId: me.id, kind: "REPAIR", status: "DRAFT" } });
+  const r = await prisma.portalRequest.findFirst({ where: { id, ...mine(me), kind: "REPAIR", status: "DRAFT" } });
   if (!r) throw new Error("REQUEST_GONE");
   const machines = (r.machines as unknown as ReqMachine[]).map((m) => ({ ...m }));
   for (const f of fixes) {
@@ -201,7 +204,7 @@ export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: str
   // an order says whose it is by what its number begins with (212… 泰鼎立, 213… 鼎亨); otherwise the company the person chose
   const byNo = topic === "PO" ? companyOfOrderNo(refNo, await prisma.customer.findMany({ where: { id: { in: me.customerIds } }, select: { id: true, poPrefixes: true } })) : null;
   const customerId = byNo?.id ?? (input.companyId && me.customerIds.includes(input.companyId) ? input.companyId : me.customerId);
-  const r = await prisma.portalRequest.create({ data: { customerId, contactId: me.id, kind: "FILES", topic, refNo, status: "NEW", note: clean(input.note), pickup: input.pickup ? (input.pickup as object) : undefined, files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
+  const r = await prisma.portalRequest.create({ data: { customerId, ...author(me), kind: "FILES", topic, refNo, status: "NEW", note: clean(input.note), pickup: input.pickup ? (input.pickup as object) : undefined, files: input.files.map((f) => ({ name: f.name, url: f.url })) } });
   // 朱总 2026-12-02 13:55: the system goes on by itself — an item list as far as the order and the inquiry, a repair
   // list as far as the machines matched to their files (the ERTH waits for a colleague). When the papers are not such
   // a list, or cannot be read, the request stays on the desk as papers.
@@ -214,7 +217,7 @@ export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: str
 }
 
 export const myRequests = (me: Me) => prisma.portalRequest.findMany({ where: { customerId: { in: me.customerIds }, status: { not: "DRAFT" } }, orderBy: { at: "desc" }, take: 30 });
-export const myRequest = (me: Me, id: string) => prisma.portalRequest.findFirst({ where: { id, customerId: { in: me.customerIds }, OR: [{ status: { not: "DRAFT" } }, { contactId: me.id }] }, include: { customer: { select: { name: true } }, contact: { select: { name: true, portalLogin: true } } } });
+export const myRequest = (me: Me, id: string) => prisma.portalRequest.findFirst({ where: { id, customerId: { in: me.customerIds }, OR: [{ status: { not: "DRAFT" } }, mine(me)] }, include: { customer: { select: { name: true } }, contact: { select: { name: true, portalLogin: true } } } });
 export async function cancelRequest(me: Me, id: string) {
   const r = await prisma.portalRequest.findFirst({ where: { id, customerId: { in: me.customerIds }, status: { in: ["DRAFT", "NEW", "PICKUP_SET"] } } });
   if (!r) throw new Error("REQUEST_GONE");

@@ -119,7 +119,10 @@ async function main() {
   const all = Object.fromEntries(plan.lines.map((l) => [l.key, l.expected - l.deliveredBefore]));
   await refused(() => issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), delivered: all }), /RETEST_NOT_PASSED/, "no DNTH while the partner is still working on the machine");
   // 流程简化 第 6 步 (2026-12-19): the partner's 完成 makes the order ready — the DNTH and the IVTH are written at once, our own retest is no longer asked for
-  const fin0 = await addMilestone({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, stage: "COMPLETED", note: "test report RR-T-1" });
+  // 朱总 2026-12-22 验收要销售负责: typed by the engineer it waits for the sales person's verdict; then the order is made ready
+  const fin00 = await addMilestone({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, stage: "COMPLETED", note: "test report RR-T-1" });
+  assert(fin00.ready === null && (await prisma.deliveryNote.count({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } })) === 0, "完成 typed by the engineer waits for sales");
+  const fin0 = await (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: o.no, assetCode: motor.code, ok: true, actorCode: md.code });
   const autoDn = await prisma.deliveryNote.findFirstOrThrow({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } });
   assert(fin0.ready?.dn === autoDn.no && (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).status === "ACCEPTANCE_PENDING", `完成 → the system wrote ${autoDn.no}; the order waits for the customer`);
 

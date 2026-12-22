@@ -67,13 +67,33 @@ async function main() {
     assert((await kam(new Date())).quiet.every((x) => x.no !== po.no) && (await prisma.poFollowUp.count({ where: { purchaseOrderId: po.id } })) === 1, "KAM 在采购单上记了一条跟进，今天的提醒消失");
 
     console.log("验收 12：合作伙伴点「维修完成」→ KAM 收到提醒，送货单和请款单已生成；点「已从合作伙伴取回」后有外协返回记录");
-    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "done" }))) === "PARTNER_DONE_NEEDS_REPORT", "报完成必须带测试报告或视频");
-    const one = await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "rewound, tested", files: [{ name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }] });
+    // 朱总 2026-12-22: 完成要有设备的视频（文件里读得到拍摄时间）；验收由销售负责
+    const vid = (n: string, taken = true) => ({ name: `${n}.mp4`, url: `/api/uploads/pt-${n}-${stamp}.mp4`, takenAt: taken ? new Date().toISOString() : null });
+    const pic = (n: string, taken = true) => ({ name: `${n}.jpg`, url: `/api/uploads/pt-${n}-${stamp}.jpg`, takenAt: taken ? new Date().toISOString() : null });
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "done" }))) === "PARTNER_DONE_NEEDS_VIDEO", "报完成必须带设备的视频");
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [{ name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }], link: "https://example.com/v/x" }))) === "PARTNER_DONE_NEEDS_VIDEO", "只有报告或视频链接不算：要视频文件");
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("fwd", false)] }))) === "PARTNER_FILE_NO_TIME" && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("run"), pic("fwd", false)] }))) === "PARTNER_FILE_NO_TIME", "读不到拍摄时间的视频或照片（转发过的）被退回，并说是哪个文件");
+    const one = await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "rewound, tested", files: [vid("run1"), pic("plate1"), { name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }] });
     let o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(one.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code }))) === "COLLECT_NOT_DONE", "一台完成、另一台没完成：先不出单，也不能取货");
-    const two = await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", link: "https://example.com/v/motor2-test" });
+    assert((await kam(new Date())).check.some((x) => x.no === po.no) && (await noticesFor(sales)).some((n) => n.kind === "partnerCheck" && n.ref === po.no), "销售收到提醒：合作伙伴已报完成，请验收");
+    const two = await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", files: [vid("run2")] });
     o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
-    assert(!!two.ready?.dn && !!two.ready?.iv && two.ready.notes.length === 0 && o.status === "ACCEPTANCE_PENDING" && o.deliveries.length === 1 && o.deliveries[0].status === "ISSUED" && o.invoices.length === 1 && Number(o.invoices[0].amountDue) === Number(o.total), `两台都完成（第二台给的是视频链接）：系统同时生成送货单 ${two.ready?.dn} 和请款单 ${two.ready?.iv}，我方没有复测`);
+    assert(two.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && !(await kam(new Date())).done.some((x) => x.no === po.no), "两台都报了完成，但销售还没验收：不出单");
+    const { checkPartnerEvidence } = await import("../../src/server/partner-flow");
+    assert((await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: fin.code }))) === "NO_PERMISSION" && (await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: false, actorCode: sales.code }))) === "EVIDENCE_REDO_NEEDS_REASON", "财务不能验收；退回要写原因");
+    const redo = await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: false, note: "video too dark, nameplate not readable", actorCode: sales.code });
+    let seenM = (await partnerInquiry(me, pr))!.orders[0].machines.find((x) => x.assetCode === m1.code)!;
+    assert(redo.result === "REDO" && seenM.check === "REDO" && !seenM.done && seenM.redoNote === "video too dark, nameplate not readable", "销售退回补拍：合作伙伴在门户里看到原因，可以重新报完成");
+    await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "new video", files: [vid("run1b")] });
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("run1c")] }))) === "PARTNER_ALREADY_DONE", "重新报过之后，等验收，不能再报");
+    const okA = await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: sales.code });
+    assert(okA.ready === null && (await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: sales.code }))) === "EVIDENCE_ALREADY_CHECKED", "第一台验收通过；另一台还没验收，先不出单；验过的不能再验");
+    const okB = await checkPartnerEvidence({ orderNo: no, assetCode: m2.code, ok: true, actorCode: sales.code });
+    o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
+    assert(!!okB.ready?.dn && !!okB.ready?.iv && okB.ready.notes.length === 0 && o.status === "ACCEPTANCE_PENDING" && o.deliveries.length === 1 && o.deliveries[0].status === "ISSUED" && o.invoices.length === 1 && Number(o.invoices[0].amountDue) === Number(o.total), `两台都验收通过：系统同时生成送货单 ${okB.ready?.dn} 和请款单 ${okB.ready?.iv}，我方没有复测`);
+    seenM = (await partnerInquiry(me, pr))!.orders[0].machines.find((x) => x.assetCode === m1.code)!;
+    assert(seenM.check === "OK" && seenM.done && seenM.steps.some((x) => x.files.some((f) => !!f.takenAt)), "门户里显示已验收；文件带着拍摄时间");
     assert((await prisma.assetEvent.count({ where: { serviceOrderId: o.id, type: "REPAIRED" } })) === 2 && (await prisma.taxInvoice.count({ where: { serviceOrderId: o.id } })) === 0, "两台设备的档案里各记了一条合作维修；税票没有开");
     assert((await kam(new Date())).done.some((x) => x.no === po.no) && (await noticesFor(sales)).some((n) => n.kind === "partnerDone" && n.ref === po.no), "KAM 收到提醒：合作伙伴已修好，请安排取货送货");
     assert((await fails(() => collectFromPartner({ poNo: po.no, actorCode: fin.code }))) === "NO_PERMISSION" && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code, serials: [m1.code] }))) === "COLLECT_CHECK_SERIAL", "取货的人要逐台核对序列号；财务不能点");

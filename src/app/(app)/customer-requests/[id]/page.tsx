@@ -1,3 +1,4 @@
+import { requestFrom } from "@/lib/portal";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -25,7 +26,7 @@ export default async function DeskRequest({ params, searchParams }: { params: Pr
       <PageHeader back={{ href: "/customer-requests", label: u("deskTitle") }} title={<>{r.kind === "REPAIR" ? u("reqRepair") : u("reqFiles")} <span className="font-mono text-base text-navy/60">#{r.id.slice(-6).toUpperCase()}</span></>} badge={<Tag hot={r.status === "NEW"}>{u(`reqStatus_${r.status}`)}</Tag>} />
       <Flash ok={sp.ok} error={sp.error} />
       <Card title={t("customer")}>
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><Link href={`/customers/${r.customer.code}`} className="text-blue hover:underline">{r.customer.code} {r.customer.name}</Link><span>{r.contact.name}{r.contact.phone ? ` · ${r.contact.phone}` : ""}</span><span className="font-mono text-navy/70">{r.contact.portalLogin}</span><span className="text-navy/60">{localIso(r.at)!.slice(0, 16).replace("T", " ")}</span></div>
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm"><Link href={`/customers/${r.customer.code}`} className="text-blue hover:underline">{r.customer.code} {r.customer.name}</Link><span>{r.contact ? `${r.contact.name}${r.contact.phone ? ` · ${r.contact.phone}` : ""}` : requestFrom(r)}</span><span className="font-mono text-navy/70">{r.contact?.portalLogin}</span><span className="text-navy/60">{localIso(r.at)!.slice(0, 16).replace("T", " ")}</span></div>
         {r.kind === "FILES" && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm"><Tag>{u(`topic_${r.topic ?? "OTHER"}`)}</Tag>{r.refNo ? <span>{u("sendRefNo")} <b className="font-mono">{r.refNo}</b></span> : null}</div>}
         {r.note && <p className="mt-2 whitespace-pre-line text-sm font-semibold">{r.note}</p>}
         {files.length > 0 && <div className="mt-2 flex flex-wrap gap-2 text-sm">{files.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="rounded-lg border border-navy/25 px-2 py-1 text-blue hover:underline">{f.name}</a>)}</div>}

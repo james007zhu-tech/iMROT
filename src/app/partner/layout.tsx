@@ -1,3 +1,6 @@
+import { headers } from "next/headers";
+import { getTranslations } from "next-intl/server";
+import { doorShutHere } from "@/lib/portal";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -5,7 +8,8 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 export const metadata: Metadata = { title: "DCiT Partner" };
 
 /** 供应商门户: a partner's own door — phone-first, one column. Nothing of the staff system and nothing of the customers' portal is here. */
-export default function PartnerLayout({ children }: { children: React.ReactNode }) {
+export default async function PartnerLayout({ children }: { children: React.ReactNode }) {
+  if (doorShutHere((await headers()).get("host"))) return <div className="mx-auto max-w-xl p-6"><p className="rounded-lg border bg-white p-5 text-sm text-navy/80" data-door-shut>{(await getTranslations("ui"))("doorGone")}</p></div>;
   return (
     <div className="mx-auto min-h-screen max-w-2xl">
       <header className="sticky top-0 z-10 flex items-center justify-between bg-navy px-4 py-3 text-white">

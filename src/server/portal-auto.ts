@@ -15,6 +15,7 @@
  * Nothing here decides a price for the customer or moves a machine. When the papers are not such a list, or cannot be
  * read, the request stays what it was: papers on the desk for a colleague.
  */
+import { requestFrom } from "@/lib/portal";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { disagreements, type Reading } from "@/lib/intake";
@@ -94,7 +95,7 @@ export async function autoItemList(requestId: string, files: IntakeFile[], local
   if (r.customer.salesId) await prisma.serviceOrder.update({ where: { no: order.no }, data: { salesId: r.customer.salesId } });
   const inq = await prisma.purchaseInquiry.findFirst({ where: { serviceOrder: { no: order.no }, kind: "PARTS" }, orderBy: { createdAt: "desc" }, select: { no: true } });
   await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "IN_HAND", orderNo: order.no, inquiryNo: inq?.no ?? null, lines: lines as unknown as Prisma.InputJsonValue } });
-  await audit(d.id, "PORTAL_ITEM_LIST_AUTO", order.no, { by: "system", request: r.id, from: r.contact.portalLogin ?? r.contact.name, lines: lines.length, madeParts: made, inquiry: inq?.no ?? null, inDoubt: lines.filter((l) => l.doubt).map((l) => l.lineNo) });
+  await audit(d.id, "PORTAL_ITEM_LIST_AUTO", order.no, { by: "system", request: r.id, from: requestFrom(r), lines: lines.length, madeParts: made, inquiry: inq?.no ?? null, inDoubt: lines.filter((l) => l.doubt).map((l) => l.lineNo) });
   // everything in stock: nothing to ask a supplier — the quote can be drafted at once
   if (!inq) await draftTradeQuote(order.no).catch((e) => console.warn(`[portal] quote not drafted for ${order.no}: ${(e as Error).message.slice(0, 160)}`));
   return { orderNo: order.no, inquiryNo: inq?.no ?? null, lines };
@@ -156,6 +157,6 @@ export async function autoRepairList(requestId: string, files: IntakeFile[], cus
   }
   if (!machines.length) return null;
   await prisma.portalRequest.update({ where: { id: r.id }, data: { kind: "REPAIR", machines: machines as unknown as Prisma.InputJsonValue } });
-  await audit(d.id, "PORTAL_REPAIR_LIST_AUTO", r.id, { by: "system", from: r.contact.portalLogin ?? r.contact.name, machines: machines.length, matched: machines.filter((m) => m.assetCode).map((m) => m.assetCode) });
+  await audit(d.id, "PORTAL_REPAIR_LIST_AUTO", r.id, { by: "system", from: requestFrom(r), machines: machines.length, matched: machines.filter((m) => m.assetCode).map((m) => m.assetCode) });
   return machines;
 }

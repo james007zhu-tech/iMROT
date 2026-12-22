@@ -97,3 +97,12 @@ export async function batchReturnAction(no: string, f: FormData) {
     return r.no;
   }, back(no));
 }
+
+/** 供应商验收由销售负责 (朱总 2026-12-22): the verdict on the partner's photos and videos — 验收通过 or 退回补拍 with the reason. */
+export async function evidenceAction(no: string, f: FormData) {
+  await guarded(async () => {
+    const me = await currentEmployee(); await assertOrderAccess(me, no);
+    const r = await (await import("@/server/partner-flow")).checkPartnerEvidence({ orderNo: no, assetCode: String(f.get("assetCode")), ok: String(f.get("verdict")) === "OK", note: str(f, "note"), actorCode: me.code });
+    return r.result;
+  }, back(no));
+}

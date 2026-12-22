@@ -269,7 +269,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       {mayPortal && (
         <Card title={<span id="portal">{u("portalCard")}</span>}>
           {portalHead ? <p className="text-sm">{u("portalHandledBy")} <Link href={`/customers/${portalHead.code}#portal`} className="text-blue hover:underline">{portalHead.code} {portalHead.name}</Link>{portalHead.portalSlug ? <span className="ml-2 font-mono text-navy/70">/{portalHead.portalSlug}</span> : null}</p> : null}
-          {c.portalSlug ? <p className="text-sm">{u("portalAddress")} <span className="font-mono">customer.ducheng-industrial.com/{c.portalSlug}</span>{portalKin.filter((x) => x.id !== c.portalWithId).map((x) => <span key={x.id} className="ml-3 text-navy/75">+ {x.code} {x.name}</span>)}</p> : !portalHead ? <p className="text-sm text-navy/65">{u("portalNone")}</p> : null}
+          {c.portalSlug ? <p className="text-sm">{u("portalAddress")} <span className="font-mono">portal.ducheng-industrial.com/{c.portalSlug}</span>{portalKin.filter((x) => x.id !== c.portalWithId).map((x) => <span key={x.id} className="ml-3 text-navy/75">+ {x.code} {x.name}</span>)}</p> : !portalHead ? <p className="text-sm text-navy/65">{u("portalNone")}</p> : null}
           {c.poPrefixes.length > 0 && <p className="mt-1 text-sm">{u("portalPoPrefixes")} <span className="font-mono">{c.poPrefixes.join(", ")}</span></p>}
           {me0.role === "MD" && (
             <form action={portalEntry} className="mt-3 rounded-lg border border-hair bg-[#F8FAFC] p-3">

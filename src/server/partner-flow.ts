@@ -14,8 +14,20 @@ import { hasRole } from "@/lib/caps";
 import { audit } from "@/server/audit";
 import { MANUAL_STAGES, type PartnerStageKind } from "@/lib/srm";
 import { canTransitionAsset } from "@/lib/lifecycle";
+import { mediaKind } from "@/lib/media-kind";
 
-type Att = { name: string; url: string; kind?: string };
+type Att = { name: string; url: string; kind?: string; /** capture time read from the file (lib/capture-time), ISO */ takenAt?: string | null };
+type Ms = { assetId: string | null; stage: string; checkResult?: string | null; at?: Date };
+/** The rule began on this day: a 完成 reported before it was never waiting for sales (those orders moved on under the earlier rule). */
+export const EVIDENCE_RULE_FROM = new Date("2026-12-22T04:00:00Z");
+/** 销售验收 (朱总 2026-12-22): the verdict on a machine's latest 完成 in its present stay — OK, REDO (sent back for new photos / video), WAITING, or null when the partner has not reported 完成. */
+export function evidenceState(ms: Ms[], assetId: string): "OK" | "REDO" | "WAITING" | null {
+  const mine = ms.filter((m) => m.assetId === assetId), from = mine.map((m) => m.stage).lastIndexOf("SENT");
+  const last = mine.slice(Math.max(from, 0)).filter((m) => m.stage === "COMPLETED").at(-1);
+  return !last ? null : last.checkResult === "OK" || (!last.checkResult && !!last.at && last.at < EVIDENCE_RULE_FROM) ? "OK" : last.checkResult === "REDO" ? "REDO" : "WAITING";
+}
+const isVideo = (f: Att) => mediaKind(f.name) === "video" || mediaKind(f.url) === "video";
+const isMedia = (f: Att) => isVideo(f) || mediaKind(f.name) === "image" || mediaKind(f.url) === "image";
 const desk = () => prisma.employee.findFirstOrThrow({ where: { active: true, role: "MD" }, orderBy: { code: "asc" } });
 
 /** One machine's stages in its present stay at the partner (since the last SENT). */
@@ -58,14 +70,49 @@ export async function partnerProgress(me: { login: string; name: string; supplie
   if (!MANUAL_STAGES.includes(stage)) throw new Error("PARTNER_STAGE");
   const link = po.serviceOrder.assets.find((a) => a.asset.code === input.assetCode);
   if (!link || !atPartner(stagesOf(po, link.assetId))) throw new Error("PARTNER_MACHINE");
-  if (partnerDone(stagesOf(po, link.assetId))) throw new Error("PARTNER_ALREADY_DONE");
-  const url = input.link?.trim(), files = [...(input.files ?? []), ...(url && /^https?:\/\/\S+$/i.test(url) ? [{ name: "video link", url, kind: "LINK" }] : [])];
-  if (stage === "COMPLETED" && !files.length) throw new Error("PARTNER_DONE_NEEDS_REPORT");
+  // 完成 already reported: nothing more until sales sends it back for new evidence (退回补拍)
+  if (partnerDone(stagesOf(po, link.assetId)) && evidenceState(po.milestones, link.assetId) !== "REDO") throw new Error("PARTNER_ALREADY_DONE");
+  const url = input.link?.trim(), files: Att[] = [...(input.files ?? []), ...(url && /^https?:\/\/\S+$/i.test(url) ? [{ name: "video link", url, kind: "LINK" }] : [])];
+  // 供应商的验收要通过照片、视频来提供 (朱总 2026-12-22): 完成 is proved by a video of the machine — every kind of machine, a
+  // motor running under power — and every photo and video of it must say when it was taken (read from the file itself;
+  // one that was forwarded through a chat app has lost it: the original is asked for). A link or a PDF may come with it,
+  // never instead of it. Where it was taken is not looked at.
+  if (stage === "COMPLETED") {
+    const blank = files.filter((f) => isMedia(f) && !f.takenAt);
+    if (blank.length) throw new Error(`PARTNER_FILE_NO_TIME:${blank.map((f) => f.name).join(", ").slice(0, 80)}`);
+    if (!files.some((f) => isVideo(f) && f.takenAt)) throw new Error("PARTNER_DONE_NEEDS_VIDEO");
+  }
   const d = await desk();
   await prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage, note: [input.note?.trim(), `— ${me.name} (${me.login})`].filter(Boolean).join(" "), attachments: files.length ? (files as unknown as Prisma.InputJsonValue) : undefined, byId: d.id } });
   await audit(d.id, "PARTNER_PROGRESS", po.no, { by: me.login, machine: input.assetCode, stage, files: files.length });
-  const ready = stage === "COMPLETED" ? await readyIfAllDone(po.no) : null;
-  return { poNo: po.no, stage, ready };
+  // 完成 now waits for the sales person's look at the evidence (checkPartnerEvidence) — the order moves on from there
+  return { poNo: po.no, stage, ready: null as Awaited<ReturnType<typeof readyIfAllDone>> };
+}
+
+/**
+ * 供应商验收由销售负责 (朱总 2026-12-22 "验收要销售负责"): the sales person of the order (or the MD) looks at the photos and
+ * videos the partner handed in with 完成 and says OK — the machine counts as done and, when every machine is, the order
+ * moves on (DNTH + IVTH as before) — or REDO with the reason: the partner sees it in the portal and reports 完成 again
+ * with new evidence. Nothing is deleted; the verdict stands on the milestone with who and when.
+ */
+export async function checkPartnerEvidence(input: { orderNo: string; assetCode: string; ok: boolean; note?: string; actorCode: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.orderNo }, select: { id: true, no: true, salesId: true, customer: { select: { salesId: true, siliconId: true } }, assets: { select: { assetId: true, asset: { select: { code: true } } } } } });
+  const owns = o.salesId === actor.id || o.customer.salesId === actor.id || o.customer.siliconId === actor.id;
+  if (!actor.active || !(hasRole(actor, "MD") || (hasRole(actor, "SALES") && owns))) throw new Error("NO_PERMISSION");
+  const link = o.assets.find((a) => a.asset.code === input.assetCode);
+  if (!link) throw new Error("PARTNER_MACHINE");
+  const ms = await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { serviceOrderId: o.id, kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, assetId: link.assetId }, orderBy: { at: "asc" }, include: { purchaseOrder: { select: { no: true } } } });
+  const from = ms.map((m) => m.stage as string).lastIndexOf("SENT");
+  const last = ms.slice(Math.max(from, 0)).filter((m) => m.stage === "COMPLETED").at(-1);
+  if (!last) throw new Error("EVIDENCE_NOT_HANDED_IN");
+  if (last.checkResult) throw new Error(`EVIDENCE_ALREADY_CHECKED:${last.checkResult}`);
+  const note = input.note?.trim() || null;
+  if (!input.ok && !note) throw new Error("EVIDENCE_REDO_NEEDS_REASON");
+  await prisma.subcontractMilestone.update({ where: { id: last.id }, data: { checkResult: input.ok ? "OK" : "REDO", checkedAt: new Date(), checkedBy: actor.code, checkNote: note } });
+  await audit(actor.id, input.ok ? "PARTNER_EVIDENCE_OK" : "PARTNER_EVIDENCE_REDO", last.purchaseOrder.no, { machine: input.assetCode, note });
+  const ready = input.ok ? await readyIfAllDone(last.purchaseOrder.no) : null;
+  return { poNo: last.purchaseOrder.no, result: input.ok ? "OK" as const : "REDO" as const, ready };
 }
 
 /**
@@ -79,6 +126,9 @@ export async function readyIfAllDone(poNo: string): Promise<{ dn: string | null;
   const all = await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { serviceOrderId: o.id } }, orderBy: { at: "asc" }, select: { assetId: true, stage: true } });
   const st = (id: string) => all.filter((m) => m.assetId === id).map((m) => m.stage);
   if (!o.assets.every((a) => partnerDone(st(a.assetId)))) return null;
+  // 销售验收: a 完成 reported by the partner counts once sales has accepted its photos and videos (our own passed retest counts as before)
+  const checks = await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { serviceOrderId: o.id } }, orderBy: { at: "asc" }, select: { assetId: true, stage: true, checkResult: true, at: true } });
+  if (!o.assets.every((a) => { const c = cycleOf(st(a.assetId)); return c.lastIndexOf("RETEST_PASSED") > c.lastIndexOf("COMPLETED") || evidenceState(checks, a.assetId) === "OK"; })) return null;
   const d = await desk();
   if (o.status === "IN_PROGRESS") await prisma.$transaction(async (tx) => {
     for (const a of o.assets) {
@@ -134,17 +184,20 @@ export async function addPoFollowUp(input: { poNo: string; actorCode: string; no
 export async function partnerWatch(scope: Prisma.ServiceOrderWhereInput, today = new Date()) {
   const start = new Date(today); start.setHours(0, 0, 0, 0);
   const pos = await prisma.purchaseOrder.findMany({ where: { kind: "SUBCONTRACT", status: { in: ["SENT", "PARTIAL"] }, serviceOrder: { mode: "PARTNER_REPAIR", ...scope } }, take: 60,
-    select: { no: true, approvedAt: true, createdAt: true, supplier: { select: { name: true } }, milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true, at: true, createdAt: true } }, followUps: { orderBy: { at: "desc" }, take: 1, select: { at: true } }, serviceOrder: { select: { no: true, assets: { select: { assetId: true } } } } } });
-  const quiet: { no: string; who: string; days: number }[] = [], done: { no: string; who: string }[] = [];
+    select: { no: true, approvedAt: true, createdAt: true, supplier: { select: { name: true } }, milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true, at: true, createdAt: true, checkResult: true } }, followUps: { orderBy: { at: "desc" }, take: 1, select: { at: true } }, serviceOrder: { select: { no: true, assets: { select: { assetId: true } } } } } });
+  const quiet: { no: string; who: string; days: number }[] = [], done: { no: string; who: string }[] = [], check: { no: string; who: string; order: string }[] = [];
   for (const po of pos) {
     const ids = po.serviceOrder?.assets.map((a) => a.assetId) ?? [];
     const st = (id: string) => po.milestones.filter((m) => m.assetId === id).map((m) => m.stage);
     const there = ids.filter((id) => atPartner(st(id)));
     if (!there.length) continue;
-    if (there.every((id) => partnerDone(st(id)))) { done.push({ no: po.no, who: po.supplier.name }); continue; }
+    // 销售验收: a 完成 that sales has not looked at yet → 请验收 (the order's partner page); sent back → the partner's turn again
+    if (there.some((id) => evidenceState(po.milestones, id) === "WAITING")) check.push({ no: po.no, who: po.supplier.name, order: po.serviceOrder?.no ?? "" });
+    if (there.every((id) => partnerDone(st(id)) && evidenceState(po.milestones, id) !== "REDO" && evidenceState(po.milestones, id) !== "WAITING")) { done.push({ no: po.no, who: po.supplier.name }); continue; }
+    if (there.every((id) => partnerDone(st(id)) && evidenceState(po.milestones, id) === "WAITING")) continue; // nothing to chase: it waits for us
     const last = Math.max(0, ...po.milestones.filter((m) => m.stage !== "SENT").map((m) => m.createdAt.getTime()), ...(po.followUps[0] ? [po.followUps[0].at.getTime()] : []));
     const since = last || (po.approvedAt ?? po.createdAt).getTime(); // sent (approved) and nothing reported yet: counted from the sending
     if (since < start.getTime()) quiet.push({ no: po.no, who: po.supplier.name, days: Math.max(1, Math.floor((start.getTime() - since) / 86_400_000) + 1) });
   }
-  return { quiet, done };
+  return { quiet, done, check };
 }

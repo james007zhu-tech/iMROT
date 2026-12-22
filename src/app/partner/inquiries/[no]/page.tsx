@@ -9,6 +9,7 @@ import { currentPriceList } from "@/server/price-list";
 import { PartnerPriceForm } from "@/components/PartnerPriceForm";
 import { REPAIR_CHOICES, hpOf, powerKw } from "@/lib/price-list";
 import { saveUpload } from "@/lib/uploads";
+import { captureTime } from "@/lib/capture-time";
 import { PendingButton } from "@/components/PendingButton";
 import { errorCode } from "@/lib/errors";
 
@@ -44,10 +45,11 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
     "use server";
     const me = await currentPartner();
     try {
-      const files: { name: string; url: string }[] = [];
-      for (const x of form.getAll("files")) if (x instanceof File && x.size > 0) files.push({ ...(await saveUpload(x, "pt")), name: x.name });
+      // 拍摄时间以文件里读出来的为准 (朱总 2026-12-22): read from each photo / video itself before it is stored; where it was taken is not read
+      const files: { name: string; url: string; takenAt: string | null }[] = [];
+      for (const x of form.getAll("files")) if (x instanceof File && x.size > 0) { const takenAt = captureTime(Buffer.from(await x.arrayBuffer()), x.name)?.toISOString() ?? null; files.push({ ...(await saveUpload(x, "pt")), name: x.name, takenAt }); }
       await partnerProgress(me, no, { assetCode: String(form.get("assetCode") ?? ""), stage: String(form.get("stage") ?? ""), note: String(form.get("note") ?? ""), link: String(form.get("link") ?? ""), files });
-    } catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}#work`); }
+    } catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}&d=${encodeURIComponent(c.split(":").slice(1).join(":").slice(0, 80))}#work`); }
     redirect(`/partner/inquiries/${no}?ok=2#work`);
   }
   const STAGES = ["ARRIVED", "DISASSEMBLED", "REPAIRING", "TESTING", "COMPLETED"] as const;
@@ -123,7 +125,8 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
           {e && e.startsWith("PARTNER_") && <p className="mt-2 text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: d ?? "" }) : e}</p>}
           <ul className="mt-2 space-y-3">{o.machines.map((m) => (
             <li key={m.assetCode} className="rounded-lg bg-[#F4F7FB] p-2.5 text-sm">
-              <div className="font-semibold"><span className="font-mono">{m.assetCode}</span> · S/N {m.serial} {m.back ? <span className="ml-1 text-[#1F8A4C]">✓ {u("ptCollected")}</span> : m.done ? <span className="ml-1 text-[#1F8A4C]">✓ {u("ptDone")}</span> : null}</div>
+              <div className="font-semibold"><span className="font-mono">{m.assetCode}</span> · S/N {m.serial} {m.back ? <span className="ml-1 text-[#1F8A4C]">✓ {u("ptCollected")}</span> : m.done ? <span className="ml-1 text-[#1F8A4C]" data-check={m.check ?? ""}>✓ {u(m.check === "OK" ? "ptDone" : "ptDoneWaitsCheck")}</span> : null}</div>
+              {m.check === "REDO" && <p className="mt-1 rounded border border-[#E6A23C] bg-[#FFF4E5] px-2 py-1.5 text-[13px] text-[#8A4B00]" data-redo>{u("ptRedo", { reason: m.redoNote ?? "" })}</p>}
               {m.steps.length > 0 && <ol className="mt-1 space-y-1 text-[13px] text-navy/80">{m.steps.map((x, i) => <li key={i}>{fmt(x.at)} · <b>{u(`stage_${x.stage}`)}</b>{x.note ? ` · ${x.note}` : ""}{x.files.length ? <span className="ml-1"><ReportFiles bare files={x.files.filter((f) => f.url.startsWith("/api/uploads/"))} title="" via="/api/partner/files" />{x.files.filter((f) => !f.url.startsWith("/api/uploads/")).map((f) => <a key={f.url} href={f.url} className="ml-1 text-blue underline">{f.name}</a>)}</span> : null}</li>)}</ol>}
               {m.here && !m.done && <form action={progress} className="mt-2 space-y-2">
                 <input type="hidden" name="assetCode" value={m.assetCode} />

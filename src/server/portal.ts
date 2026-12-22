@@ -8,7 +8,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
-import { INVITE_DAYS, RESERVED, nextPortalLogin, passwordProblem, prefixOk, slugOk } from "@/lib/portal";
+import { INVITE_DAYS, RESERVED, doorCodeFree, nextPortalLogin, passwordProblem, prefixOk, slugOk } from "@/lib/portal";
 
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const audit = (actorId: string, action: string, target: string, detail?: object) => prisma.auditLog.create({ data: { actorId, action, target, detail: detail as object | undefined } });
@@ -24,9 +24,9 @@ export async function setPortalEntry(input: { customerCode: string; actorCode: s
   if (actor.role !== "MD" || !actor.active) throw new Error("NO_PERMISSION");
   const c = await prisma.customer.findUniqueOrThrow({ where: { code: input.customerCode } });
   const slug = input.slug?.trim().toLowerCase() || null, prefix = input.prefix?.trim().toUpperCase() || null;
-  if (slug && (!slugOk(slug) || RESERVED.has(slug))) throw new Error(`PORTAL_SLUG_BAD:${slug}`);
+  if (slug && (!slugOk(slug) || RESERVED.has(slug) || !doorCodeFree(slug))) throw new Error(`PORTAL_SLUG_BAD:${slug}`);
   if (prefix && !prefixOk(prefix)) throw new Error(`PORTAL_PREFIX_BAD:${prefix}`);
-  if (slug && (await prisma.customer.findFirst({ where: { portalSlug: slug, id: { not: c.id } } }))) throw new Error(`PORTAL_SLUG_TAKEN:${slug}`);
+  if (slug && ((await prisma.customer.findFirst({ where: { portalSlug: slug, id: { not: c.id } } })) || (await prisma.supplier.findFirst({ where: { portalSlug: slug } })))) throw new Error(`PORTAL_SLUG_TAKEN:${slug}`);
   if (prefix && (await prisma.customer.findFirst({ where: { portalPrefix: prefix, id: { not: c.id } } }))) throw new Error(`PORTAL_PREFIX_TAKEN:${prefix}`);
   let withId: string | null = null;
   if (input.withCode?.trim()) {

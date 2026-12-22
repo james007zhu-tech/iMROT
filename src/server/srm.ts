@@ -323,7 +323,9 @@ export async function addMilestone(input: z.input<typeof MilestoneInput>) {
   if (!link) throw new Error(`ASSET_NOT_ON_ORDER:${d.assetCode}`);
   if (custodyOf(assetStages(po, link.assetId)) !== "AT_PARTNER") throw new Error(`NOT_AT_PARTNER:${d.assetCode}`);
   if (!MANUAL_STAGES.includes(d.stage)) throw new Error(`STAGE_NOT_MANUAL:${d.stage}`);
-  const made = await prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage: d.stage, at: d.at ?? new Date(), note: d.note, attachments: d.attachments as Prisma.InputJsonValue | undefined, byId: actor.id } });
+  // 供应商验收由销售负责 (朱总 2026-12-22): a 完成 typed by the MD or a sales person is their own verdict; typed by anyone else it waits for sales like the partner's own
+  const salesOwn = d.stage === "COMPLETED" && (hasRole(actor, "MD") || hasRole(actor, "SALES"));
+  const made = await prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage: d.stage, at: d.at ?? new Date(), note: d.note, attachments: d.attachments as Prisma.InputJsonValue | undefined, byId: actor.id, ...(salesOwn ? { checkResult: "OK", checkedAt: new Date(), checkedBy: actor.code } : {}) } });
   // 完成 entered by a colleague on the partner's word counts as the partner's own (流程简化 §5.2): the order is made ready the same way
   const ready = d.stage === "COMPLETED" ? await (await import("@/server/partner-flow")).readyIfAllDone(po.no).catch(() => null) : null;
   return Object.assign(made, { ready });

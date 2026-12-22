@@ -21,6 +21,8 @@ import { sameSupplier, webLink, type Contact } from "@/lib/supplier";
 import { defaultPaymentMode } from "@/lib/srm";
 
 import { PartnerAccounts } from "@/components/PartnerAccounts";
+import { PORTAL_DOMAIN } from "@/lib/portal";
+import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 const ASSET_TYPES = ["MOTOR", "VFD", "PLC", "PANEL", "DRIVE_TRAIN", "SENSOR", "OTHER"] as const;
 
@@ -98,8 +100,24 @@ export default async function SupplierPage({ params, searchParams }: { params: P
       {Array.isArray(s.files) && s.files.length > 0 && <Card title={u("supplierPapers")}>
         <ul className="space-y-1 text-sm">{(s.files as { name: string; url: string }[]).map((f) => <li key={f.url}><a href={f.url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{f.name}</a></li>)}</ul>
       </Card>}
+      {s.code && mayEdit && <Card title={<span id="door">{u("supDoor")}</span>}>
+        {s.portalSlug ? <p className="text-sm">{u("portalAddress")} <span className="font-mono" data-sup-door>{PORTAL_DOMAIN}/{s.portalSlug}</span></p> : <p className="text-sm text-navy/65">{u("supDoorNone")}</p>}
+        {me.role === "MD" && (
+          <form action={async (form: FormData) => {
+            "use server";
+            const who = await currentEmployee();
+            let err = "";
+            try { await (await import("@/server/partner-portal")).setSupplierDoor({ supplierCode: s.code!, actorCode: who.code, slug: String(form.get("slug") ?? "") }); } catch (e) { err = (e as Error).message.split(":")[0]; }
+            redirect(`/suppliers/${s.code}?${err ? `error=${err}` : "ok=1"}#door`);
+          }} className="mt-2 flex flex-wrap items-end gap-2" data-sup-door-form>
+            <Field label={u("portalSlug")}><input name="slug" defaultValue={s.portalSlug ?? ""} pattern="[a-z][a-z0-9-]{1,39}" className={inputCls} /></Field>
+            <button className={btnGhost}>{t("save")}</button>
+            <p className="w-full text-xs text-navy/65">{u("supDoorHint")}</p>
+          </form>
+        )}
+      </Card>}
       {s.isPartner && s.code && mayEdit && <Card title={u("ptAccounts")}>
-        <PartnerAccounts supplierCode={s.code} door="/partner/login" logins={logins.map((l) => ({ id: l.id, login: l.login, name: l.name, state: l.passwordHash ? "live" as const : l.inviteUntil && l.inviteUntil > new Date() ? "waiting" as const : "closed" as const }))}
+        <PartnerAccounts supplierCode={s.code} door={s.portalSlug ? `https://${PORTAL_DOMAIN}/${s.portalSlug}` : "/partner/login"} logins={logins.map((l) => ({ id: l.id, login: l.login, name: l.name, state: l.passwordHash ? "live" as const : l.inviteUntil && l.inviteUntil > new Date() ? "waiting" as const : "closed" as const }))}
           labels={{ name: u("ptAccName"), phone: t("phone"), open: u("ptAccOpen"), again: u("portalAgain"), close: u("portalClose"), sure: u("portalCloseSure"), linkFor: u.raw("portalLinkFor") as string, copy: u("portalCopy"), copied: u("portalCopied"), note: u("ptAccNote"), live: u("ptAccLive"), waiting: u("portalWaiting"), closed: u("portalClosed"), none: u("ptAccNone"), door: u("ptAccDoor") }} />
       </Card>}
       <Card title={u("partnerProfile")}>

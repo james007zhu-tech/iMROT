@@ -41,3 +41,28 @@ export function passwordProblem(pw: string, login?: string): string | null {
   return null;
 }
 export const INVITE_DAYS = 7;
+
+/** 管理员进门 (朱总 2026-12-22): what stands on anything the MD wrote for a customer or a supplier from inside their door. */
+export const ADMIN_MARK = "由 DCiT 管理员代办";
+/** Who a portal request is from, as shown to anyone: the customer's own person, or the MD who acted for them (byStaff = "code name"). */
+export const requestFrom = (r: { byStaff?: string | null; contact?: { portalLogin?: string | null; name: string } | null }) => (r.contact ? r.contact.portalLogin ?? r.contact.name : `${ADMIN_MARK} · ${(r.byStaff ?? "").split(" ").slice(1).join(" ") || r.byStaff || "DCiT"}`);
+
+/**
+ * 一个域名、一家一个入口 (朱总 2026-12-22): portal.ducheng-industrial.com/<code> — dhth, thth, zcth … Customers and
+ * suppliers share the domain and the namespace of codes. PORTAL_DOMAIN is what pages print; a host counts as the
+ * portal's when it is PORTAL_HOST or begins with "portal." (the old "customer." host counts until PORTAL_ONLY=on).
+ */
+export const PORTAL_DOMAIN = "portal.ducheng-industrial.com";
+const bareHost = (host: string | null | undefined) => (host ?? "").split(":")[0].toLowerCase();
+export const portalOnly = () => process.env.PORTAL_ONLY === "on";
+export function onPortalHost(host: string | null | undefined): boolean {
+  const h = bareHost(host);
+  return !!h && (h === (process.env.PORTAL_HOST ?? "").toLowerCase() || h.startsWith("portal.") || (!portalOnly() && h.startsWith("customer.")));
+}
+/** 旧地址全废掉: once PORTAL_ONLY=on, the portal's pages answer on the portal's host only (and on a developer's own machine). */
+export function doorShutHere(host: string | null | undefined): boolean {
+  const h = bareHost(host);
+  return portalOnly() && !onPortalHost(h) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(h);
+}
+/** A code that would collide with a page of the system on the portal's host (these paths never reach a door). */
+export const doorCodeFree = (v: string) => slugOk(v) && !RESERVED.has(v) && !/^(portal|partner|api|login|faults|forgot|reset|verify|brand|uploads|favicon|door)/.test(v);

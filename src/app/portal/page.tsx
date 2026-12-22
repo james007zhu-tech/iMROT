@@ -24,9 +24,10 @@ export default async function PortalHome() {
   const open = requests.filter((r) => ["NEW", "PICKUP_SET", "RECEIVED", "IN_HAND"].includes(r.status));
   const fmt = (d: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(d);
   const many = me.companies.length > 1, short = (id: string | null) => { const c = me.companies.find((x) => x.id === id); return c ? c.shortName || c.name.split(/\s+/).slice(0, 2).join(" ") : ""; };
-  async function out() { "use server"; await signOutContact(); redirect("/portal/login"); }
+  async function out() { "use server"; await signOutContact(); redirect("/portal/door"); }
   return (
     <div className="space-y-4">
+      {me.admin && <p className="rounded-lg border border-[#E8B15A] bg-[#FFF7E8] p-3 text-sm text-[#7A4300]" data-admin-banner>{u("doorAdminBanner", { company: me.customer.name })}</p>}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">{me.companies.map((c) => <div key={c.id} className="font-bold">{c.name}</div>)}<div className="text-sm text-navy/70">{me.name}{me.portalLogin ? <span className="ml-2 font-mono">{me.portalLogin}</span> : null}</div></div>
         <form action={out}><button className="whitespace-nowrap text-sm text-blue">{t("signOut")}</button></form>

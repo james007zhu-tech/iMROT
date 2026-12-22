@@ -14,7 +14,7 @@ export default async function PartnerHome() {
   const rows = await partnerInquiries(me);
   const fmt = (d: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(d);
   const waiting = rows.filter((r) => r.state === "TO_CONFIRM" || r.state === "TO_QUOTE"), rest = rows.filter((r) => !waiting.includes(r));
-  async function out() { "use server"; await signOutPartner(); redirect("/partner/login"); }
+  async function out() { "use server"; await signOutPartner(); redirect("/portal/door"); }
   const card = (r: (typeof rows)[number]) => (
     <li key={r.no}><Link href={`/partner/inquiries/${r.no}`} className="block rounded-xl border bg-white p-4">
       <div className="flex items-center justify-between gap-2"><span className="font-mono font-semibold">{r.no}</span><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[r.state]}`}>{u(`ptState_${r.state}`)}</span></div>
@@ -24,6 +24,7 @@ export default async function PartnerHome() {
   );
   return (
     <div className="space-y-4">
+      {me.admin && <p className="rounded-lg border border-[#E8B15A] bg-[#FFF7E8] p-3 text-sm text-[#7A4300]" data-admin-banner>{u("doorAdminBanner", { company: me.supplier.name })}</p>}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0"><div className="font-bold">{me.supplier.name}</div><div className="text-sm text-navy/70">{me.name} <span className="ml-1 font-mono">{me.login}</span></div></div>
         <form action={out}><button className="whitespace-nowrap text-sm text-blue">{t("signOut")}</button></form>

@@ -1,3 +1,4 @@
+import { requestFrom } from "@/lib/portal";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -69,7 +70,7 @@ export default async function PortalRequestPage({ params, searchParams }: { para
   return (
     <div className="space-y-3">
       {head}
-      <div className="text-sm text-navy/70">{r.customer.name} · {r.contact.portalLogin ?? r.contact.name} · {fmt(r.at)}</div>
+      <div className="text-sm text-navy/70">{r.customer.name} · {requestFrom(r)} · {fmt(r.at)}</div>
       {st === "CANCELLED" && <p className="rounded-lg border bg-white p-3 text-sm font-semibold">{u("reqCancelled")}</p>}
       {r.kind === "REPAIR" ? (
         <ul className="space-y-2">
