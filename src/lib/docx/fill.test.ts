@@ -52,3 +52,22 @@ describe("docx fill", () => {
     expect(fillXml(xml, { TOTAL: "0" }).unfilled.sort()).toEqual(["L_DESC", "L_NO"]);
   });
 });
+
+// 朱总 2026-12-22: 所有导出的文档的页码放右下角，写成 1/3、2/3
+describe("page numbers: bottom right, page/pages", () => {
+  const dir = "templates/word";
+  const names = (require("node:fs") as typeof import("node:fs")).readdirSync(dir).filter((f: string) => f.endsWith(".docx"));
+  it("every template comes out with PAGE/NUMPAGES after a right tab at the text edge", () => {
+    expect(names.length).toBeGreaterThan(30);
+    for (const n of names) {
+      const { docx } = fillDocx(readFileSync(`${dir}/${n}`), {});
+      const footers = readZip(docx).filter((e) => /^word\/footer\d*\.xml$/.test(e.name)).map((e) => e.data.toString("utf8"));
+      expect(footers.length, n).toBeGreaterThan(0);
+      for (const f of footers) {
+        expect(f, n).toMatch(/<w:tab w:val="right" w:pos="\d+"\/>/);
+        expect(f, n).toMatch(/<w:tab\/><\/w:r><w:fldSimple w:instr=" PAGE ">[\s\S]*?<w:t>\/<\/w:t><\/w:r><w:fldSimple w:instr=" NUMPAGES ">/);
+        expect(f, n).not.toMatch(/<w:fldSimple w:instr="PAGE"\/>/);
+      }
+    }
+  });
+});

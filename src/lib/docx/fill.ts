@@ -86,15 +86,47 @@ export function fillXml(xml: string, values: FieldValues): { xml: string; unfill
   return { xml: out, unfilled: [...unfilled] };
 }
 
+/**
+ * 页码放右下角，写成 1/3、2/3 (朱总 2026-12-22: "所有导出的文档的页码全部放到右下角，用1/3，2/3的方式来确保每一页都不丢").
+ * Every DCiT template ends its footer line with a bare PAGE field after the form code. Here that field becomes
+ * "page/pages", pushed to the right edge of the text area by a right tab stop set on the footer paragraph itself
+ * (the Footer style's own centre and right stops are cleared, so the number sits at the margin whatever the style says).
+ * `textWidth` = page width − left − right margin of the document, in twentieths of a point.
+ */
+export function pageOfPages(footerXml: string, textWidth: number, styleStops: number[] = []): string {
+  if (!/<w:fldSimple w:instr="\s*PAGE\s*"\s*\/>/.test(footerXml) || /NUMPAGES/.test(footerXml)) return footerXml;
+  // the number wears the footer's own font, a little larger and darker than the form code so it is read at a glance
+  const look = (para: string) => { const m = [...para.matchAll(/<w:rPr>[\s\S]*?<\/w:rPr>/g)].pop()?.[0] ?? ""; return m.replace(/<w:sz w:val="\d+"\/>/, '<w:sz w:val="18"/>').replace(/<w:szCs w:val="\d+"\/>/, '<w:szCs w:val="18"/>').replace(/<w:color w:val="[0-9A-Fa-f]+"\/>/, '<w:color w:val="1F2937"/>'); };
+  const field = (name: string, rPr: string) => `<w:fldSimple w:instr=" ${name} "><w:r>${rPr}<w:t>1</w:t></w:r></w:fldSimple>`;
+  const tabs = `<w:tabs>${styleStops.filter((x) => x !== textWidth).map((x) => `<w:tab w:val="clear" w:pos="${x}"/>`).join("")}<w:tab w:val="right" w:pos="${textWidth}"/></w:tabs>`;
+  return footerXml.replace(/<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?<w:fldSimple w:instr="\s*PAGE\s*"\s*\/>[\s\S]*?<\/w:p>/g, (para) => {
+    const rPr = look(para);
+    let out = para.replace(/<w:fldSimple w:instr="\s*PAGE\s*"\s*\/>/, `<w:r>${rPr}<w:tab/></w:r>${field("PAGE", rPr)}<w:r>${rPr}<w:t>/</w:t></w:r>${field("NUMPAGES", rPr)}`);
+    out = /<w:pPr>/.test(out) ? out.replace(/<w:tabs>[\s\S]*?<\/w:tabs>/, "").replace(/(<w:pPr>(?:<w:pStyle [^>]*\/>)?)/, `$1${tabs}`) : out.replace(/(<w:p\b[^>]*>)/, `$1<w:pPr>${tabs}</w:pPr>`);
+    // the spaces that used to separate the form code from the page number are not needed before the tab
+    return out.replace(/\s+(<\/w:t><\/w:r><w:r>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:tab\/>)/, "$1");
+  });
+}
+function footerGeometry(entries: { name: string; data: Buffer }[]) {
+  const doc = entries.find((e) => e.name === "word/document.xml")?.data.toString("utf8") ?? "";
+  const styles = entries.find((e) => e.name === "word/styles.xml")?.data.toString("utf8") ?? "";
+  const num = (re: RegExp, src: string) => { const m = [...src.matchAll(re)].pop(); return m ? Number(m[1]) : NaN; };
+  const sect = [...doc.matchAll(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g)].pop()?.[0] ?? "";
+  const w = num(/<w:pgSz\b[^>]*w:w="(\d+)"/g, sect), l = num(/<w:pgMar\b[^>]*w:left="(\d+)"/g, sect), r = num(/<w:pgMar\b[^>]*w:right="(\d+)"/g, sect);
+  const footer = /<w:style\b[^>]*w:styleId="Footer"[\s\S]*?<\/w:style>/.exec(styles)?.[0] ?? "";
+  return { width: Number.isFinite(w - l - r) && w - l - r > 2000 ? w - l - r : 9026, stops: [...footer.matchAll(/<w:tab\b[^>]*w:pos="(\d+)"/g)].map((m) => Number(m[1])) };
+}
+
 /** Fill a .docx buffer. Returns the new buffer and the placeholders that had no value. */
 export function fillDocx(template: Buffer, values: FieldValues): { docx: Buffer; unfilled: string[] } {
   const entries = readZip(template);
   const unfilled = new Set<string>();
+  const geo = footerGeometry(entries);
   for (const e of entries) {
     if (/^word\/(document|header\d*|footer\d*)\.xml$/.test(e.name)) {
       const r = fillXml(e.data.toString("utf8"), values);
       r.unfilled.forEach((k) => unfilled.add(k));
-      e.data = Buffer.from(r.xml, "utf8");
+      e.data = Buffer.from(/^word\/footer/.test(e.name) ? pageOfPages(r.xml, geo.width, geo.stops) : r.xml, "utf8");
     }
   }
   return { docx: writeZip(entries), unfilled: [...unfilled] };
