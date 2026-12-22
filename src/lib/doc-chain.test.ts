@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAINS, chainOf } from "./doc-chain";
+import { CHAINS, CHAIN_SEALED, chainOf, chainStepHref } from "./doc-chain";
 
 describe("单据链", () => {
   it("every mode starts at the QTTH and ends at the receipt", () => {
@@ -46,5 +46,18 @@ describe("单据链", () => {
   it("keeps several documents of one type together", () => {
     const c = chainOf("DOMESTIC_TRADE", [{ no: "DN1", type: "DN" }, { no: "DN2", type: "DN" }]);
     expect(c.find((x) => x.key === "DN")!.docs).toHaveLength(2);
+  });
+  it("the step that is next leads to its page (朱总 2026-12-22: 出库之后进不到送货单)", () => {
+    // an early-invoiced trade order: TITH and IVTH stand, the goods left the store, the delivery note is what is next
+    const c = chainOf("DOMESTIC_TRADE", [{ no: "QT1", type: "QT" }, { no: "OB1", type: "OB" }, { no: "TI1", type: "TI" }, { no: "IV1", type: "IV" }], { customerPo: "PO-1" });
+    expect(c.find((x) => x.next)!.key).toBe("DN");
+    expect(chainStepHref("QTTH1", "DN")).toBe("/service-orders/QTTH1/deliver");
+    expect(chainStepHref("QTTH1", "DN", true)).toBe("/service-orders/QTTH1/ship"); // an export's packing list is written on the shipment page
+    expect(chainStepHref("QTTH1", "OB")).toBe("/parts/movement?direction=OUT&order=QTTH1");
+    expect(chainStepHref("QTTH1", "RC")).toBe("/service-orders/QTTH1/payment");
+    for (const mode of Object.keys(CHAINS) as (keyof typeof CHAINS)[]) for (const st of CHAINS[mode]) expect(chainStepHref("QTTH1", st.key)).toMatch(/^\/(service-orders|parts|purchasing)\//);
+  });
+  it("QTTH, PRTH and POTH carry the PDF button; the money papers keep their own", () => {
+    expect(CHAIN_SEALED).toEqual(["QT", "PR", "PO"]);
   });
 });

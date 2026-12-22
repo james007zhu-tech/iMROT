@@ -9,7 +9,10 @@ import { beforeAcceptance } from "@/lib/early-invoice";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { localIso } from "@/lib/dates";
-import { chainOf } from "@/lib/doc-chain";
+import { CHAIN_SEALED, chainOf, chainStepHref } from "@/lib/doc-chain";
+import { pathAllows } from "@/lib/caps";
+import { sealState } from "@/server/seal";
+import { holdWords } from "@/server/hold-words";
 import { advanceOf, missingExportDocs, requiredExportDocs, type TradeTerms } from "@/lib/export";
 import { currentEmployee } from "@/server/auth";
 import { docTypeAllowed, mayOpenOrder } from "@/server/scope";
@@ -44,6 +47,19 @@ export async function OrderChain({ no, here }: { no: string; here?: string[] }) 
     simple: o.simpleFlow, advance, customs,
   });
   if (settled) { const rc = slots.find((x) => x.key === "RC"); if (rc && !rc.docs.length) { rc.docs = [{ no: settled, type: "RC" }]; rc.done = true; rc.next = false; } }
+  // 朱总 2026-12-22 "走到 OBTH 后，断掉了，进不到送货 DNTH": the chain said 下一步 on a box nobody could press. The step
+  // that is next leads to its page — for whoever may open that page.
+  for (const x of slots) if (x.next && !x.docs.length) { const to = chainStepHref(o.no, x.key, intl); if (pathAllows(me, to)) x.href = to; }
+  // 朱总 2026-12-22 "TITH 和 IVTH 的框里那两个 pdf 的小标识很好，QTTH、PRTH、POTH 也需要，且默认应该是签字盖章版本": the same
+  // button on the quotation, the inquiry and the purchase order. It opens the sealed version whenever the paper may be
+  // sealed (src/server/seal.ts decides, the same for whoever asks); when it may not, the plain PDF, marked as unsigned
+  // with the reason in words — never a button that only refuses.
+  for (const x of slots) if (x.key !== "ENQ") for (const d of x.docs) {
+    if (d.hidden || !CHAIN_SEALED.includes(d.type) || !/^(TEST-)?[A-Z]{2}(TH|VN|CN)\d/.test(d.no)) continue;
+    const st = await sealState(d.no);
+    d.pdf = st.ok ? { href: `/api/documents/${d.no}/sealed`, sealed: true }
+      : { href: `/api/documents/${d.no}/render?format=pdf`, sealed: false, why: st.reason === "SEAL_NOT_THIS_PAPER" || st.reason === "SEAL_VOID" || !u.has(`sealWhy_${st.reason}`) ? undefined : u(`sealWhy_${st.reason}`, { who: st.reason === "SEAL_WAITS_TERMS" ? (await holdWords((st.who ?? "").split(" "))).join("；") : st.who ?? "" }) };
+  }
   // 带票交付 / 验收前开票 (2026-12-15): the invoice stands, the acceptance does not yet — the chain says so in words too
   // only while the order really stands before acceptance — a trade order accepted on its signed DN has no Acceptance row
   const billedEarly = beforeAcceptance(o.status) && slots.some((x) => (x.key === "IV" || x.key === "TI") && x.done);

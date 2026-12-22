@@ -4647,7 +4647,11 @@
     "CUS": "海关回执",
     "DN_X": "装箱单 DNTH",
     "RC_X": "尾款 RCTH",
-    "CPO_X": "客户确认 PFI / PO"
+    "CPO_X": "客户确认 PFI / PO",
+    "go": "去办",
+    "pdfSealed": "签字盖章版 PDF",
+    "pdfPlain": "未签章的 PDF",
+    "pdfPlainTag": "未签章"
   },
   "ops": {
     "all": "全部",

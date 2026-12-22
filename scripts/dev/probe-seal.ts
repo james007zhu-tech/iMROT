@@ -102,6 +102,20 @@ async function main() {
   assert(v.state === "REVOKED" && (await prisma.docSeal.count({ where: { documentNo: o.no } })) === 3, "朱总撤销：验真页显示已撤销；三版记录都还在，没有删");
   const again = await sealedPdf(o.no, sales.code);
   assert(again.made && again.rev === 4, "撤销之后再导出：是新的一版，不会把撤销的那份再发出去");
+  console.log("7. 询价单 PRTH：不用等批准，默认带签名和章；取消了的不带");
+  {
+    const part = await prisma.part.create({ data: { sku: `SEAL-RFQ-${Date.now().toString().slice(-6)}`, vendorPartNo: `RFQ-${Date.now().toString().slice(-6)}`, name: "Probe RFQ part", lastCost: 10 } });
+    const { createInquiry } = await import("../../src/server/purchasing");
+    const pr = await createInquiry({ actorCode: md.code, lines: [{ partSku: part.sku, description: part.name, qty: 2 }] } as never);
+    const st = await sealState(pr.no);
+    assert(st.ok && st.basis === "RFQ" && st.template === "24" && st.authoriser?.code === md.code && st.preparer.code === md.code, `询价单 ${pr.no}：制单人签名 + 授权签字 + 公司章，不等任何批准`);
+    const p1 = await sealedPdf(pr.no, sales.code);
+    const p2 = await sealedPdf(pr.no, md.code);
+    assert(p1.made && p1.rev === 1 && !p2.made && p2.code === p1.code && p1.pdf.subarray(0, 4).toString() === "%PDF", "询价单签章版：第一次生成，之后每次是同一份");
+    assert((await verifySeal(p1.code))!.kind === "Request for quotation", "验真页写明这是一张询价单");
+    await prisma.purchaseInquiry.update({ where: { no: pr.no }, data: { status: "CANCELLED" } });
+    assert(((await sealState(pr.no)) as { reason: string }).reason === "SEAL_VOID", "取消了的询价单不再带签章");
+  }
   void issueTaxInvoice;
   const ti = await prisma.document.findFirst({ where: { type: "TI" } });
   if (ti) assert(((await sealState(ti.no)) as { reason: string }).reason === "SEAL_NOT_THIS_PAPER", `税务发票 ${ti.no} 不带签章`);

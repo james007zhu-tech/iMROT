@@ -28,8 +28,33 @@ export const CHAINS: Record<BusinessMode, ChainStep[]> = {
   INTERNATIONAL_TRADE: [s("ENQ"), s("PR", true), s("PF"), s("CPO"), s("ADV"), s("PO", true), s("IB", true), s("OB"), s("DN"), s("CUS"), s("RC")],
 };
 
-export interface ChainDoc { no: string; type: string; date?: string | null; hidden?: boolean /** this reader may not see the number: the step shows as done, nothing more (v5 P2-7) */ }
-export interface ChainSlot extends ChainStep { docs: ChainDoc[]; done: boolean; next: boolean }
+export interface ChainDoc { no: string; type: string; date?: string | null; hidden?: boolean /** this reader may not see the number: the step shows as done, nothing more (v5 P2-7) */;
+  /** the paper itself, one tap from the chain (朱总 2026-12-22): the signed and stamped version when it may be sealed, else the plain PDF with the reason in words */ pdf?: { href: string; sealed: boolean; why?: string } }
+export interface ChainSlot extends ChainStep { docs: ChainDoc[]; done: boolean; next: boolean; /** where the step that is still empty is done — the "next" box is a way in, not only a word (朱总 2026-12-22) */ href?: string }
+
+/** Papers whose PDF stands beside the number in the chain: by default the signed and stamped version (QT, PR, PO). */
+export const CHAIN_SEALED = ["QT", "PR", "PO"];
+/** The page on which an empty step of the chain is done. `intl`: an export's delivery note is written on the shipment page. */
+export function chainStepHref(order: string, key: ChainKey, intl = false): string {
+  const at = (step: string) => `/service-orders/${order}/${step}`;
+  switch (key) {
+    case "QT": case "ENQ": case "PF": return at("quote");
+    case "ER": return at("receive");
+    case "IN": return at("inspect");
+    case "CPO": return at("confirm");
+    case "PR": return `/purchasing/inquiries/new?order=${order}`;
+    case "PO": return `/service-orders/${order}`; // which quote becomes the POTH is chosen from the order's own next step
+    case "IB": return `/parts/movement?direction=IN&order=${order}`;
+    case "OB": return `/parts/movement?direction=OUT&order=${order}`;
+    case "RP": return at("repair");
+    case "PM": return at("maintain");
+    case "DN": return at(intl ? "ship" : "deliver");
+    case "AC": return at("accept");
+    case "TI": case "IV": return at("invoice");
+    case "RC": case "ADV": return at("payment");
+    case "CUS": return `/service-orders/${order}#export-docs`;
+  }
+}
 
 /**
  * `extra` carries what is not a numbered document: the customer's PO (reference or file) and the acceptance record.

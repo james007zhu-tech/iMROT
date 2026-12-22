@@ -4647,7 +4647,11 @@
     "CUS": "Customs papers",
     "DN_X": "Packing list DNTH",
     "RC_X": "Balance RCTH",
-    "CPO_X": "Customer confirms PFI / PO"
+    "CPO_X": "Customer confirms PFI / PO",
+    "go": "Open",
+    "pdfSealed": "Signed and stamped PDF",
+    "pdfPlain": "PDF without signature and stamp",
+    "pdfPlainTag": "unsigned"
   },
   "ops": {
     "all": "All",

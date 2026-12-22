@@ -5,7 +5,10 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { localIso } from "@/lib/dates";
-import { can, hasRole } from "@/lib/caps";
+import { can, hasRole, pathAllows } from "@/lib/caps";
+import { isTradeMode } from "@/lib/modes";
+import { deliveryPlan, nothingLeftToDeliver } from "@/server/delivery";
+import { btnBlue } from "@/components/ui";
 import { currentEmployee } from "@/server/auth";
 import { mayOpenOrder } from "@/server/scope";
 import { Alert, btnGhost, Card, inputCls, PageHeader, Table, Tag } from "@/components/ui";
@@ -25,7 +28,7 @@ export default async function Movement({ params, searchParams }: { params: Promi
   const no = decodeURIComponent((await params).no);
   const { ok, error } = await searchParams;
   const [t, u, n, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), getTranslations("nav"), currentEmployee()]);
-  const rows = await prisma.stockMovement.findMany({ where: { no }, orderBy: { lineNo: "asc" }, include: { part: { select: { sku: true, name: true, nameLocal: true, unit: true } }, asset: { select: { code: true, serialNumber: true, model: { select: { code: true } } } }, serviceOrder: { select: { id: true, no: true, status: true, customer: { select: { code: true, name: true } } } } } });
+  const rows = await prisma.stockMovement.findMany({ where: { no }, orderBy: { lineNo: "asc" }, include: { part: { select: { sku: true, name: true, nameLocal: true, unit: true } }, asset: { select: { code: true, serialNumber: true, model: { select: { code: true } } } }, serviceOrder: { select: { id: true, no: true, status: true, mode: true, customer: { select: { code: true, name: true } } } } } });
   if (!rows.length) notFound();
   const head = rows[0], out = head.direction === "OUT", order = rows.find((r) => r.serviceOrder)?.serviceOrder ?? null;
   const orderOpen = order ? can.allOrders(me) || (await mayOpenOrder(me, order.id)) : false;
@@ -45,6 +48,11 @@ export default async function Movement({ params, searchParams }: { params: Promi
   const dead = head.reversedBy ?? null, undoOf = head.reversalOf ?? null, parts = rows.every((r) => r.kind === "PART");
   const mayVoid = parts && !dead && !undoOf && hasRole(me, "MD", "PURCHASING");
   const mayReturn = out && parts && !dead && !undoOf && !!order && hasRole(me, "MD", "PURCHASING", "ENGINEER");
+  // 朱总 2026-12-22 "国内贸易业务，走到 OBTH 后，断掉了，进不到送货 DNTH": the goods have left the store for this order and the
+  // page ended there. While something of the order is still to be delivered, the delivery note is one button away.
+  const toDeliver = out && parts && !dead && !undoOf && !!order && orderOpen && isTradeMode(order.mode) && !["CLOSED", "CANCELLED", "DECLINED"].includes(order.status)
+    && pathAllows(me, `/service-orders/${order.no}/deliver`) && !nothingLeftToDeliver((await deliveryPlan(order.no)).lines);
+  const deliverHref = order ? `/service-orders/${order.no}/${order.mode === "INTERNATIONAL_TRADE" ? "ship" : "deliver"}` : "";
   async function voidIt(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -83,6 +91,7 @@ export default async function Movement({ params, searchParams }: { params: Promi
           </tr>)}
         </Table>
       </div>
+      {toDeliver && <div data-next-deliver className="flex flex-wrap items-center gap-3 rounded-xl border border-blue bg-white p-4"><Link href={deliverHref} className={btnBlue}>{u("nextStep")}: {u(order!.mode === "INTERNATIONAL_TRADE" ? "step_ship" : "step_deliver")} →</Link></div>}
       {(mayVoid || mayReturn) && <div className="flex flex-wrap items-start gap-4 rounded-xl border bg-white p-4">
         {mayReturn && <Link href={`/parts/movement?direction=IN&order=${order!.no}&ref=${no}`} className={btnGhost}>{u("returnFromThis")}</Link>}
         {mayVoid && <details className="min-w-0 flex-1"><summary className="cursor-pointer text-sm font-semibold text-alert-ink">{u("stockVoid")}</summary>

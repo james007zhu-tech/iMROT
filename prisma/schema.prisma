@@ -2618,7 +2618,7 @@ model DocSeal {
   documentNo   String
   template     String
   rev          Int
-  basis        String /// why the authorised signature and stamp could stand: MARGIN_OK | MARGIN_APPROVED | PO_APPROVED
+  basis        String /// why the authorised signature and stamp could stand: MARGIN_OK | MARGIN_APPROVED | PO_APPROVED | RFQ (an inquiry: no approval to wait for)
   preparedBy   String? /// employee code — the signature in the first slot
   authorisedBy String? /// employee code — the authorised signatory, on papers that have that slot
   stamped      Boolean   @default(true)

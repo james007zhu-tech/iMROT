@@ -33,8 +33,10 @@ import { buildFields, renderDocument } from "@/server/reports";
 export const SEAL_DIR = process.env.SEAL_DIR ?? path.join(path.dirname(UPLOADS_DIR), "seal");
 const MAX_IMAGE = 600 * 1024;
 /** Step 1: which template of which kind of paper may be sealed. TI / IV never. */
-export const SEALABLE: Record<string, string[]> = { QT: ["30", "04", "06", "31"], DN: ["19"], PO: ["25"] };
-const KIND_NAME: Record<string, string> = { "30": "Quotation", "04": "Repair service proposal", "06": "Order confirmation", "31": "Order confirmation", "19": "Delivery note", "25": "Purchase order" };
+/** 2026-12-22 (朱总: the chain's PDF of QTTH / PRTH / POTH "默认应该是签字盖章版本"): the inquiry (24) joins — it asks for a price and
+ *  commits the company to nothing, so it waits for no approval: the maker's signature, the authorised signature and the stamp. */
+export const SEALABLE: Record<string, string[]> = { QT: ["30", "04", "06", "31"], DN: ["19"], PO: ["25"], PR: ["24"] };
+const KIND_NAME: Record<string, string> = { "30": "Quotation", "04": "Repair service proposal", "06": "Order confirmation", "31": "Order confirmation", "19": "Delivery note", "25": "Purchase order", "24": "Request for quotation" };
 const base = () => (process.env.PUBLIC_BASE_URL ?? "https://opth.ducheng-industrial.com").replace(/\/+$/, "");
 export const verifyUrl = (code: string) => `${base()}/verify/${code}`;
 
@@ -86,7 +88,7 @@ export async function companyStamp(actorCode: string): Promise<Buffer | null> {
 }
 
 export type SealState =
-  | { ok: true; basis: "MARGIN_OK" | "MARGIN_APPROVED" | "PO_APPROVED"; template: string; preparer: { code: string; name: string; file: string }; authoriser: { code: string; name: string; file: string } | null; stampFile: string; entityId: string; entityName: string }
+  | { ok: true; basis: "MARGIN_OK" | "MARGIN_APPROVED" | "PO_APPROVED" | "RFQ"; template: string; preparer: { code: string; name: string; file: string }; authoriser: { code: string; name: string; file: string } | null; stampFile: string; entityId: string; entityName: string }
   | { ok: false; reason: string; who?: string };
 
 /**
@@ -99,11 +101,17 @@ export type SealState =
 export async function sealState(no: string, template?: string): Promise<SealState> {
   const doc = await prisma.document.findUnique({ where: { no }, include: { entity: true, createdBy: { select: { code: true, name: true, signatureFile: true } }, serviceOrder: { select: { id: true, termsReleasedAt: true, marginApproval: true, _count: { select: { lines: true } } } } } });
   if (!doc) return { ok: false, reason: "SEAL_NOT_THIS_PAPER" };
-  const code = template ?? doc.templateCode ?? "";
+  // a purchasing paper is registered without a template of its own (it has exactly one): the inquiry is 24, the order 25
+  const code = template ?? doc.templateCode ?? ({ PR: "24", PO: "25" } as Record<string, string>)[doc.type] ?? "";
   if (!SEALABLE[doc.type]?.includes(code)) return { ok: false, reason: "SEAL_NOT_THIS_PAPER" };
   if (doc.voidedAt) return { ok: false, reason: "SEAL_VOID" };
-  let basis: "MARGIN_OK" | "MARGIN_APPROVED" | "PO_APPROVED";
-  if (doc.type === "PO") {
+  let basis: "MARGIN_OK" | "MARGIN_APPROVED" | "PO_APPROVED" | "RFQ";
+  if (doc.type === "PR") {
+    // an inquiry that was cancelled is not handed out as the company's paper any more
+    const inq = await prisma.purchaseInquiry.findUnique({ where: { no }, select: { status: true } });
+    if (!inq || inq.status === "CANCELLED") return { ok: false, reason: "SEAL_VOID" };
+    basis = "RFQ";
+  } else if (doc.type === "PO") {
     const po = await prisma.purchaseOrder.findUnique({ where: { no }, select: { approvedAt: true } });
     if (!po?.approvedAt) return { ok: false, reason: "SEAL_WAITS_PO_APPROVAL" };
     basis = "PO_APPROVED";
