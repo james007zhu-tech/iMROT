@@ -12,7 +12,7 @@ import { audit } from "@/server/audit";
 import { findPart, normPartNo, stockOnHand } from "@/server/scm";
 import { poLinesFromQuote, progressOrder, type PoLine } from "@/server/slm";
 import { isTradeMode, isConsultingMode } from "@/lib/modes";
-import { RETURN_UNREPAIRED, returnRemark } from "@/lib/decline";
+import { RETURN_REPAIRED, RETURN_UNREPAIRED, returnRemark } from "@/lib/decline";
 import { hasRole } from "@/lib/caps";
 
 export type DeliveryLine = { key: string; kind: "PO" | "RETURN" | "MACHINE"; poLineNo?: number; description: string; assetCode?: string; partSku?: string; expected: number; deliveredBefore: number; source?: string; isService?: boolean };
@@ -33,6 +33,18 @@ export async function deliveryPlan(no: string): Promise<{ lines: DeliveryLine[];
   if (o.decline) {
     const inShop = [...new Set(o.events.map((e) => e.asset.code))];
     for (const code of inShop) lines.push({ key: `AS:${code}`, kind: "MACHINE", description: RETURN_UNREPAIRED, assetCode: code, expected: 1, deliveredBefore: before.get(`AS:${code}`) ?? 0 });
+  }
+  else {
+    // 硅基员工反馈 2026-12-22: "报价行被系统标为服务行，不计入待交付数量，接口提示无待交付项目、开不出送货单" — a repair quoted as
+    // a service (ค่าซ่อม, repair service, 1 job) has no goods line, yet the machine that came into the workshop goes back
+    // to the customer and that is a delivery. Every machine taken in on an ERTH that no goods line of the order already
+    // names stands on the delivery note as itself, once. A repair done at the customer's site has nothing to deliver.
+    // Only when the order has no goods line at all: an order that already delivers something is left exactly as it was
+    // (a finished order must not grow an undelivered line by this change).
+    // …and an order whose delivery note was already issued without machine lines (before this rule) is finished as it stands.
+    const issued = o.deliveries.filter((x) => x.status !== "DRAFT");
+    const pureService = lines.length > 0 && lines.every((l) => l.isService) && (!issued.length || [...before.keys()].some((k) => k.startsWith("AS:")));
+    for (const code of pureService ? [...new Set(o.events.filter((e) => /^(TEST-)?ER[A-Z]{2}\d/.test(e.sourceDocNo ?? "")).map((e) => e.asset.code))] : []) lines.push({ key: `AS:${code}`, kind: "MACHINE", description: RETURN_REPAIRED, assetCode: code, expected: 1, deliveredBefore: before.get(`AS:${code}`) ?? 0 });
   }
   for (const e of o.events) {
     const list = ((e.payload as { accessoryList?: { item: string; qty: number }[] } | null)?.accessoryList) ?? [];

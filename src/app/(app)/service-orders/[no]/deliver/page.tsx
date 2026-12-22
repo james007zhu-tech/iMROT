@@ -71,7 +71,7 @@ export default async function Deliver({ params, searchParams }: { params: Promis
     return (
       <tr key={l.key}>
         <td>{l.poLineNo ?? l.source}</td>
-        <td>{l.kind === "MACHINE" ? u("returnUnrepairedLine") : l.description}</td>
+        <td>{l.kind === "MACHINE" ? u(l.description.includes("Repaired machine returned") ? "returnRepairedLine" : "returnUnrepairedLine") : l.description}</td>
         <td>{l.assetCode ? <span className="font-mono">{l.assetCode}</span> : l.partSku ?? ""}</td>
         <td>{l.isService ? "—" : l.expected}</td>
         <td>{l.isService ? "—" : l.deliveredBefore}</td>

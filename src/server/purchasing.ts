@@ -455,21 +455,47 @@ export async function sendPurchaseOrder(input: { no: string; actorCode: string }
   return prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: "SENT" } });
 }
 
+type AwardedInquiry = Prisma.PurchaseInquiryGetPayload<{ include: { quotes: { include: { supplier: true } }; serviceOrder: { select: { warrantyDays: true } } } }>;
+/** The POTH of one inquiry whose supplier quote is chosen — a draft that waits for the MD like every purchase order. Null when the chosen quote is missing or the goods already stand on another POTH. */
+async function poFromInquiry(inq: AwardedInquiry, actorCode: string) {
+  const q = inq.quotes[0];
+  if (!q) return null;
+  const il = inq.lines as InquiryLine[];
+  const lines = (q.lines as { lineNo: number; vendorPartNo?: string; description?: string; qty: number; unit?: string; unitPrice: number }[]).map((l) => { const src = il.find((x) => x.lineNo === l.lineNo); return { partSku: src?.partSku, vendorPartNo: l.vendorPartNo ?? src?.vendorPartNo, description: l.description ?? src?.description ?? "", qty: l.qty, unit: l.unit ?? src?.unit ?? "pcs", unitPrice: l.unitPrice }; });
+  const sub = inq.kind === "SUBCONTRACT";
+  const expectedAt = sub && q.leadTimeDays ? new Date(Date.now() + q.leadTimeDays * 86_400_000) : undefined;
+  // goods the order already buys on another POTH are not bought again by this automatic step
+  const po = await createPurchaseOrder({ actorCode, supplierId: q.supplierId, inquiryNo: inq.no, kind: inq.kind, warrantyDays: sub ? (inq.serviceOrder?.warrantyDays ?? q.warrantyDays ?? undefined) : undefined, scope: sub ? (q.solution ?? undefined) : undefined, expectedAt, currency: q.currency, vatRate: q.vatRate != null ? Number(q.vatRate) : undefined, paymentTerms: q.paymentTerms ?? undefined, supplierRef: q.quoteNo ?? undefined, lines }, true).catch((e: Error) => { if (/^PO_REPEAT/.test(e.message)) return null; throw e; });
+  return po;
+}
 export async function raisePurchaseOrdersForOrder(no: string, actorCode: string) {
   const inqs = await prisma.purchaseInquiry.findMany({ where: { serviceOrder: { no }, status: "COMPARED" }, include: { quotes: { where: { selected: true }, include: { supplier: true } }, serviceOrder: { select: { warrantyDays: true } } } });
   const made: string[] = [];
-  for (const inq of inqs) {
-    const q = inq.quotes[0];
-    if (!q) continue;
-    const il = inq.lines as InquiryLine[];
-    const lines = (q.lines as { lineNo: number; vendorPartNo?: string; description?: string; qty: number; unit?: string; unitPrice: number }[]).map((l) => { const src = il.find((x) => x.lineNo === l.lineNo); return { partSku: src?.partSku, vendorPartNo: l.vendorPartNo ?? src?.vendorPartNo, description: l.description ?? src?.description ?? "", qty: l.qty, unit: l.unit ?? src?.unit ?? "pcs", unitPrice: l.unitPrice }; });
-    const sub = inq.kind === "SUBCONTRACT";
-    const expectedAt = sub && q.leadTimeDays ? new Date(Date.now() + q.leadTimeDays * 86_400_000) : undefined;
-    // goods the order already buys on another POTH are not bought again by this automatic step
-    const po = await createPurchaseOrder({ actorCode, supplierId: q.supplierId, inquiryNo: inq.no, kind: inq.kind, warrantyDays: sub ? (inq.serviceOrder?.warrantyDays ?? q.warrantyDays ?? undefined) : undefined, scope: sub ? (q.solution ?? undefined) : undefined, expectedAt, currency: q.currency, vatRate: q.vatRate != null ? Number(q.vatRate) : undefined, paymentTerms: q.paymentTerms ?? undefined, supplierRef: q.quoteNo ?? undefined, lines }, true).catch((e: Error) => { if (/^PO_REPEAT/.test(e.message)) return null; throw e; });
-    if (po) made.push(po.no);
-  }
+  for (const inq of inqs) { const po = await poFromInquiry(inq, actorCode); if (po) made.push(po.no); }
   return made;
+}
+/**
+ * 硅基员工反馈 2026-12-22: "PRTH 目前仍无生成 POTH 的接口，状态还是 OPEN". One step for an inquiry: the named supplier's quote
+ * is chosen (the same rules as the comparison page — purchasing rights, warranty back-to-back, the order not locked),
+ * and its POTH is written as a DRAFT with the MD asked to approve it. **Nothing is sent to the supplier here: every POTH
+ * is approved by the MD first.** An inquiry that already has a live POTH answers with that one.
+ */
+export async function awardInquiry(input: { inquiryNo: string; supplierCode?: string; actorCode: string }) {
+  const inq = await prisma.purchaseInquiry.findUnique({ where: { no: input.inquiryNo }, include: { quotes: { include: { supplier: { select: { code: true } } } } } });
+  if (!inq) throw new Error(`INQUIRY_NOT_FOUND:${input.inquiryNo}`);
+  const live = await prisma.purchaseOrder.findFirst({ where: { inquiryId: inq.id, status: { not: "CANCELLED" } }, select: { no: true, status: true } });
+  if (live) return { inquiry: inq.no, po: live.no, status: live.status, existed: true };
+  if (!inq.quotes.length) throw new Error(`INQUIRY_HAS_NO_QUOTE:${inq.no}`);
+  const want = input.supplierCode?.trim().toUpperCase();
+  const q = want ? inq.quotes.find((x) => x.supplier.code === want) : inq.quotes.find((x) => x.selected) ?? (inq.quotes.length === 1 ? inq.quotes[0] : undefined);
+  if (!q) throw new Error(want ? `QUOTE_NOT_FOUND:${want}` : `INQUIRY_NEEDS_SUPPLIER:${inq.quotes.map((x) => x.supplier.code).join(",")}`);
+  if (!q.selected || inq.status !== "COMPARED") await selectSupplierQuote({ inquiryNo: inq.no, quoteId: q.id, actorCode: input.actorCode });
+  const full = await prisma.purchaseInquiry.findUniqueOrThrow({ where: { id: inq.id }, include: { quotes: { where: { selected: true }, include: { supplier: true } }, serviceOrder: { select: { warrantyDays: true } } } });
+  const po = await poFromInquiry(full, input.actorCode);
+  if (!po) { const again = await prisma.purchaseOrder.findFirst({ where: { inquiryId: inq.id, status: { not: "CANCELLED" } }, select: { no: true, status: true } }); if (again) return { inquiry: inq.no, po: again.no, status: again.status, existed: true }; throw new Error(`PO_REPEAT:${inq.no}`); }
+  if (po.status === "DRAFT" && !po.approvedAt && !po.approvalAskedAt) await askPoApproval({ no: po.no, actorCode: input.actorCode });
+  const now = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id }, select: { no: true, status: true, approvedAt: true } });
+  return { inquiry: inq.no, po: now.no, status: now.status, approved: !!now.approvedAt, existed: false };
 }
 
 /** Goods arrived: one IBTH (one or more lines) against the POTH; the PO goes PARTIAL or RECEIVED. */
