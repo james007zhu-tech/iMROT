@@ -103,6 +103,12 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
     // where the drafts box sends the person back to: this page, without the ✓ / error of the last save
     const q = new URLSearchParams(search); q.delete("error"); q.delete("ok");
     const here = path + (q.toString() ? `?${q}` : "");
+    // 朱总 2026-12-22 ("从 ERTH 建立新报价，已经有了 ATH 和 CTH 的信息，为什么还让我填这几个字段？"): a draft belonged to the
+    // page, not to what the page was opened FOR — so the half-filled order of another machine came back by itself over
+    // the machine, customer and plant the receiving note had just brought. What the address says the form is about is
+    // part of the draft's name: another machine, another note, another customer is another draft.
+    const about = ["asset", "erth", "customer", "doc"].map((k) => (sp.get(k) ? `${k}=${sp.get(k)}` : "")).filter(Boolean).join("&");
+    const spot = about ? `${path}?${about}` : path;
     // drafts of this page kept from another device: fetched while the page settles, used only where this browser has none (or an older one)
     const remote: Promise<{ key: string; at: number; values: Values }[] | null> = fetch(`/api/drafts?path=${encodeURIComponent(path)}`).then((r) => (r.ok ? r.json() : null)).then((j) => (j ? j.drafts ?? [] : null)).catch(() => null);
     let back = false;
@@ -126,7 +132,7 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
     const initial = new WeakMap<HTMLFormElement, string>();
     const snap = (form: HTMLFormElement) => JSON.stringify(read(form));
     const save = (form: HTMLFormElement, up = true) => { try {
-      const key = keyOf(path, form, Array.from(document.forms).indexOf(form)), now = snap(form);
+      const key = keyOf(spot, form, Array.from(document.forms).indexOf(form)), now = snap(form);
       if (initial.has(form) && initial.get(form) === now) { if (localStorage.getItem(key)) forget(key); localStorage.removeItem(key); return; }
       const d: Draft = { at: Date.now(), values: read(form) };
       localStorage.setItem(key, JSON.stringify(d));
@@ -159,12 +165,12 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
       if (far) try {
         for (const d of far) { const mine = JSON.parse(localStorage.getItem(d.key) ?? "null") as Draft | null; if (!mine || mine.at < d.at) { localStorage.setItem(d.key, JSON.stringify({ at: d.at, values: d.values, up: true } satisfies Draft)); sent.set(d.key, JSON.stringify(d.values)); } }
         // a draft of this page the server once held and no longer does was saved, or dropped, on another device: it goes here too
-        for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (!k?.startsWith(`${PREFIX}${path}:`) || far.some((d) => d.key === k)) continue; const mine = JSON.parse(localStorage.getItem(k) ?? "null") as Draft | null; if (mine?.up) localStorage.removeItem(k); }
+        for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (!k?.startsWith(`${PREFIX}${spot}:`) || far.some((d) => d.key === k)) continue; const mine = JSON.parse(localStorage.getItem(k) ?? "null") as Draft | null; if (mine?.up) localStorage.removeItem(k); }
       } catch { /* storage off */ }
       const found: { key: string; at: number }[] = [];
       for (const form of forms()) {
         initial.set(form, snap(form));
-        const key = keyOf(path, form, Array.from(document.forms).indexOf(form));
+        const key = keyOf(spot, form, Array.from(document.forms).indexOf(form));
         let d: Draft | null = null; try { d = JSON.parse(localStorage.getItem(key) ?? "null"); } catch { /* ignore */ }
         if (!d) continue;
         if (JSON.stringify(d.values) === initial.get(form)) { try { localStorage.removeItem(key); } catch { /* ignore */ } forget(key); continue; } // only the opening values: not a draft
@@ -190,7 +196,7 @@ export function DraftKeeper({ labels }: { labels: { found: string; drop: string;
       const form = e.target as HTMLFormElement;
       if (!keepable(form)) return;
       save(form, false);
-      try { localStorage.setItem(PENDING, JSON.stringify({ key: keyOf(path, form, Array.from(document.forms).indexOf(form)), path })); } catch { /* ignore */ }
+      try { localStorage.setItem(PENDING, JSON.stringify({ key: keyOf(spot, form, Array.from(document.forms).indexOf(form)), path })); } catch { /* ignore */ }
     };
     document.addEventListener("input", onInput, true); document.addEventListener("change", onInput, true); document.addEventListener("submit", onSubmit, true);
     return () => { gone = true; strips.forEach((x) => x.remove()); clearTimeout(t0); clearTimeout(timer); clearInterval(every); document.removeEventListener("input", onInput, true); document.removeEventListener("change", onInput, true); document.removeEventListener("submit", onSubmit, true); };

@@ -76,23 +76,18 @@ export function ModeCards({ form, cards, initial, kinds, labels, inputCls, hint0
         </div>
       )}
       {missing ? <p role="alert" className="rounded-lg border border-alert bg-alert/10 px-3 py-2 text-sm font-semibold text-alert-ink">{labels.pickFirst}</p> : null}
-      {/* phone: six compact tiles, two across — the words of the chosen one are shown once, under them */}
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 md:gap-3">
+      {/* 朱总 2026-12-22 "业务模式放到同一行，字体小一点没有问题": every mode on ONE row on a desk screen (two across on a
+          phone, four on a tablet) — a tile carries the name only; what the chosen mode means, its margin floor and what it
+          does with machines stand once, under the row */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         {cards.map((c) => (
-          <label key={c.mode} className={`relative flex flex-col rounded-xl border-[1.5px] bg-white px-3 py-2.5 md:px-3.5 md:py-3 ${c.open ? "cursor-pointer" : "cursor-not-allowed opacity-60"} ${mode === c.mode ? "border-blue ring-3 ring-blue/15" : "border-navy/15"}`}>
-            <input type="radio" form={form} name="mode" value={c.mode} checked={mode === c.mode} disabled={!c.open} required onInvalid={() => setMissing(true)} onChange={() => { setMissing(false); pick(c.mode); }} className="absolute right-3 top-3 size-4 accent-blue" />
-            <span className="pr-6 text-base font-bold text-navy">{c.name}{showWho && hint?.suggest === c.mode ? <span className="ml-1.5 rounded-md bg-blue px-1.5 py-0.5 align-middle text-[11px] font-semibold text-white">{labels.suggested}</span> : null}</span>
-            <span className="hidden text-[11px] text-navy/60 md:inline">{c.sub}</span>
-            <span className="my-2 hidden min-h-9 text-[13px] text-navy/90 md:inline">{c.desc}</span>
-            <span className="hidden flex-wrap gap-1.5 text-[11px] md:flex">
-              <span className="rounded-md bg-tint px-1.5 py-0.5 text-navy">{c.floor}</span>
-              <span className="rounded-md bg-tint px-1.5 py-0.5 text-navy">{c.assetNote}</span>
-              {!c.open && <span className="rounded-md bg-alert/15 px-1.5 py-0.5 text-alert-ink">{labels.soon}</span>}
-            </span>
+          <label key={c.mode} data-mode-card={c.mode} title={`${c.sub} — ${c.desc}`} className={`relative flex min-h-11 items-center rounded-lg border-[1.5px] bg-white px-2.5 py-2 ${c.open ? "cursor-pointer" : "cursor-not-allowed opacity-60"} ${mode === c.mode ? "border-blue ring-3 ring-blue/15" : "border-navy/15"}`}>
+            <input type="radio" form={form} name="mode" value={c.mode} checked={mode === c.mode} disabled={!c.open} required onInvalid={() => setMissing(true)} onChange={() => { setMissing(false); pick(c.mode); }} className="mr-2 size-4 shrink-0 accent-blue" />
+            <span className="text-sm font-bold leading-tight text-navy">{c.name}{showWho && hint?.suggest === c.mode ? <span className="ml-1 rounded bg-blue px-1 py-0.5 align-middle text-[10px] font-semibold text-white">{labels.suggested}</span> : null}{!c.open && <span className="ml-1 rounded bg-alert/15 px-1 py-0.5 align-middle text-[10px] font-semibold text-alert-ink">{labels.soon}</span>}</span>
           </label>
         ))}
       </div>
-      {(() => { const c = cards.find((x) => x.mode === mode); return c ? <p className="rounded-lg bg-tint px-3 py-2 text-[13px] text-navy md:hidden">{c.desc} <span className="text-navy/60">· {c.floor} · {c.assetNote}</span></p> : null; })()}
+      {(() => { const c = cards.find((x) => x.mode === mode); return c ? <p data-mode-detail className="rounded-lg bg-tint px-3 py-2 text-[13px] text-navy"><span className="text-navy/60">{c.sub} · </span>{c.desc} <span className="text-navy/60">· {c.floor} · {c.assetNote}</span></p> : null; })()}
       {against ? <p role="alert" className="rounded-lg border border-alert bg-alert/10 px-3 py-2 text-[13px] text-alert-ink">{labels.against.replace("{mode}", cards.find((c) => c.mode === hint!.suggest)?.name ?? "")}</p> : null}
       {mode === "MAINTENANCE" && (
         <label className="flex max-w-xs flex-col gap-1 text-[13px]"><span className="text-navy/80">{labels.kind}<span className="text-alert"> *</span></span>
