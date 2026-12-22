@@ -22,6 +22,10 @@ export type AgentTool = { name: string; kind: "read" | "action"; description: st
  * key's employee); a line is written in the bot's name, with the account it was paid from, who handled it and whether
  * it is to be reimbursed — nothing is booked to the bot itself.
  */
+const CANDIDATE_TEXT = ["name", "nameLocal", "nationality", "phone", "email", "lineId", "position", "source", "education", "skills", "availableFrom", "readyWhen", "note"] as const;
+const CANDIDATE_PROPS = { ...Object.fromEntries(CANDIDATE_TEXT.map((k) => [k, { type: "string" }])), rating: { type: "number", description: "1–5" }, experienceYears: { type: "number" }, expectedSalary: { type: "number" },
+  careers: { type: "array", items: { type: "object", properties: { fromYm: { type: "string", description: "YYYY-MM" }, toYm: { type: "string" }, company: { type: "string" }, title: { type: "string" }, summary: { type: "string" } } } },
+  files: { type: "array", items: { type: "object", properties: { name: { type: "string" }, url: { type: "string" } }, required: ["name", "url"] } } };
 type OwnTool = AgentTool & { run: (who: AgentWho, input: Record<string, unknown>) => Promise<unknown> };
 const OWN_TOOLS: OwnTool[] = [
   { name: "ledger_options", kind: "read", description: "日记账: the accounts money can be booked on (id, name, currency), the categories, and the values of `reimburse`. Call this before ledger_book.", input_schema: { type: "object", properties: {} },
@@ -101,7 +105,66 @@ const OWN_TOOLS: OwnTool[] = [
       const saved = await updateSupplier({ actorCode: who.code, id: x.id, allowSameName: true, name: x.name, nameLocal: x.nameLocal ?? undefined, taxId: x.taxId ?? undefined, branchCode: x.branchCode ?? undefined, contactName: x.contactName ?? undefined, email: x.email ?? undefined, address: x.address ?? undefined, currency: x.currency, paymentTerms: x.paymentTerms ?? undefined, leadTimeDays: x.leadTimeDays ?? undefined, countryCode: x.countryCode, platform: x.platform ?? undefined, city: x.city ?? undefined, province: x.province ?? undefined, postalCode: x.postalCode ?? undefined,
         phone: t("phone", x.phone), website: t("website", x.website), lineId: t("lineId", x.lineId), brands: t("brands", x.brands), products: t("products", x.products), note: t("note", x.note), contacts: people });
       return { supplier: saved.code, contacts: saved.contacts ?? [], website: saved.website, lineId: saved.lineId, phone: saved.phone }; } },
+  // 人才池 (硅基员工反馈 2026-12-22: "接口里没有任何人才池的查询或新建工具，网页端 /people/talent 跳登录页"). A 硅基员工 does not sign in
+  // to the pages (rule 70e), so the pool is worked through the key: the same functions and the same rule as the page —
+  // HR and the MD only (`can.staff`), HR within its own company. Nothing is deleted; a candidate is found by name.
+  { name: "search_candidates", kind: "read", description: "人才池: find candidate files. q = words in the name, position, skills, source, phone or e-mail; stage = NEW | SCREENED | INTERVIEW | OFFER | HIRED | POOL | REJECTED | WITHDREW. Call with neither to list all (newest change first, at most 200). Returns id, name, position, stage, source, rating, phone, e-mail, who follows the file, the next contact date and whether it is due. Use it before create_candidate so nobody is filed twice. For HR and the MD.",
+    input_schema: { type: "object", properties: { q: { type: "string" }, stage: { type: "string", enum: ["NEW", "SCREENED", "INTERVIEW", "OFFER", "HIRED", "POOL", "REJECTED", "WITHDREW"] }, limit: { type: "number" } } },
+    run: async (who, i) => { const me = await hrOf(who); const { listCandidates } = await import("@/server/talent");
+      const q = typeof i.q === "string" ? i.q.trim().toLowerCase() : "", stage = typeof i.stage === "string" ? i.stage.trim().toUpperCase() : "";
+      const rows = (await listCandidates(me)).filter((r) => (!stage || r.stage === stage) && (!q || [r.name, r.nameLocal, r.position, r.skills, r.source, r.phone, r.email, r.lineId].some((v) => (v ?? "").toLowerCase().includes(q))));
+      return rows.slice(0, Math.min(200, Math.max(1, Number(i.limit) || 50))).map((r) => ({ id: r.id, name: r.name, nameLocal: r.nameLocal, position: r.position, stage: r.stage, source: r.source, rating: r.rating, phone: r.phone, email: r.email, owner: r.owner, nextContactAt: r.nextContactAt?.toISOString().slice(0, 10) ?? null, contactDueInDays: r.due, lastInterview: r.interview ? { at: r.interview.at.toISOString(), result: r.interview.result } : null, updatedAt: r.updatedAt.toISOString() })); } },
+  { name: "get_candidate", kind: "read", description: "人才池: one candidate's whole file (id from search_candidates): every field, the career rows, the attached files (the CV) and the timeline — stages, interviews (each with its eventId and result), contacts and notes. For HR and the MD.",
+    input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    run: async (who, i) => { const me = await hrOf(who); const { candidateFile } = await import("@/server/talent"); const c = await candidateFile(me, String(i.id).trim()); if (!c) throw new Error("TALENT_NOT_FOUND");
+      const by = (id: string) => { const e = c.people.get(id); return e ? `${e.code} ${e.nameLocal || e.name}` : null; };
+      return { id: c.id, name: c.name, nameLocal: c.nameLocal, nationality: c.nationality, phone: c.phone, email: c.email, lineId: c.lineId, position: c.position, source: c.source, stage: c.stage, rating: c.rating, education: c.education, experienceYears: c.experienceYears, skills: c.skills, expectedSalary: c.expectedSalary == null ? null : Number(c.expectedSalary), availableFrom: c.availableFrom, readyWhen: c.readyWhen, note: c.note, closedReason: c.closedReason,
+        nextContactAt: c.nextContactAt?.toISOString().slice(0, 10) ?? null, contactDueInDays: c.due, owner: by(c.ownerId), createdBy: by(c.createdById), hiredAs: c.employee ? `${c.employee.code} ${c.employee.name}` : null, careers: c.careers, files: c.attachments,
+        timeline: c.events.map((e) => ({ eventId: e.id, at: e.at.toISOString(), kind: e.kind, result: e.result, who: e.who, note: e.note, by: by(e.byId) })) }; } },
+  { name: "create_candidate", kind: "action", description: "人才池: open a candidate's file (stage NEW; you follow it). Required: name, position (the job they are a candidate for). Optional: nameLocal, nationality, phone, email, lineId, source (JobThai, referral …), rating (1–5), education, experienceYears, skills, expectedSalary (a number, THB a month), availableFrom, readyWhen (at which stage of the company to bring the person in), note, careers = [{fromYm, toYm, company, title, summary}], files = [{name, url}] as answered by POST /api/agent/v1/files (the CV). The same phone or e-mail already on file is refused as TALENT_EXISTS:<id> — read that file and update it instead. For HR and the MD.",
+    input_schema: { type: "object", properties: { ...CANDIDATE_PROPS }, required: ["name", "position"] },
+    run: async (who, i) => { await hrOf(who); const { createCandidate } = await import("@/server/talent"); const c = await createCandidate(who.code, candidateInput(i) as never); return { id: c.id, name: c.name, position: c.position, stage: c.stage }; } },
+  { name: "update_candidate", kind: "action", description: "人才池: correct or complete a candidate's file (id). Only the fields sent are changed; an empty string clears an optional one. Same fields as create_candidate; files are ADDED to the file (none is removed), careers replaces the career rows. owner = the employee code of who follows the file from now on (HR or the MD). The stage is changed with move_candidate. For HR and the MD.",
+    input_schema: { type: "object", properties: { id: { type: "string" }, ...CANDIDATE_PROPS, owner: { type: "string", description: "employee code" } }, required: ["id"] },
+    run: async (who, i) => { const me = await hrOf(who); const t = await import("@/server/talent"); const id = String(i.id).trim(); const c = await t.candidateFile(me, id); if (!c) throw new Error("TALENT_NOT_FOUND");
+      // the page's own save writes every field: what the call does not send is sent as it stands on the file
+      const now = { name: c.name, nameLocal: c.nameLocal, nationality: c.nationality, phone: c.phone, email: c.email, lineId: c.lineId, position: c.position, source: c.source, rating: c.rating, education: c.education, experienceYears: c.experienceYears, skills: c.skills, expectedSalary: c.expectedSalary == null ? null : Number(c.expectedSalary), availableFrom: c.availableFrom, readyWhen: c.readyWhen, note: c.note };
+      const sent = candidateInput(i), merged = { ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, v ?? undefined])), ...sent };
+      await t.updateCandidate(who.code, id, { ...(merged as never as import("@/server/talent").CandidateInput), ownerCode: typeof i.owner === "string" && i.owner.trim() ? i.owner.trim().toUpperCase() : undefined });
+      return { id, changed: Object.keys(sent).filter((k) => k !== "attachments" && k !== "careers" && String((sent as Record<string, unknown>)[k] ?? "") !== String((now as Record<string, unknown>)[k] ?? "")), filesAdded: (sent.attachments as unknown[] | undefined)?.length ?? 0 }; } },
+  { name: "move_candidate", kind: "action", description: "人才池: move a candidate's file (id) to another stage: NEW → SCREENED → INTERVIEW → OFFER → HIRED; from any open stage POOL (needs nextContactAt YYYY-MM-DD; readyWhen says when to bring the person in) or REJECTED / WITHDREW (need reason). HIRED may carry employeeCode (the person's ETH file). A closed file can be opened again; a hired one moves no more. For HR and the MD.",
+    input_schema: { type: "object", properties: { id: { type: "string" }, to: { type: "string", enum: ["NEW", "SCREENED", "INTERVIEW", "OFFER", "HIRED", "POOL", "REJECTED", "WITHDREW"] }, reason: { type: "string" }, nextContactAt: { type: "string", description: "YYYY-MM-DD" }, readyWhen: { type: "string" }, employeeCode: { type: "string" } }, required: ["id", "to"] },
+    run: async (who, i) => { await hrOf(who); const { moveCandidate } = await import("@/server/talent"); const s = (k: string) => (typeof i[k] === "string" && (i[k] as string).trim() ? (i[k] as string).trim() : undefined); const to = String(i.to).trim().toUpperCase();
+      await moveCandidate(who.code, String(i.id).trim(), to as never, { reason: s("reason"), nextContactAt: s("nextContactAt"), readyWhen: s("readyWhen"), employeeCode: s("employeeCode")?.toUpperCase() }); return { id: String(i.id).trim(), stage: to }; } },
+  { name: "log_candidate_event", kind: "action", description: "人才池: write on a candidate's timeline (id). kind = CONTACT (we were in touch — for a person in the POOL nextContactAt YYYY-MM-DD is required), NOTE (a remark for the file), INTERVIEW (plan one: at = date and time, ISO; who = the interviewers), or RESULT (what an interview came to: eventId from get_candidate, result PASS | HOLD | FAIL). note = the words. An interview's result does not move the stage — use move_candidate. For HR and the MD.",
+    input_schema: { type: "object", properties: { id: { type: "string" }, kind: { type: "string", enum: ["CONTACT", "NOTE", "INTERVIEW", "RESULT"] }, note: { type: "string" }, who: { type: "string" }, nextContactAt: { type: "string", description: "YYYY-MM-DD" }, at: { type: "string", description: "ISO date and time of the interview" }, eventId: { type: "string" }, result: { type: "string", enum: ["PASS", "HOLD", "FAIL"] } }, required: ["id", "kind"] },
+    run: async (who, i) => { await hrOf(who); const t = await import("@/server/talent"); const s = (k: string) => (typeof i[k] === "string" && (i[k] as string).trim() ? (i[k] as string).trim() : undefined); const id = String(i.id).trim(), kind = String(i.kind).trim().toUpperCase();
+      if (kind === "INTERVIEW") await t.planInterview(who.code, id, { at: s("at") ?? "", who: s("who"), note: s("note") });
+      else if (kind === "RESULT") { if (!s("eventId")) throw new Error("AGENT_MISSING_FIELD:eventId"); const e = await prisma.candidateEvent.findUnique({ where: { id: s("eventId")! }, select: { candidateId: true } }); if (!e || e.candidateId !== id) throw new Error("TALENT_NOT_FOUND"); await t.interviewResult(who.code, s("eventId")!, { result: (s("result") ?? "").toUpperCase(), note: s("note") }); }
+      else if (kind === "CONTACT" || kind === "NOTE") await t.logContact(who.code, id, { kind, note: s("note") ?? "", who: s("who"), nextContactAt: s("nextContactAt") });
+      else throw new Error("TALENT_KIND_UNKNOWN");
+      return { id, logged: kind }; } },
 ];
+/** 人才池 is HR's and the MD's (rule 39): a key of another role is told so by name, not with an empty list. */
+async function hrOf(who: AgentWho) {
+  const me = await prisma.employee.findUniqueOrThrow({ where: { id: who.id } });
+  const { can } = await import("@/lib/caps");
+  if (!can.staff(me)) throw new Error("TALENT_HR_ONLY");
+  return me;
+}
+/** What a call sent of a candidate's fields — only those. A file must be one of this system's own store. */
+function candidateInput(i: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const k of CANDIDATE_TEXT) if (typeof i[k] === "string") out[k] = i[k];
+  for (const k of ["rating", "experienceYears", "expectedSalary"]) if (typeof i[k] === "number" && Number.isFinite(i[k])) out[k] = i[k];
+  if (Array.isArray(i.careers)) out.careers = (i.careers as Record<string, unknown>[]).filter((c) => c && typeof c === "object").map((c) => Object.fromEntries(["fromYm", "toYm", "company", "title", "summary"].filter((k) => typeof c[k] === "string").map((k) => [k, String(c[k]).slice(0, 600)])));
+  if (Array.isArray(i.files)) {
+    const files = (i.files as { name?: unknown; url?: unknown }[]).filter((f) => f && typeof f.name === "string" && typeof f.url === "string").map((f) => ({ name: String(f.name).slice(0, 200), url: String(f.url), kind: "CV" }));
+    for (const f of files) if (!/^\/api\/uploads\/[A-Za-z0-9._\-\/%]+$/.test(f.url) || f.url.includes("..")) throw new Error(`TALENT_FILE_NOT_OURS:${f.name}`);
+    out.attachments = files;
+  }
+  return out as { attachments?: { name: string; url: string; kind: string }[] } & Record<string, unknown>;
+}
 async function bookkeeperOf(who: AgentWho) {
   const me = await prisma.employee.findUniqueOrThrow({ where: { id: who.id }, select: { entityId: true, role: true, extraRoles: true } });
   if (me.role !== "MD" && me.role !== "FINANCE" && !me.extraRoles.includes("FINANCE")) throw new Error("LEDGER_FINANCE_ONLY");
@@ -125,7 +188,7 @@ export async function withAgent(req: Request, run: (who: AgentWho) => Promise<un
   try { return NextResponse.json(await run(a.who)); }
   catch (e) {
     const c = errorCode(e);
-    const status = /^AGENT_(MISSING_FIELD|BAD_JSON|UNKNOWN_TOOL)/.test(c) ? 400 : c.startsWith("CUSTOMER_NOT_FOUND") ? 404 : /^(TAX_ID_BAD|BRANCH_CODE_BAD|CUSTOMER_NAME_REQUIRED|PLANT_NAME_REQUIRED)/.test(c) ? 400 : /^(PLANT_EXISTS|CUSTOMER_EXISTS)/.test(c) ? 409 : c.startsWith("CUSTOMER_AMBIGUOUS") ? 409 : c.startsWith("CUSTOMER_NOT_YOURS") || c.startsWith("AGENT_") ? 403 : errorStatus(e);
+    const status = /^AGENT_(MISSING_FIELD|BAD_JSON|UNKNOWN_TOOL)/.test(c) ? 400 : c.startsWith("CUSTOMER_NOT_FOUND") ? 404 : /^(TAX_ID_BAD|BRANCH_CODE_BAD|CUSTOMER_NAME_REQUIRED|PLANT_NAME_REQUIRED)/.test(c) ? 400 : /^(PLANT_EXISTS|CUSTOMER_EXISTS)/.test(c) ? 409 : c.startsWith("CUSTOMER_AMBIGUOUS") ? 409 : c.startsWith("CUSTOMER_NOT_YOURS") || c.startsWith("AGENT_") || c === "TALENT_HR_ONLY" ? 403 : c === "TALENT_NOT_FOUND" ? 404 : c.startsWith("TALENT_EXISTS") ? 409 : /^TALENT_/.test(c) ? 400 : errorStatus(e);
     return NextResponse.json({ error: c, ...(c.startsWith("AGENT_MISSING_FIELD") ? { missing: c.split(":")[1].split(","), hint: "send these fields in the JSON body" } : {}) }, { status });
   }
 }

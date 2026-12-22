@@ -63,3 +63,19 @@ functions = [{"type": "function", "function": {"name": t["name"], "description":
 r = requests.post(f"{BASE}/tools/list_orders", headers=H, json={"status": "QUOTE_PENDING"}, timeout=60)
 print(r.status_code, r.json())
 ```
+
+## 人才池 (2026-12-22)
+
+For a key whose employee is HR (or the MD); any other role gets `403 TALENT_HR_ONLY`. A 硅基员工 has no page login, so the pool is worked here.
+
+| tool | what it does |
+|---|---|
+| `search_candidates` | find files by words (`q`) and / or `stage`; no input lists all |
+| `get_candidate` | one whole file: fields, careers, files, timeline (each interview with its `eventId`) |
+| `create_candidate` | open a file (`name`, `position` required). Same phone or e-mail → `409 TALENT_EXISTS:<id>` |
+| `update_candidate` | only the fields sent change; `files` are added, never removed |
+| `move_candidate` | stage: `POOL` needs `nextContactAt`, `REJECTED` / `WITHDREW` need `reason` |
+| `log_candidate_event` | `CONTACT`, `NOTE`, `INTERVIEW` (plan one), `RESULT` (of an interview) |
+
+A CV goes up with `POST /api/agent/v1/files` first; its `{name, url}` goes into `files`. A link from elsewhere is refused (`TALENT_FILE_NOT_OURS`).
+
