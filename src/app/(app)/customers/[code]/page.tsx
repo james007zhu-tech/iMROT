@@ -14,7 +14,7 @@ import { isThaiTaxId } from "@/server/dbd";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { currentEmployee, grantReveal, revealActive } from "@/server/auth";
-import { addContact, addCustomerFiles, addPlant, authorizeReveal, moveCustomerFile } from "@/server/crm";
+import { addContact, addCustomerFiles, addPlant, authorizeReveal, moveCustomerFile, updateCustomer } from "@/server/crm";
 import { FileSlots } from "@/components/FileSlots";
 import { mediaOf } from "@/lib/media";
 import { setPortalEntry } from "@/server/portal";
@@ -105,6 +105,26 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   async function movePaper(f: FormData) {
     "use server";
     await guarded(async () => { const me = await mayChange(code); await moveCustomerFile({ code, actorCode: me.code, url: String(f.get("url") ?? ""), kind: String(f.get("kind") ?? "") }); }, `/customers/${code}`);
+  }
+  // 朱总 2026-12-23 "客户要求在公司名称后面加上 Head office，税票后面加上 0000 — 请你开启对销售和MD的CTH的编辑权限": the company's
+  // own words were shown and could not be typed. The MD and Sales (of this customer) correct them here; the service
+  // (updateCustomer) checks the tax number, the branch and that no other customer holds the same pair, and audits what
+  // it was before. A branch typed short (0000, 1) is filled to its five digits.
+  async function saveCompany(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await mayChange(code);
+      const v = (k: string) => String(f.get(k) ?? "").trim();
+      const branch = v("branchCode").replace(/\s/g, "");
+      const typed = { name: v("name"), nameLocal: v("nameLocal"), taxId: v("taxId").replace(/[\s-]/g, ""), branchCode: /^\d{1,5}$/.test(branch) ? branch.padStart(5, "0") : branch,
+        addressLocal: v("addressLocal"), addressEn: v("addressEn"), billingAddress: v("billingAddress"), phone: v("phone") };
+      // only what the person changed is sent: a word left as it stood is not checked again (an old tax number that
+      // would not pass today's check must not stop the address from being corrected)
+      const now = await prisma.customer.findUniqueOrThrow({ where: { code }, select: { name: true, nameLocal: true, taxId: true, branchCode: true, addressLocal: true, addressEn: true, billingAddress: true, phone: true } });
+      const changed = Object.fromEntries(Object.entries(typed).filter(([k, val]) => val !== ((now as Record<string, string | null>)[k] ?? "")));
+      if (Object.keys(changed).length) await updateCustomer({ actorCode: me.code, code, ...changed });
+      return "saved";
+    }, `/customers/${code}`);
   }
   async function setShort(f: FormData) {
     "use server";
@@ -206,19 +226,29 @@ export default async function CustomerDetail({ params, searchParams }: { params:
       </Card> : null}
       <Card title={u("company")}>
         <Grid>
+          {mayEdit ? <>
+            <Field label={u("nameTh")}><input form="company-form" name="nameLocal" defaultValue={c.nameLocal ?? ""} className={inputCls} /></Field>
+            <Field label={u("nameEnLabel")} required><input form="company-form" name="name" required defaultValue={c.name} className={inputCls} /></Field>
+            <Field label={`${t("taxId")} · ${t("branch")}`}><div className="flex gap-2"><div className="min-w-0 flex-1"><input form="company-form" name="taxId" defaultValue={c.taxId ?? ""} inputMode="numeric" className={`${inputCls} font-mono`} /></div><div className="w-24 shrink-0"><input form="company-form" name="branchCode" defaultValue={c.branchCode ?? ""} inputMode="numeric" maxLength={5} placeholder="00000" className={`${inputCls} font-mono`} /></div></div><span className="mt-1 block text-xs text-navy/60">{u("branchHint")}</span></Field>
+            <Field label={u("addressTh")}><input form="company-form" name="addressLocal" defaultValue={c.addressLocal ?? ""} className={inputCls} /></Field>
+            <Field label={u("addressEnLabel")}><input form="company-form" name="addressEn" defaultValue={c.addressEn ?? ""} className={inputCls} /></Field>
+            <Field label={u("billingAddress")}><input form="company-form" name="billingAddress" defaultValue={c.billingAddress ?? ""} className={inputCls} /></Field>
+          </> : <>
           <Field label={u("nameTh")}><Value>{c.nameLocal ?? "—"}</Value></Field>
           <Field label={u("nameEnLabel")}><Value>{c.name}</Value></Field>
           {<Field label={`${t("taxId")} · ${t("branch")}`}><Value><span className="font-mono">{c.taxId ?? "—"}</span> · {c.branchCode ?? "—"}</Value></Field>}
           <Field label={u("addressTh")}><Value>{c.addressLocal ?? "—"}</Value></Field>
           <Field label={u("addressEnLabel")}><Value>{c.addressEn ?? "—"}</Value></Field>
           {<Field label={u("billingAddress")}><Value>{c.billingAddress ?? "—"}</Value></Field>}
+          </>}
           {full && <Field label={t("termDays")}>{hasRole(me0, "MD", "FINANCE")
             ? <form action={setTerms} data-nodraft data-terms className="flex flex-wrap items-center gap-2"><input name="days" type="number" min={0} max={365} step={1} required defaultValue={c.paymentTermDays} className={`${inputCls} w-24`} /><span className="text-sm text-navy/70">{c.defaultCurrency}</span><label className="flex items-center gap-1.5 text-sm text-navy"><input type="checkbox" name="monthly" defaultChecked={c.monthlyStatement} className="h-4 w-4" />{u("monthlyCustomer")}</label><button className={btnGhost}>{t("save")}</button><span className="basis-full text-xs text-navy/60">{u("termsHint")}</span></form>
             : <Value>{c.paymentTermDays} · {c.defaultCurrency}{c.monthlyStatement ? ` · ${u("monthlyCustomer")}` : ""}</Value>}</Field>}
           <Field label={u("legalEntity")}><Value>{c.entity.code}</Value></Field>
-          <Field label={t("phone")}><Value>{c.phone ?? "—"}</Value></Field>
+          <Field label={t("phone")}>{mayEdit ? <input form="company-form" name="phone" defaultValue={c.phone ?? ""} inputMode="tel" className={inputCls} /> : <Value>{c.phone ?? "—"}</Value>}</Field>
           <Field label={u("shortNameLabel")}>{mayEdit ? <form action={setShort} data-nodraft className="flex gap-2"><input name="shortName" defaultValue={c.shortName ?? ""} placeholder={shortName(c.name) || c.code} maxLength={24} className={`${inputCls} font-mono`} /><button className={btnGhost}>{t("save")}</button></form> : <Value><span className="font-mono">{c.shortName || shortName(c.name) || c.code}</span></Value>}<span className="mt-1 block text-xs text-navy/60">{u("shortNameHint", { example: `QTTH…_${c.shortName || shortName(c.name) || c.code}_G120C.pdf` })}</span></Field>
         </Grid>
+        {mayEdit && <form id="company-form" action={saveCompany} data-nodraft data-company className="mt-3 flex flex-wrap items-center gap-3 border-t border-hair pt-3"><button className={btnBlue}>{u("saveCompany")}</button><span className="text-xs text-navy/60">{u("saveCompanyHint")}</span></form>}
       </Card>
       {/* 客户的三份文件 (朱总 2026-12-03): 公司注册证明、ภ.พ.20、银行存折首页 — each in its own place on the customer's first page */}
       {full && <FileSlots title={`${u("customerPapers")} · ${files.length}`} prefix="customer" files={files}
