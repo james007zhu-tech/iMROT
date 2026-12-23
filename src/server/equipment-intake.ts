@@ -316,7 +316,13 @@ export async function routeBatch(i: In, ctx: Ctx): Promise<ActionResult> {
   if (!may(me)) throw new Error("NO_PERMISSION");
   const codes = (Array.isArray(i.assetCodes) ? i.assetCodes : []) as string[];
   const erNo = str(i.erNo) ?? (await prisma.assetEvent.findFirst({ where: { asset: { code: { in: codes } }, type: "RECEIVED_WORKSHOP", serviceOrderId: null, sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true } }))?.sourceDocNo;
-  if (!erNo) throw new Error("ROUTE_NEEDS_ERTH");
+  if (!erNo) {
+    // 硅基员工反馈 2026-12-23: machines taken in straight onto an existing order (receive_batch with orderNo) need no routing —
+    // the old answer said "no receipt" for machines that had one. Say what is true and what to do next.
+    const on = await prisma.assetEvent.findFirst({ where: { asset: { code: { in: codes } }, type: "RECEIVED_WORKSHOP", serviceOrderId: { not: null }, sourceDocNo: { not: null } }, orderBy: { occurredAt: "desc" }, select: { sourceDocNo: true, serviceOrder: { select: { no: true } } } });
+    if (on?.serviceOrder) throw new Error(`ROUTE_ALREADY_ON_ORDER:${on.serviceOrder.no}:${on.sourceDocNo}`);
+    throw new Error("ROUTE_NEEDS_ERTH");
+  }
   const r = await routeNow(erNo, me, { codes, mode: i.route === "PARTNER" ? "PARTNER" : "SELF", partnerId: str(i.partnerId) });
   if (!r.summary.length) throw new Error(String(r.cards[0]?.checks[0]?.p?.why ?? "ROUTE_FAILED"));
   return { ok: true, summary: r.summary.join(" · "), href: r.href };

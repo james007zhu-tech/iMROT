@@ -140,8 +140,22 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     prisma.employee.findUnique({ where: { id: order.createdById }, select: { name: true } }),
   ]);
   // machines may join the order until it is invoiced; the list offers this customer's machines that were taken in and stand on no order yet
+  const mayFixReport = hasRole(me, "MD", "SALES", "ENGINEER") && !["CLOSED", "CANCELLED"].includes(order.status);
   const mayAddMachines = hasRole(me, "MD", "SALES", "ENGINEER") && modeNeedsAsset(order.mode) && !["CLOSED", "CANCELLED", "DECLINED", "INVOICED"].includes(order.status) && !order.lockedAt && (await prisma.invoice.count({ where: { serviceOrderId: order.id, cancelledAt: null } })) === 0 && (await prisma.taxInvoice.count({ where: { serviceOrderId: order.id, voidedAt: null } })) === 0;
   const looseMachines = mayAddMachines ? await prisma.asset.findMany({ where: { customerId: order.customerId, events: { some: { type: "RECEIVED_WORKSHOP", serviceOrderId: null, sourceDocNo: { not: null } } }, orderLinks: { none: { serviceOrder: { status: { notIn: ["CLOSED", "CANCELLED", "DECLINED"] } } } } }, orderBy: { createdAt: "desc" }, take: 30, select: { code: true, type: true, serialNumber: true, model: { select: { code: true } } } }) : [];
+  // 朱总 2026-12-23: what was entered wrong can be put right here — the reported problem, and a machine that does not belong on the order
+  async function fixReport(form: FormData) {
+    "use server";
+    await guarded(async () => { const actor = await currentEmployee(); const { updateOrderReport } = await import("@/server/corrections"); await updateOrderReport({ no, actorCode: actor.code, reportedSymptom: String(form.get("reportedSymptom") ?? ""), reportedAlarm: String(form.get("reportedAlarm") ?? ""), productionImpact: String(form.get("productionImpact") ?? "") }); return "reportCorrected"; }, `/service-orders/${no}`);
+  }
+  async function setErp(form: FormData) {
+    "use server";
+    await guarded(async () => { const actor = await currentEmployee(); const { setErpProjectNo } = await import("@/server/corrections"); await setErpProjectNo({ no, actorCode: actor.code, erpProjectNo: String(form.get("erpProjectNo") ?? "") }); return "erpProjectSet"; }, `/service-orders/${no}`);
+  }
+  async function removeMachine(form: FormData) {
+    "use server";
+    await guarded(async () => { const actor = await currentEmployee(); const { removeMachineFromOrder } = await import("@/server/corrections"); await removeMachineFromOrder({ no, actorCode: actor.code, assetCode: String(form.get("assetCode") ?? ""), reason: String(form.get("reason") ?? ""), offReceipt: form.get("offReceipt") === "1" }); return "machineRemoved"; }, `/service-orders/${no}`);
+  }
   async function addMachines(form: FormData) {
     "use server";
     await guarded(async () => { const actor = await currentEmployee(); const { addMachinesToOrder } = await import("@/server/slm"); await addMachinesToOrder({ no, actorCode: actor.code, assetCodes: String(form.get("codes") ?? "").split(/[\s,，、;；]+/) }); }, `/service-orders/${no}`);
@@ -281,17 +295,23 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             {atts.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{atts.map((a) => <a key={a.url} href={a.url} target="_blank" className="rounded-full border border-navy/35 bg-white px-2.5 py-0.5 font-semibold"><Icon name="doc" /> {a.name}</a>)}</div>}
           </Card> : <Card title={u("assetAndReport")}>
             <Grid>
-              <Field label={t("asset")}><div className="space-y-2 rounded-md border bg-white px-2.5 py-2 text-sm">{order.assets.map((l) => <AssetTriple key={l.assetId} asset={l.asset} />)}
+              <Field label={t("asset")}><div className="space-y-2 rounded-md border bg-white px-2.5 py-2 text-sm">{order.assets.map((l) => <div key={l.assetId} className="flex flex-wrap items-start justify-between gap-2"><AssetTriple asset={l.asset} />
+                  {mayAddMachines && order.assets.length > 1 ? <details data-remove-machine={l.asset.code} className="text-xs"><summary className="cursor-pointer select-none text-navy/60 hover:text-navy">{u("removeMachine")}</summary>
+                    <form action={removeMachine} data-nodraft className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-hair bg-[#F7FAFE] p-2"><input type="hidden" name="assetCode" value={l.asset.code} /><input name="reason" required minLength={2} placeholder={u("removeMachineWhy")} className="min-h-9 min-w-0 flex-1 rounded-md border px-2 text-sm" /><label className="inline-flex items-center gap-1.5 whitespace-nowrap"><input type="checkbox" name="offReceipt" value="1" />{u("removeMachineOffErth")}</label><button className={btnGhost}>{u("removeMachineGo")}</button><span className="basis-full text-navy/60">{u("removeMachineHint")}</span></form></details> : null}</div>)}
                 {/* 朱总 2026-12-22: 发票提交以前，可以在这张 QTTH 下新增设备 — machines that arrived later no longer open an order of their own */}
                 {mayAddMachines ? <form action={addMachines} data-nodraft data-add-machines className="flex flex-wrap items-center gap-2 border-t border-hair pt-2"><input name="codes" required list="loose-machines" placeholder={u("addMachinesPh")} className="min-h-10 min-w-0 flex-1 rounded-md border px-2.5 font-mono text-sm" /><datalist id="loose-machines">{looseMachines.map((a) => <option key={a.code} value={a.code}>{`${a.model?.code ?? a.type} · S/N ${a.serialNumber ?? "—"}`}</option>)}</datalist><button className={btnGhost}>＋ {u("addMachines")}</button><span className="basis-full text-xs text-navy/60">{u("addMachinesHint")}</span></form> : null}
               </div></Field>
               <Field label={u("customerPlantLocation")}><Value>{order.customer.name}{order.plant ? ` · ${order.plant.code}` : ""}{order.assets[0]?.asset.location ? ` · ${order.assets[0].asset.location}` : ""}</Value></Field>
               <Field label={t("customerRef")}><Value className="font-mono">{order.customerRef ?? "—"}</Value></Field>
+              {/* 总部 ERP 项目号 (2026-12-23): ours — on this page and in the API, never on a customer's paper */}
+              {hasRole(me, "MD", "SALES", "ENGINEER", "PURCHASING", "FINANCE") ? <Field label={u("erpProjectNo")}>{hasRole(me, "MD", "SALES", "ENGINEER", "PURCHASING") && !["CLOSED", "CANCELLED"].includes(order.status) ? <form action={setErp} data-nodraft data-erp-project className="flex gap-2"><input name="erpProjectNo" defaultValue={order.erpProjectNo ?? ""} maxLength={60} placeholder="DCTG…" className="min-h-10 min-w-0 flex-1 rounded-md border px-2.5 font-mono text-sm" /><button className={btnGhost}>{u("fixReportSave")}</button></form> : <Value className="font-mono">{order.erpProjectNo ?? "—"}</Value>}</Field> : null}
               {refs.requestNos.length > 0 && <Field label={u("erRequestNo")}><Value className="font-mono">{refs.requestNos.join("、")}</Value></Field>}
               {refs.inquiryNos.length > 0 && <Field label={u("erInquiryNo")}><Value className="font-mono">{refs.inquiryNos.join("、")}</Value></Field>}
               {Object.keys(refs.partNo).length > 0 && <Field label={u("erPartNoPlain")}><Value>{order.assets.filter((l) => refs.partNo[l.asset.code]).map((l) => <span key={l.assetId} className="block"><span className="font-mono text-navy/70">{l.asset.code}</span> <b className="font-mono">{refs.partNo[l.asset.code]}</b></span>)}</Value></Field>}
             </Grid>
             <Field label={t("symptom")}><Value><FaultText>{order.reportedSymptom ?? "—"}{order.reportedAlarm ? ` · ${order.reportedAlarm}` : ""}</FaultText>{order.productionImpact ? <span className="ml-2 text-navy/80">· {["STOPPED", "DEGRADED", "NONE"].includes(order.productionImpact) ? u(`impact${order.productionImpact[0]}${order.productionImpact.slice(1).toLowerCase()}`) : order.productionImpact}</span> : null}</Value></Field>
+            {mayFixReport ? <details data-fix-report className="text-xs"><summary className="cursor-pointer select-none text-navy/60 hover:text-navy">{u("fixReport")}</summary>
+              <form action={fixReport} data-nodraft className="mt-1 grid gap-2 rounded-md border border-hair bg-[#F7FAFE] p-2 sm:grid-cols-[1fr_12rem_10rem_auto]"><textarea name="reportedSymptom" required rows={2} defaultValue={order.reportedSymptom ?? ""} placeholder={t("symptom")} className="min-w-0 rounded-md border px-2 py-1.5 text-sm" /><input name="reportedAlarm" defaultValue={order.reportedAlarm ?? ""} placeholder={u("fixReportAlarm")} className="min-h-9 rounded-md border px-2 font-mono text-sm" /><select name="productionImpact" defaultValue={order.productionImpact ?? ""} className="min-h-9 rounded-md border px-2 text-sm"><option value="">—</option><option value="STOPPED">{u("impactStopped")}</option><option value="DEGRADED">{u("impactDegraded")}</option><option value="NONE">{u("impactNone")}</option></select><button className={btnGhost}>{u("fixReportSave")}</button></form></details> : null}
             {atts.length > 0 && <div className="flex flex-wrap gap-2 text-xs">{atts.map((a) => <a key={a.url} href={a.url} target="_blank" className="rounded-full border border-navy/35 bg-white px-2.5 py-0.5 font-semibold"><Icon name="doc" /> {["INQUIRY", "PO", "MESSAGE", "PAYMENT", "CUSTOMER_DN"].includes(a.kind) ? `${u(`kind_${a.kind}`)} · ` : ""}{a.name}</a>)}</div>}
           </Card>}
 

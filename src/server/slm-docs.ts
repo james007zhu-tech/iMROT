@@ -29,7 +29,7 @@ import { Prisma, type AssetStatus } from "@prisma/client";
 
 const TestRow = z.object({ key: z.string().optional(), test: z.string(), criterion: z.string().optional(), result: z.string().optional(), recordId: z.string().optional(), pass: z.boolean().optional() });
 /** What the repair will need, as the engineer sees it at inspection (internal, not on the report). */
-export const NeedRow = z.object({ kind: z.enum(["PART", "LABOUR"]), partSku: z.string().optional(), vendorPartNo: z.string().optional(), description: z.string().min(1), descriptionLocal: z.string().optional(), qty: z.number().positive(), unit: z.string().default("pcs"), /** 预估成本 (流程简化 第 3 步): what one unit is expected to cost us — the inspector's estimate; empty on a catalogue part = the system's own cost */ unitCost: z.number().min(0).optional() });
+export const NeedRow = z.object({ kind: z.enum(["PART", "LABOUR"]), /** the cost as it was written when it was not in the order's currency (agent-api `needsInOrderCurrency`): unitCost is already converted */ currency: z.string().length(3).optional(), origUnitCost: z.number().nonnegative().optional(), fxRate: z.number().positive().optional(), partSku: z.string().optional(), vendorPartNo: z.string().optional(), description: z.string().min(1), descriptionLocal: z.string().optional(), qty: z.number().positive(), unit: z.string().default("pcs"), /** 预估成本 (流程简化 第 3 步): what one unit is expected to cost us — the inspector's estimate; empty on a catalogue part = the system's own cost */ unitCost: z.number().min(0).optional() });
 export type InspectionNeed = z.infer<typeof NeedRow> & { onHand?: number; short?: number };
 
 // ───────────── INTH ─────────────

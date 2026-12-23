@@ -100,7 +100,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     "use server";
     await guarded(async () => {
       const me = await currentEmployee(); await assertOrderAccess(me, no);
-      const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`), partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? 0, unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`), leadDays: num(f, `t${i}`) != null ? Math.round(num(f, `t${i}`)!) : null, customerDocNo: str(f, `r${i}`) ?? null })).filter((l) => l.description && l.qty > 0);
+      const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`), partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? 0, unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`), leadDays: num(f, `t${i}`) != null ? Math.round(num(f, `t${i}`)!) : null, customerDocNo: str(f, `r${i}`) ?? null, drop: f.get(`x${i}`) === "1" }))
+        .filter((r) => !r.drop).map(({ drop: _drop, ...r }) => r).filter((l) => l.description && l.qty > 0); // 删行 (朱总 2026-12-23 "开放报价单行删除"): a ticked line is left out of the set that is saved
       if (!rows.length) throw new Error("QUOTE_NEEDS_LINE");
       const cur0 = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { mode: true, documents: { where: { type: "PF", voidedAt: null }, select: { no: true } } } });
       const pfi = cur0.mode === "INTERNATIONAL_TRADE" && can.editPrice(me) ? await import("@/server/export") : null;
@@ -205,6 +206,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 {estCol && l && Number(l.qty) > 0 && byPrice.get(i) && <RowMinNote i={i} min={byPrice.get(i)!.min} text={u("priceHint", { n: i + 1, suggest: byPrice.get(i)!.suggest.toFixed(2), min: byPrice.get(i)!.min.toFixed(2) })} belowText={u("priceBelowMin")} initialBelow={Number(l.unitPrice ?? 0) > 0 && Number(l.unitPrice) < byPrice.get(i)!.min - 0.005} />}
                 {l?.costEst && (seeCost || estCol) && <span className="row-note"><span className="rounded bg-[#E5E9EF] px-1.5 py-0.5 text-[11px] text-navy/70">{u("estTag")}</span>{seeCost && <span className="ml-1 text-[11px] text-navy/70">{u("estByRow", { n: i + 1 })}</span>}</span>}
                 {seeCost && srcOf.get(i) && <span className="text-[11px] text-navy/70 row-note">{u("costSrc", { n: i + 1, src: srcOf.get(i)! })}</span>}
+                {l && (edit || items) && !order.lockedAt ? <label data-line-drop={i + 1} className="row-note inline-flex items-center gap-1.5 text-[11px] text-navy/70"><input type="checkbox" name={`x${i}`} value="1" className="h-3.5 w-3.5" />{u("quoteDropLine", { n: i + 1 })}</label> : null}
               </div>); })}
           </RevealRows>
           <PartDropdown formId="f" sku="s" name="d" local="l" unit="u" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }} parts={parts.map((p) => ({ sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit }))} />

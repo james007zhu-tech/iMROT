@@ -183,7 +183,9 @@ export const InquiryInput = z.object({
   serviceOrderNo: z.string().optional(),
   neededBy: z.coerce.date().optional(),
   note: z.string().optional(),
-  lines: z.array(z.object({ partSku: z.string().optional(), vendorPartNo: z.string().optional(), description: z.string().min(1), qty: z.number().positive(), unit: z.string().default("pcs"), assetCode: z.string().optional() })).min(1, "INQUIRY_NEEDS_LINE"),
+  lines: z.array(z.object({ partSku: z.string().optional(), vendorPartNo: z.string().optional(), description: z.string().min(1), qty: z.number().positive(), unit: z.string().default("pcs"), assetCode: z.string().optional(),
+    /** internal to us (硅基员工反馈 2026-12-23): the specification, new or used, our own estimate with ITS currency, the day it is needed, how it ships, where it was found — kept on the line for purchasing; never printed on what a supplier gets */
+    spec: z.string().optional(), condition: z.enum(["NEW", "USED"]).optional(), estUnitCost: z.number().nonnegative().optional(), currency: z.string().length(3).optional(), neededBy: z.string().optional(), shipMode: z.string().optional(), sourceUrl: z.string().optional(), note: z.string().optional() })).min(1, "INQUIRY_NEEDS_LINE"),
   attachments: z.array(Att).optional(),
 });
 

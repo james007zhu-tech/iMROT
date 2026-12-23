@@ -180,7 +180,7 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
         ISSUE_DATE: d(o.quoteSentAt ?? doc.issuedAt), CUSTOMER_REF: [o.customerRef, ...refLines(cref)].filter(Boolean).join("\n") || "—", OUR_CONTACT: lines_(owner.name, owner.phone), PAYMENT_TERMS: terms, DELIVERABLE_DOCS: docs,
         DELIVERY_TERMS: pj ? lines_(pj.name, `Delivered, installed and commissioned at ${o.plant?.name ?? c.name}${pj.dueDate ? `, by ${pj.dueDate}` : ""}`, `ส่งมอบ ติดตั้ง และทดสอบเดินเครื่อง ณ ${o.plant?.name ?? c.nameLocal ?? c.name}`) : tt ? lines_(incotermLine(tt), [tt.destPort, tt.destCountry].filter(Boolean).join(", ")) : lines_(site[0], site[1]),
         TO_PROCEED: `Please send your purchase order quoting ${o.no}.\nกรุณาส่งใบสั่งซื้อโดยอ้างอิงเลขที่ ${o.no}`,
-        PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "", CUSTOMER_SIGNATORY: signHint };
+        PREPARED_BY: preparedByOf(doc), AUTHORISED_BY: doc.entity.signatoryName ?? "", CUSTOMER_SIGNATORY: signHint };
     }
     if (want === "04") {
       const insp = await prisma.inspection.findFirst({ where: { serviceOrderId: o.id, draft: false }, orderBy: { inspectedAt: "desc" } });
@@ -190,7 +190,7 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
         FINDINGS: lines_(insp?.findings, insp?.probableCause ? `Probable cause: ${insp.probableCause}` : "") || "—", RECOMMENDATION: insp?.recommendation || "—",
         PAYMENT_TERMS: terms, WARRANTY: promise, DELIVERABLE_DOCS: docs,
         TO_PROCEED: `Please send your purchase order quoting ${o.no}. Work starts when the purchase order is received.\nกรุณาส่งใบสั่งซื้อโดยอ้างอิงเลขที่ ${o.no} งานจะเริ่มเมื่อได้รับใบสั่งซื้อ`,
-        PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "", CUSTOMER_SIGNATORY: signHint };
+        PREPARED_BY: preparedByOf(doc), AUTHORISED_BY: doc.entity.signatoryName ?? "", CUSTOMER_SIGNATORY: signHint };
     }
     const confirmed = o.events[0];
     return { ...party, ...equipment, ...priced, CONFIRMED_ON: d(confirmed?.occurredAt ?? o.quoteConfirmedAt ?? doc.issuedAt), CUSTOMER_PO: po, QUOTE_REF: lines_(o.no, d(o.quoteSentAt ?? doc.issuedAt)), PAYMENT_TERMS: terms,
@@ -262,7 +262,7 @@ async function commercialInvoiceFields(no: string, doc: ExportDoc, o: ExportOrde
     L_QTY: rows.map((r) => r.qty), L_UNIT: rows.map((r) => r.unit), L_PRICE: rows.map((r) => r.price), L_AMOUNT: rows.map((r) => r.amount),
     SUBTOTAL: money(subtotal), VAT_LABEL: vat ? pctLabel(vat / subtotal) : `${pctLabel(EXPORT_VAT_RATE)} export (s.80/1)`, VAT_AMOUNT: money(vat), CURRENCY: currency, TOTAL: money(total), TOTAL_WORDS_EN: englishAmount(total, currency),
     BANK_LINES: bankLines(doc.entity.bankDetails as BankDetails | null, currency),
-    ...shipmentValues(ship?.shipping, tt), PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "" };
+    ...shipmentValues(ship?.shipping, tt), PREPARED_BY: preparedByOf(doc), AUTHORISED_BY: doc.entity.signatoryName ?? "" };
 }
 
 async function packingListFields(no: string, doc: ExportDoc, o: ExportOrder, common: FieldValues, party: FieldValues): Promise<FieldValues> {
@@ -276,12 +276,17 @@ async function packingListFields(no: string, doc: ExportDoc, o: ExportOrder, com
     L_NO: s.lines.map((l) => l.lineNo), L_DESC: s.lines.map((l) => l.description), L_SKU: s.lines.map((l) => l.sku ?? ""), L_HS: s.lines.map((l) => l.hsCode),
     L_QTY: s.lines.map((l) => `${l.qty} ${l.unit}`), L_PKGS: s.lines.map((l) => String(l.packages)), L_NET: s.lines.map((l) => String(l.netKg)), L_GROSS: s.lines.map((l) => String(l.grossKg)),
     TOTAL_PACKAGES: `${tot.packages} ${s.packageKind}`, TOTAL_NET: kg(tot.netKg), TOTAL_GROSS: kg(tot.grossKg), TOTAL_CBM: s.cbm ? `${s.cbm} m³` : "—",
-    ...shipmentValues(s, tt), PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: doc.entity.signatoryName ?? "" };
+    ...shipmentValues(s, tt), PREPARED_BY: preparedByOf(doc), AUTHORISED_BY: doc.entity.signatoryName ?? "" };
 }
 
 /** Build the field map for one document. Returns template code + values. */
+const preparedByOf = (doc: { createdBy: { name: string }; serviceOrder?: { sales?: { name: string } | null } | null }) => doc.serviceOrder?.sales?.name ?? doc.createdBy.name;
 async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOpts): Promise<{ template: string; values: FieldValues }> {
-  const doc = await prisma.document.findUniqueOrThrow({ where: { no }, include: { entity: true, customer: true, createdBy: true, serviceOrder: { include: { plant: true, customer: true, assets: { include: { asset: { include: { model: { include: { series: { include: { brand: true } } } } } } } } } } } });
+  const doc = await prisma.document.findUniqueOrThrow({ where: { no }, include: { entity: true, customer: true, createdBy: true, serviceOrder: { include: { plant: true, customer: true, sales: { select: { name: true } }, assets: { include: { asset: { include: { model: { include: { series: { include: { brand: true } } } } } } } } } } } });
+  // 四眼 (朱总 2026-12-23 "报价 PDF 的 Prepared by 应取订单归属 KAM 而非当前操作账号，避免与 Authorised by 同人"): a paper that goes to the
+  // customer as the offer (quotation, proposal, order confirmation, proforma) is prepared by the order's 销售负责人 — whoever
+  // pressed the button. An order without one keeps the person who made the paper.
+  // → preparedByOf
   const o = doc.serviceOrder;
   const a = o?.assets[0]?.asset;
   const party = o ? partyFields(o.customer, o.plant, o.reportedById ? await prisma.contact.findUnique({ where: { id: o.reportedById } }) : null) : { CUSTOMER_NAME: doc.customer?.name ?? "", CUSTOMER_DETAILS: "" };

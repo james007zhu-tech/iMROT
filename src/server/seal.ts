@@ -99,7 +99,7 @@ export type SealState =
  *  SEAL_NO_SIGNATURE (who = the person who made the paper) · SEAL_NO_MD_SIGNATURE.
  */
 export async function sealState(no: string, template?: string): Promise<SealState> {
-  const doc = await prisma.document.findUnique({ where: { no }, include: { entity: true, createdBy: { select: { code: true, name: true, signatureFile: true } }, serviceOrder: { select: { id: true, termsReleasedAt: true, marginApproval: true, _count: { select: { lines: true } } } } } });
+  const doc = await prisma.document.findUnique({ where: { no }, include: { entity: true, createdBy: { select: { code: true, name: true, signatureFile: true } }, serviceOrder: { select: { id: true, termsReleasedAt: true, marginApproval: true, sales: { select: { code: true, name: true, signatureFile: true } }, _count: { select: { lines: true } } } } } });
   if (!doc) return { ok: false, reason: "SEAL_NOT_THIS_PAPER" };
   // a purchasing paper is registered without a template of its own (it has exactly one): the inquiry is 24, the order 25
   const code = template ?? doc.templateCode ?? ({ PR: "24", PO: "25" } as Record<string, string>)[doc.type] ?? "";
@@ -131,7 +131,10 @@ export async function sealState(no: string, template?: string): Promise<SealStat
     }
   }
   if (!doc.entity.stampFile) return { ok: false, reason: "SEAL_NO_STAMP" };
-  if (!doc.createdBy.signatureFile) return { ok: false, reason: "SEAL_NO_SIGNATURE", who: doc.createdBy.name };
+  // 四眼 (朱总 2026-12-23): the offer to the customer is prepared by the order's 销售负责人, not by whoever exported it — so
+  // Prepared by and Authorised by are two people whenever the order has a Sales of its own. Same rule as reports.ts.
+  const maker = doc.type === "QT" && doc.serviceOrder?.sales ? doc.serviceOrder.sales : doc.createdBy;
+  if (!maker.signatureFile) return { ok: false, reason: "SEAL_NO_SIGNATURE", who: maker.name };
   // the authorised slot is the MD's: papers without that slot (the delivery note) carry the maker's signature and the stamp
   let authoriser: { code: string; name: string; file: string } | null = null;
   if (code !== "19") {
@@ -139,7 +142,7 @@ export async function sealState(no: string, template?: string): Promise<SealStat
     if (!md?.signatureFile) return { ok: false, reason: "SEAL_NO_MD_SIGNATURE", who: md?.name };
     authoriser = { code: md.code, name: md.name, file: md.signatureFile };
   }
-  return { ok: true, basis, template: code, preparer: { code: doc.createdBy.code, name: doc.createdBy.name, file: doc.createdBy.signatureFile }, authoriser, stampFile: doc.entity.stampFile, entityId: doc.entityId, entityName: doc.entity.nameEn };
+  return { ok: true, basis, template: code, preparer: { code: maker.code, name: maker.name, file: maker.signatureFile }, authoriser, stampFile: doc.entity.stampFile, entityId: doc.entityId, entityName: doc.entity.nameEn };
 }
 
 const newCode = () => { const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return [...randomBytes(12)].map((b) => abc[b % abc.length]).join(""); };

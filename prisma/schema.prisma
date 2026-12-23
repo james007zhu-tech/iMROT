@@ -996,6 +996,7 @@ model ServiceOrder {
   priceHintAt        DateTime?
   salesId            String? /// 销售负责人 (朱总 2026-11-11): whose target this order counts toward; empty = the person who opened it
   sales              Employee?          @relation("OrderSales", fields: [salesId], references: [id])
+  erpProjectNo       String? /// 总部 ERP 项目号 (硅基员工反馈 2026-12-23, e.g. DCTG2612220389): internal — on the order page and in get_order, never printed on a customer's paper
   customerRef        String? /// customer's own order number, verbatim (e.g. XCGDD2610140001)
   invoiceNudgedAt    DateTime? /// Sales pressed 催财务开票: the customer is waiting for the invoice (需求清单 v4 V4-P0-05)
   invoiceEarlyAt     DateTime? /// 验收前开票 allowed on this order by the MD, with a reason (朱总 2026-12-15) — for a customer not marked 带票交付
