@@ -295,7 +295,7 @@ R = WD_ALIGN_PARAGRAPH.RIGHT; C = WD_ALIGN_PARAGRAPH.CENTER
 def tax_invoice_page(doc, copy_label):
     title_block(doc, "ใบกำกับภาษี", "TAX INVOICE", "税务发票", "เลขที่  No.", "[[DOC_NO]]", copy_label, extra=["เล่มที่  Book  [[BOOK_NO]]"], thai_first=True)
     rule(doc)
-    two_blocks(doc, ("ผู้ซื้อ", "Customer"), ["[[CUSTOMER_NAME_TH]]", "[[CUSTOMER_NAME_EN]]", "[[CUSTOMER_ADDRESS]]", "เลขประจำตัวผู้เสียภาษี  [[CUSTOMER_TAX_ID]]", "สาขาที่  [[CUSTOMER_BRANCH]]"],
+    two_blocks(doc, ("ผู้ซื้อ", "Customer"), ["[[CUSTOMER_NAME_TH]]", "[[CUSTOMER_NAME_EN]]", "[[CUSTOMER_ADDRESS]]", "เลขประจำตัวผู้เสียภาษี  [[CUSTOMER_TAX_ID]]", "[[CUSTOMER_BRANCH]]"],
                [(["วันที่", "Date"], "[[ISSUE_DATE]]"), (["อ้างอิง", "Reference"], "[[REFERENCE]]"), (["เงื่อนไขการชำระเงิน", "Terms"], "[[PAYMENT_TERMS]]"), (["ใบส่งของ", "Delivery note"], "[[DELIVERY_NOTE]]")])
     para(doc, after=3)
     lines_table(doc, [("No.", "ลำดับ"), ("Description", "รายการ"), ("Qty", "จำนวน"), ("Unit", "หน่วย"), ("Unit price", "ราคา/หน่วย"), ("Amount", "จำนวนเงิน")], [500, 5066, 800, 800, 1300, 1400],
