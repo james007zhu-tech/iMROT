@@ -1,6 +1,7 @@
 import type { InvoiceAsk } from "@prisma/client";
 import { Card, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import type { AskPayload } from "@/server/invoice-ask";
+import { NO_BRANCH, taxBranch } from "@/lib/tax-branch";
 
 type T = (k: string, v?: Record<string, string | number>) => string;
 type Line = { descriptionLocal?: string | null; descriptionEn?: string | null; qty: number; unitPrice: number };
@@ -17,6 +18,8 @@ export function InvoiceAskCard(p: { ask: InvoiceAsk; names: Map<string, string>;
   return (
     <Card title={<>{u("askTitle")} <Tag hot>{u(ask.kind === "TAX" ? "askKindTax" : "askKindBill")}</Tag></>} accent>
       <p className="text-sm text-navy/80">{u("askBy", { who: p.names.get(ask.askedBy) ?? ask.askedBy, at: when(ask.askedAt) })}{pl.issuedAt ? ` · ${u("askDate", { day: pl.issuedAt })}` : ""}</p>
+      {/* 开票的时候要可选 (2026-12-23): who confirms sees what will be printed for the buyer's place of business */}
+      {ask.kind === "TAX" && pl.buyerBranch ? <p data-ask-branch className="mt-1 text-sm text-navy">{u("buyerBranch")}: <span className="font-semibold">{pl.buyerBranch === NO_BRANCH ? u("branchNone") : taxBranch(pl.buyerBranch)}</span></p> : null}
       {p.lines && <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
         <tbody>{p.lines.map((l, i) => <tr key={i} className="border-t border-hair align-top">
           <td className="w-8 py-1 text-navy/50">{i + 1}</td>

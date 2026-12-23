@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dmyDates, taxBranch, taxBranchEn } from "./tax-branch";
+import { NO_BRANCH, chosenBranch, taxBranch, taxBranchEn } from "./tax-branch";
 
 describe("how a tax paper names the buyer's place of business (ประกาศอธิบดีฯ ฉบับที่ 199)", () => {
   it("the head office is said in words with its number", () => {
@@ -15,10 +15,11 @@ describe("how a tax paper names the buyer's place of business (ประกา�
   it("no number on file prints nothing — never a head office we assumed", () => {
     expect(taxBranch(null)).toBe(""); expect(taxBranch("")).toBe(""); expect(taxBranchEn(undefined)).toBe("");
   });
-  it("dates read day/month/year", () => {
-    expect(dmyDates("2026-12-23")).toBe("23/12/2026");
-    expect(dmyDates("30 วัน\ndue 2027-01-22")).toBe("30 วัน\ndue 22/01/2027");
-    expect(dmyDates(["2026-12-23", "x"])).toEqual(["23/12/2026", "x"]);
-    expect(dmyDates("TITH26122301")).toBe("TITH26122301"); expect(dmyDates(5)).toBe(5);
+  it("what is chosen on the invoice form is what the tax invoice keeps", () => {
+    expect(chosenBranch("HEAD", "")).toBe("00000");
+    expect(chosenBranch("BRANCH", "1")).toBe("00001"); expect(chosenBranch("BRANCH", "00012")).toBe("00012");
+    expect(() => chosenBranch("BRANCH", "")).toThrow("BRANCH_NO_REQUIRED"); expect(() => chosenBranch("BRANCH", "00000")).toThrow("BRANCH_NO_REQUIRED");
+    expect(chosenBranch("NONE", "")).toBe(NO_BRANCH); expect(taxBranch(NO_BRANCH)).toBe(""); // chosen: nothing is printed
+    expect(chosenBranch("", "")).toBeUndefined();
   });
 });

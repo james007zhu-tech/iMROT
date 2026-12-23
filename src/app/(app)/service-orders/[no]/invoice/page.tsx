@@ -20,6 +20,7 @@ import { declineInvoiceLines } from "@/server/decline";
 import { totals } from "@/lib/money";
 import { askInvoice, decideInvoiceAsk, issueNow, taxLines, withdrawInvoiceAsk, type AskPayload } from "@/server/invoice-ask";
 import { InvoiceAskCard } from "@/components/InvoiceAskCard";
+import { chosenBranch } from "@/lib/tax-branch";
 
 export const dynamic = "force-dynamic";
 
@@ -72,8 +73,10 @@ export default async function Invoice({ params, searchParams }: { params: Promis
       const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { lines: { orderBy: { lineNo: "asc" } }, decline: { select: { id: true } } } });
       const count = o.decline ? (await declineInvoiceLines(no)).length : o.lines.length;
       const th = Array.from({ length: count }, (_, i) => str(f, `th${i}`));
-      if (!can.invoice(me)) { await askInvoice({ no, actorCode: me.code, kind: "TAX", th, issuedAt: str(f, "issuedAt") }); return { ok: "invoiceAsked", to: `/service-orders/${no}/invoice` }; }
-      const nos = await issueNow({ no, actorCode: me.code, kind: "TAX", th, issuedAt: dayNow(str(f, "issuedAt")) });
+      // 开票的时候要可选 (朱总 2026-12-23): 总公司 / 分公司 / 不印 is chosen here, by who issues or asks
+      const buyerBranch = chosenBranch(String(f.get("branchKind") ?? ""), String(f.get("branchNo") ?? ""));
+      if (!can.invoice(me)) { await askInvoice({ no, actorCode: me.code, kind: "TAX", th, issuedAt: str(f, "issuedAt"), buyerBranch }); return { ok: "invoiceAsked", to: `/service-orders/${no}/invoice` }; }
+      const nos = await issueNow({ no, actorCode: me.code, kind: "TAX", th, issuedAt: dayNow(str(f, "issuedAt")), buyerBranch });
       return { ok: nos.join(" · "), to: `/service-orders/${no}` };
     }, `/service-orders/${no}/invoice`);
   }
@@ -277,6 +280,7 @@ export default async function Invoice({ params, searchParams }: { params: Promis
             <Field label={u("buyer")}><Value>{order.customer.nameLocal ?? order.customer.name} · {t("taxId")} {order.customer.taxId ?? "—"} · {t("branch")} {order.customer.branchCode ?? "—"}</Value></Field>
             <Field label={u("issueDate")}><input name="issuedAt" type="date" defaultValue={today} className={inputCls} /></Field>
             <Field label={t("currency")}><Value>{order.currency}</Value></Field>
+            <Field label={u("buyerBranch")} required><div className="flex gap-2" data-buyer-branch><div className="min-w-0 flex-1"><select name="branchKind" required defaultValue={!order.customer.branchCode ? "" : /^0+$/.test(order.customer.branchCode) ? "HEAD" : "BRANCH"} className={inputCls}><option value="" disabled>{u("chooseOne")}</option><option value="HEAD">{u("branchHead")}</option><option value="BRANCH">{u("branchOther")}</option><option value="NONE">{u("branchNone")}</option></select></div><div className="w-28 shrink-0"><input name="branchNo" inputMode="numeric" maxLength={5} placeholder="00001" defaultValue={order.customer.branchCode && !/^0+$/.test(order.customer.branchCode) ? order.customer.branchCode : ""} className={`${inputCls} font-mono`} /></div></div><span className="mt-1 block text-xs text-navy/60">{u("buyerBranchHint")}</span></Field>
           </Grid>
           <Table head={["#", u("descThRequired"), u("descEn"), t("qty"), t("price"), t("amount")]}>
             {shown.map((l, i) => <tr key={l.id}><td>{l.lineNo}</td><td><input name={`th${i}`} required defaultValue={l.descriptionLocal ?? ""} className={inputCls} /></td><td>{l.description}</td><td>{l.qty}</td><td className="text-right">{l.unitPrice.toFixed(2)}</td><td className="text-right">{l.amount.toFixed(2)}</td></tr>)}

@@ -20,7 +20,7 @@ import { issueInvoice, issueInvoiceFirst, issueTaxInvoice } from "@/server/to";
 import { translateFields } from "@/server/ai";
 
 export type InvoiceKind = "BILL_FIRST" | "TAX";
-export type AskPayload = { th: string[]; issuedAt: string | null; byMango: number[] };
+export type AskPayload = { th: string[]; issuedAt: string | null; byMango: number[]; /** 开票的时候要可选 (2026-12-23): the buyer's place of business as chosen by who asked — "00000", a branch number, "-" = none; absent = the customer's file */ buyerBranch?: string };
 
 /** The lines a TITH carries: the quote's (or a declined quote's fees), with the Thai names given — the page's own rule. */
 export async function taxLines(no: string, th: (string | null | undefined)[]) {
@@ -31,18 +31,18 @@ export async function taxLines(no: string, th: (string | null | undefined)[]) {
 }
 
 /** Issue now: finance or the MD — the page's own button, and the click that confirms an ask. Returns the numbers issued. */
-export async function issueNow(input: { no: string; actorCode: string; kind: InvoiceKind; th?: (string | null | undefined)[]; issuedAt?: Date }): Promise<string[]> {
+export async function issueNow(input: { no: string; actorCode: string; kind: InvoiceKind; th?: (string | null | undefined)[]; issuedAt?: Date; buyerBranch?: string }): Promise<string[]> {
   if (input.kind === "BILL_FIRST") return [(await issueInvoiceFirst({ serviceOrderNo: input.no, actorCode: input.actorCode, issuedAt: input.issuedAt })).no];
   const lines = await taxLines(input.no, input.th ?? []);
   const missing = lines.findIndex((l) => !l.descriptionLocal);
   if (missing >= 0) throw new Error(`THAI_NAME_REQUIRED:${missing + 1}`);
-  const ti = await issueTaxInvoice({ serviceOrderNo: input.no, actorCode: input.actorCode, issuedAt: input.issuedAt, lines });
+  const ti = await issueTaxInvoice({ serviceOrderNo: input.no, actorCode: input.actorCode, issuedAt: input.issuedAt, lines, ...(input.buyerBranch ? { buyerBranch: input.buyerBranch } : {}) });
   const iv = await issueInvoice({ serviceOrderNo: input.no, actorCode: input.actorCode, taxInvoiceNo: ti.no, issuedAt: input.issuedAt });
   return [ti.no, iv.no];
 }
 
 /** 发起开票: one open ask per order; 芒果 writes the Thai names the quote lacks (the one who asks sees them and may change them). */
-export async function askInvoice(input: { no: string; actorCode: string; kind: InvoiceKind; th: (string | null | undefined)[]; issuedAt?: string | null }) {
+export async function askInvoice(input: { no: string; actorCode: string; kind: InvoiceKind; th: (string | null | undefined)[]; issuedAt?: string | null; buyerBranch?: string }) {
   const actor = await actorWith(input.actorCode, can.bill);
   const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, select: { id: true, no: true, invoiceAsks: { where: { status: "ASKED" }, select: { id: true } } } });
   if (o.invoiceAsks.length) throw new Error(`INVOICE_ASK_OPEN:${o.no}`);
@@ -61,7 +61,7 @@ export async function askInvoice(input: { no: string; actorCode: string; kind: I
     }
     th.splice(0, th.length, ...Array.from({ length: lines.length }, (_, i) => th[i] ?? ""));
   }
-  const payload: AskPayload = { th: input.kind === "TAX" ? Array.from(th, (x) => x ?? "") : [], issuedAt: input.issuedAt?.trim() || null, byMango };
+  const payload: AskPayload = { th: input.kind === "TAX" ? Array.from(th, (x) => x ?? "") : [], issuedAt: input.issuedAt?.trim() || null, byMango, ...(input.kind === "TAX" && input.buyerBranch ? { buyerBranch: input.buyerBranch } : {}) };
   const ask = await prisma.invoiceAsk.create({ data: { serviceOrderId: o.id, kind: input.kind, payload, askedBy: actor.code } });
   await audit(actor.id, "INVOICE_ASKED", o.no, { kind: input.kind, byMango });
   return ask;
@@ -81,7 +81,7 @@ export async function decideInvoiceAsk(input: { id: string; actorCode: string; i
     return [];
   }
   // the cost is not part of this click any more (朱总 2026-12-18): finance recognises it before the order is closed
-  const nos = await issueNow({ no: o.no, actorCode: actor.code, kind: ask.kind as InvoiceKind, th: p.th, issuedAt: dayNow(p.issuedAt ?? undefined) });
+  const nos = await issueNow({ no: o.no, actorCode: actor.code, kind: ask.kind as InvoiceKind, th: p.th, issuedAt: dayNow(p.issuedAt ?? undefined), buyerBranch: p.buyerBranch });
   await prisma.invoiceAsk.update({ where: { id: ask.id }, data: { status: "ISSUED", decidedBy: actor.code, decidedAt: new Date(), issuedNos: nos } });
   await audit(actor.id, "INVOICE_ASK_ISSUED", o.no, { nos, askedBy: ask.askedBy });
   return nos;

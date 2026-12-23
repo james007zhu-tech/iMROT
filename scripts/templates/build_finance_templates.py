@@ -162,7 +162,7 @@ def title_block(doc, title_th, title_en, title_zh, doc_label, doc_no_field, copy
     for c in (left, right): margins(c, 0, 0, 0, 0)
     left.paragraphs[0].text = ""; p = left.paragraphs[0]; spacing(p, 0, 0)
     # the page header already carries the logo and both company names; the body block adds what a tax document must show
-    issuer = ["สำนักงานใหญ่  Head Office", "437/3 หมู่ที่ 8 ตำบลพนานิคม อำเภอนิคมพัฒนา จังหวัดระยอง 21180", "437/3 Moo 8, Phana Nikhom, Nikhom Phatthana, Rayong 21180", "เลขประจำตัวผู้เสียภาษี  Tax ID  0205568072149", "โทร  Tel  +66 (0) 88 660 6999"] if thai_first else \
+    issuer = ["สำนักงานใหญ่  Head Office", "437/3 หมู่ที่ 8 ตำบลพนานิคม อำเภอนิคมพัฒนา จังหวัดระยอง 21180", "437/3 Moo 8, Phana Nikhom, Nikhom Phatthana, Rayong 21180", "เลขประจำตัวผู้เสียภาษี  Tax ID  0205568072149", "โทร  Tel  +66 (0) 88 660 6999", "อีเมล  Email  dongsheng.zhu@ducheng-industrial.com"] if thai_first else \
              ["Head Office 00000", "437/3 Moo 8, Phana Nikhom, Nikhom Phatthana, Rayong 21180", "Tax ID 0205568072149", "+66 (0) 88 660 6999", "dongsheng.zhu@ducheng-industrial.com"]
     for i, s in enumerate(issuer):
         if i: p.add_run().add_break()

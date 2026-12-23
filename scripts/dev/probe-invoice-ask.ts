@@ -67,6 +67,26 @@ async function main() {
   await decideInvoiceAsk({ id: ivAsk.id, actorCode: fin.code, issue: true });
   const withTh = await askInvoice({ no: cNo, actorCode: sales.code, kind: "TAX", th: ["บำรุงรักษาไดรฟ์"] }).catch((e) => e as Error);
   assert(!(withTh instanceof Error), "a Thai name typed by Sales is taken");
+  console.log("6. 开票时选买方营业地（朱总 2026-12-23）");
+  {
+    const { buildFields } = await import("../../src/server/reports");
+    const branchOf = async (no: string) => String(((await buildFields(no)).values as Record<string, unknown>).CUSTOMER_BRANCH);
+    // the ask of step 5 carries the branch Sales chose; finance confirms exactly that
+    await withdrawInvoiceAsk({ id: (withTh as { id: string }).id, actorCode: sales.code });
+    const chosen = await askInvoice({ no: cNo, actorCode: sales.code, kind: "TAX", th: ["บำรุงรักษาไดรฟ์"], buyerBranch: "00003" });
+    const [tiNo] = await decideInvoiceAsk({ id: chosen.id, actorCode: fin.code, issue: true });
+    assert((await prisma.taxInvoice.findUniqueOrThrow({ where: { no: tiNo } })).buyerBranch === "00003" && (await branchOf(tiNo)) === "สาขาที่ 00003  Branch No. 00003", `销售选了分公司 00003，财务确认后税票 ${tiNo} 就印这个`);
+    const d1 = await mkOrder("D", "REPAIR", "บำรุงรักษา"), d2 = await mkOrder("E", "REPAIR", "บำรุงรักษา"), d3 = await mkOrder("F", "REPAIR", "บำรุงรักษา");
+    const { issueNow } = await import("../../src/server/invoice-ask");
+    for (const no of [d1, d2, d3]) { const [iv] = await issueNow({ no, actorCode: fin.code, kind: "BILL_FIRST" }); void iv; }
+    const [h] = await issueNow({ no: d1, actorCode: fin.code, kind: "TAX", th: ["บำรุงรักษา"], buyerBranch: "00000" });
+    const [n] = await issueNow({ no: d2, actorCode: fin.code, kind: "TAX", th: ["บำรุงรักษา"], buyerBranch: "-" });
+    const [dflt] = await issueNow({ no: d3, actorCode: fin.code, kind: "TAX", th: ["บำรุงรักษา"] });
+    assert((await branchOf(h)) === "สำนักงานใหญ่  Head Office (00000)", "选总公司：印 สำนักงานใหญ่ Head Office (00000)");
+    assert((await branchOf(n)) === "", "选不印：这一行是空的，即使客户资料里有分支号");
+    const cust = await prisma.customer.findUniqueOrThrow({ where: { id: c.id }, select: { branchCode: true } });
+    assert((await prisma.taxInvoice.findUniqueOrThrow({ where: { no: dflt } })).buyerBranch === cust.branchCode, "没选（比如旧的入口）：照客户资料里的分支号");
+  }
   if (!process.env.ANTHROPIC_API_KEY) console.log("  (no AI key here: 芒果's translation is checked on the server)");
   console.log("ALL OK");
 }

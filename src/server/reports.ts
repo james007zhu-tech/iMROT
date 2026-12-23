@@ -2,7 +2,7 @@
  * Report generation: a registered document number → the DCiT Word template it belongs to → field values from the
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
-import { dmyDates, taxBranch, taxBranchEn } from "@/lib/tax-branch";
+import { taxBranch, taxBranchEn } from "@/lib/tax-branch";
 import { customerWhtRate } from "@/lib/wht";
 import { deliverTo, descWithSku, leadCell, leadTerms, refLines, withCustomerDoc, withPartNo } from "@/lib/quote-lead";
 import { orderCustomerRefs } from "@/server/er-refs";
@@ -52,8 +52,6 @@ const tiLines = (lines: TiLine[]) => ({
 const DISPOSITION: Record<string, string> = { SCRAP: "Scrap at DCiT\nทิ้งที่ DCiT", RETURN_TO_CUSTOMER: "Return to customer\nคืนลูกค้า", KEEP_FOR_ANALYSIS: "Keep for analysis\nเก็บวิเคราะห์" };
 
 const d = (x: Date | null | undefined) => (x ? localIso(x)!.slice(0, 10) : "");
-/** 税票、请款单、收据 (朱总 2026-12-23 "按照泰国的法律来"): dates read day/month/year on these three papers. */
-const thaiPaper = <T extends Record<string, unknown>>(v: T): T => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "DOC_NO" ? x : dmyDates(x)])) as T;
 type TestRow = { test: string; criterion?: string; result?: string; recordId?: string; pass?: boolean };
 
 const KIND: Record<string, string> = { REPAIR: "Repair\nซ่อม", MAINTENANCE: "Maintenance\nบำรุงรักษา", OVERHAUL: "Overhaul\nยกเครื่อง", CONTRACT: "Contract service\nบริการตามสัญญา", PARTS_SALE: "Parts supply\nจำหน่ายอะไหล่" };
@@ -380,12 +378,12 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const ti = await prisma.taxInvoice.findUniqueOrThrow({ where: { no } });
       const c = o!.customer; const e = doc.entity;
       const dns = await prisma.deliveryNote.findMany({ where: { serviceOrderId: o!.id, status: { in: ["ISSUED", "SIGNED"] } }, select: { no: true } });
-      return { template: "20", values: thaiPaper({ ...common, BOOK_NO: ti.bookNo ? `${ti.bookNo}  เลขที่ในเล่ม  ${ti.bookSeq}` : "—", ISSUE_DATE: d(ti.issuedAt),
+      return { template: "20", values: { ...common, BOOK_NO: ti.bookNo ? `${ti.bookNo}  เลขที่ในเล่ม  ${ti.bookSeq}` : "—", ISSUE_DATE: d(ti.issuedAt),
         CUSTOMER_NAME_TH: c.nameLocal ?? c.name, CUSTOMER_NAME_EN: c.nameLocal ? c.name : "", CUSTOMER_ADDRESS: c.billingAddress ?? c.addressLocal ?? c.addressEn ?? "", CUSTOMER_TAX_ID: ti.buyerTaxId ?? c.taxId ?? "", CUSTOMER_BRANCH: taxBranch(ti.buyerBranch ?? c.branchCode),
         REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : ""].filter(Boolean).join("\n"), PAYMENT_TERMS: `${c.paymentTermDays} วัน\ndue ${d(addDays(ti.issuedAt, c.paymentTermDays))}`, DELIVERY_NOTE: dns.map((x) => x.no).join("\n") || "—",
         ...tiLines(ti.lines as TiLine[]), SUBTOTAL: money(ti.subtotal), VAT_LABEL: pctLabel(ti.vatRate), VAT_AMOUNT: money(ti.vatAmount), CURRENCY: ti.currency, TOTAL: money(ti.total),
         TOTAL_WORDS_TH: thaiAmount(Number(ti.total), ti.currency), TOTAL_WORDS_EN: englishAmount(Number(ti.total), ti.currency), BANK_LINES: bankLines(e.bankDetails as BankDetails | null, ti.currency), NOTES: [isTestNo(ti.no) ? "TEST — เอกสารทดสอบระบบ ไม่ใช่ใบกำกับภาษี / system test, not a tax invoice" : "", ti.voidedAt ? `ยกเลิก / VOID ${d(ti.voidedAt)} ${ti.voidReason ?? ""}` : ""].filter(Boolean).join("\n"),
-        RECEIVED_BY: "", ISSUED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "", VAT_REG_DATE: d(e.vatRegisteredFrom) }) };
+        RECEIVED_BY: "", ISSUED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "", VAT_REG_DATE: d(e.vatRegisteredFrom) } };
     }
     case "PF": // 国际贸易: the proforma invoice (35); for customs the same PFTH prints as a commercial invoice (33)
       // 35A (2026-11-30): the same paper without the shipment block — as the offer and until the goods are packed that block
@@ -404,24 +402,24 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const whtRate = customerWhtRate(o!.mode); // 国内贸易卖货不扣 (朱总 2026-12-17)
       const wht = settled || !whtRate ? 0 : round2(subtotal * whtRate);
       const lf = tiLines(lines);
-      return { template: "21", values: thaiPaper({ ...common, ISSUE_DATE: d(iv.issuedAt), DUE_DATE: d(iv.dueAt ?? addDays(iv.issuedAt, c.paymentTermDays)), TAX_INVOICE_NO: iv.taxInvoice?.no ?? "—", REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : "", ...refLines(ivRef)].filter(Boolean).join("\n"),
-        BILL_TO: c.name, BILL_BRANCH: [o!.plant?.name, taxBranchEn(c.branchCode)].filter(Boolean).join(", "), BILL_ADDRESS: c.billingAddress ?? c.addressEn ?? c.addressLocal ?? "", CUSTOMER_TAX_ID: c.taxId ?? "", ATTN: "Accounts Payable",
+      return { template: "21", values: { ...common, ISSUE_DATE: d(iv.issuedAt), DUE_DATE: d(iv.dueAt ?? addDays(iv.issuedAt, c.paymentTermDays)), TAX_INVOICE_NO: iv.taxInvoice?.no ?? "—", REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : "", ...refLines(ivRef)].filter(Boolean).join("\n"),
+        BILL_TO: c.name, BILL_BRANCH: [o!.plant?.name, taxBranchEn(iv.taxInvoice?.buyerBranch ?? c.branchCode)].filter(Boolean).join(", "), BILL_ADDRESS: c.billingAddress ?? c.addressEn ?? c.addressLocal ?? "", CUSTOMER_TAX_ID: c.taxId ?? "", ATTN: "Accounts Payable",
         L_NO: lf.L_NO, L_DESC: lines.map((l) => l.descriptionEn ?? l.description ?? l.descriptionLocal ?? ""), L_QTY: lf.L_QTY, L_PRICE: lf.L_PRICE, L_AMOUNT: lf.L_AMOUNT,
         SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), INVOICE_TOTAL: money(total), SETTLED_TO_DATE: money(settled), WHT_LABEL: wht ? `${pctLabel(whtRate)} on ${money(subtotal)}` : "",
         // the 50 ทวิ certificate is asked for only where tax is withheld (not on a sale of goods)
         WHT_CERT_EN: whtRate ? " and the withholding tax certificate (50 ทวิ)" : "", WHT_CERT_TH: whtRate ? "พร้อมหนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) " : "", WHT_AMOUNT: wht ? `(${money(wht)})` : money(0), CURRENCY: iv.currency, AMOUNT_PAYABLE: money(round2(total - settled - wht)),
         BANK_LINES: bankLines(e.bankDetails as BankDetails | null, iv.currency), ACCOUNTS_EMAIL: e.email ?? "", TAX_INVOICE_NOTE_TH: iv.taxInvoice ? `ใบแจ้งหนี้นี้ไม่ใช่ใบกำกับภาษี ใบกำกับภาษีคือ ${iv.taxInvoice.no} ที่แนบมาด้วย` : "", TAX_INVOICE_NOTE_EN: iv.taxInvoice ? `This invoice is not a tax invoice; the tax invoice is ${iv.taxInvoice.no}, attached.` : "",
-        PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "" }) };
+        PREPARED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "" } };
     }
     case "RC": {
       const rc = await prisma.receipt.findUniqueOrThrow({ where: { no }, include: { invoice: { include: { receipts: true, taxInvoice: true } } } });
       const c = o!.customer; const e = doc.entity;
       const before = rc.invoice.receipts.filter((r) => !r.voidedAt && r.receivedAt <= rc.receivedAt && r.id !== rc.id).reduce((s, r) => s + Number(r.settledAmount), 0);
       const outstanding = round2(Number(rc.invoice.amountDue) - before - Number(rc.settledAmount));
-      return { template: "22", values: thaiPaper({ ...common, PAYER_NAME_TH: c.nameLocal ?? c.name, PAYER_NAME_EN: c.nameLocal ? c.name : "", PAYER_BRANCH: taxBranch(c.branchCode), PAYER_TAX_ID: c.taxId ?? "",
+      return { template: "22", values: { ...common, PAYER_NAME_TH: c.nameLocal ?? c.name, PAYER_NAME_EN: c.nameLocal ? c.name : "", PAYER_BRANCH: taxBranch(rc.invoice.taxInvoice?.buyerBranch ?? c.branchCode), PAYER_TAX_ID: c.taxId ?? "",
         RECEIVED_ON: d(rc.receivedAt), METHOD: rc.bankRef ? "Bank transfer  โอนเงิน" : "Cash  เงินสด", BANK_REF: rc.bankRef ?? "", TAX_INVOICE_NO: rc.taxInvoiceNo ?? rc.invoice.taxInvoice?.no ?? "—", INVOICE_NO: rc.invoice.no, CURRENCY: rc.currency,
         TI_TOTAL: money(rc.invoice.taxInvoice?.total ?? rc.invoice.amountDue), CASH_RECEIVED: money(rc.cashAmount), WHT_LABEL: Number(rc.whtAmount) ? pctLabel(Number(rc.whtAmount) / Number(rc.invoice.taxInvoice?.subtotal ?? rc.invoice.amountDue)) : "", WHT_CERT: rc.whtCertRef ? `certificate ${rc.whtCertRef}` : "", WHT_AMOUNT: money(rc.whtAmount), SETTLED: money(rc.settledAmount), OUTSTANDING: money(Math.max(0, outstanding)),
-        CASH_WORDS_TH: thaiAmount(Number(rc.cashAmount), rc.currency), CASH_WORDS_EN: englishAmount(Number(rc.cashAmount), rc.currency), RECEIVED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "" }) };
+        CASH_WORDS_TH: thaiAmount(Number(rc.cashAmount), rc.currency), CASH_WORDS_EN: englishAmount(Number(rc.cashAmount), rc.currency), RECEIVED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "" } };
     }
     case "BL": {
       const bl = await prisma.monthlyStatement.findUniqueOrThrow({ where: { no }, include: { invoices: { include: { taxInvoice: true, serviceOrder: true, receipts: true }, orderBy: { issuedAt: "asc" } } } });
