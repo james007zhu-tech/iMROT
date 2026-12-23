@@ -31,7 +31,7 @@ import { audit } from "@/server/audit";
 import { buildFields, renderDocument } from "@/server/reports";
 
 export const SEAL_DIR = process.env.SEAL_DIR ?? path.join(path.dirname(UPLOADS_DIR), "seal");
-const MAX_IMAGE = 600 * 1024;
+const MAX_IMAGE = 1500 * 1024;
 /** Step 1: which template of which kind of paper may be sealed. TI / IV never. */
 /** 2026-12-22 (朱总: the chain's PDF of QTTH / PRTH / POTH "默认应该是签字盖章版本"): the inquiry (24) joins — it asks for a price and
  *  commits the company to nothing, so it waits for no approval: the maker's signature, the authorised signature and the stamp. */

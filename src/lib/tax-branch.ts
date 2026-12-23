@@ -17,6 +17,8 @@ export function taxBranchEn(code?: string | null): string {
   const five = c.padStart(5, "0").slice(-5);
   return five === "00000" ? "Head Office (00000)" : `Branch No. ${five}`;
 }
+/** 默认是 Head office (00000) (朱总 2026-12-23 "不要拦，但是默认是Head office (00000)"): a tax paper whose buyer has no place of business on file, and for which nobody chose one, is the head office's. "-" (chosen: print nothing) stays "-". */
+export const branchOrHead = (code?: string | null): string => (code ?? "").trim() || "00000";
 /** "-" on a tax invoice = the person who issued it chose to print no place of business (a buyer who is not a VAT registrant). */
 export const NO_BRANCH = "-";
 /**

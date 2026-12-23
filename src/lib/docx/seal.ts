@@ -15,6 +15,8 @@ export type SealArt = { preparer?: SealImage | null; authoriser?: SealImage | nu
 
 const MM = 36000; // EMU per millimetre
 const CAPTION = "signature or e-signature";
+/** 公司章印在纸上的大小 (朱总 2026-12-23 "电子章你确保在文件上的尺寸是对的，不能过大和过小。我们的章是椭圆的，35*50的外框"): the real stamp is an oval 50 mm wide, 35 mm high — the picture is printed into exactly that frame, whatever its pixels. */
+export const STAMP_W = 50, STAMP_H = 35;
 const AUTH_KEYS = /\[\[(AUTHORISED_BY|APPROVED_BY)\]\]/;
 
 /** Width and height of a PNG from its header; null when the bytes are not a PNG. */
@@ -28,9 +30,9 @@ export function fit(img: { width: number; height: number }, maxW: number, maxH: 
   return { w: Math.round(img.width * k * 100) / 100, h: Math.round(img.height * k * 100) / 100 };
 }
 
-function anchor(rid: string, id: number, name: string, wMm: number, hMm: number, xMm: number, yMm: number, from: "column" | "margin" = "column"): string {
+function anchor(rid: string, id: number, name: string, wMm: number, hMm: number, xMm: number, yMm: number, from: "column" | "margin" = "column", free = false): string {
   const cx = Math.round(wMm * MM), cy = Math.round(hMm * MM);
-  return `<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">`
+  return `<w:r><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + id}" behindDoc="0" locked="0" layoutInCell="${free ? 0 : 1}" allowOverlap="1">`
     + `<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="${from}"><wp:posOffset>${Math.round(xMm * MM)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(yMm * MM)}</wp:posOffset></wp:positionV>`
     + `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${9000 + id}" name="${name}"/><wp:cNvGraphicFramePr/>`
     + `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">`
@@ -67,8 +69,8 @@ export function sealDocx(template: Buffer, art: SealArt): Buffer {
     // the signature stands on the line: most of it above, its foot just below
     if (art.preparer) { const s = fit(art.preparer, 40, 13); push(0, anchor(add("document", art.preparer, "prep"), 1, "signature-prepared", s.w, s.h, 3, -(s.h - 3.2))); }
     if (art.authoriser && auth >= 0) { const s = fit(art.authoriser, 40, 13); push(auth, anchor(add("document", art.authoriser, "auth"), 2, "signature-authorised", s.w, s.h, 3, -(s.h - 3.2))); }
-    // the stamp over the authorised signature, to its right so both stay readable
-    if (art.stamp) { const s = fit(art.stamp, 30, 26); push(auth >= 0 ? auth : 0, anchor(add("document", art.stamp, "stamp"), 3, "company-stamp", s.w, s.h, 27, -(s.h * 0.68))); }
+    // the stamp over the authorised signature, as a hand puts it: at its real size it covers the slot, the signature showing through its open middle
+    if (art.stamp) { const s = fit(art.stamp, STAMP_W, STAMP_H); push(auth >= 0 ? auth : 0, anchor(add("document", art.stamp, "stamp"), 3, "company-stamp", s.w, s.h, 6, -(s.h * 0.6), "column", true)); }
     for (const i of [...put.keys()].sort((a, b) => b - a)) { // from the last cell back, so earlier offsets stay true
       const c = cells[i]; const cell = xml.slice(c.at, c.end); const r = cell.indexOf("<w:r>");
       if (r < 0) continue;

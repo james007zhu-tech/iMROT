@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_BRANCH, chosenBranch, taxBranch, taxBranchEn } from "./tax-branch";
+import { NO_BRANCH, branchOrHead, chosenBranch, taxBranch, taxBranchEn } from "./tax-branch";
 
 describe("how a tax paper names the buyer's place of business (ประกาศอธิบดีฯ ฉบับที่ 199)", () => {
   it("the head office is said in words with its number", () => {
@@ -12,8 +12,10 @@ describe("how a tax paper names the buyer's place of business (ประกา�
     expect(taxBranch("12")).toBe("สาขาที่ 00012  Branch No. 00012");
     expect(taxBranchEn("00003")).toBe("Branch No. 00003");
   });
-  it("no number on file prints nothing — never a head office we assumed", () => {
-    expect(taxBranch(null)).toBe(""); expect(taxBranch("")).toBe(""); expect(taxBranchEn(undefined)).toBe("");
+  it("nothing on file and nothing chosen is the head office; chosen 'print nothing' stays nothing (朱总 2026-12-23)", () => {
+    expect(taxBranch(branchOrHead(null))).toBe("สำนักงานใหญ่  Head Office (00000)"); expect(taxBranchEn(branchOrHead(""))).toBe("Head Office (00000)");
+    expect(taxBranch(branchOrHead("00002"))).toBe("สาขาที่ 00002  Branch No. 00002");
+    expect(taxBranch(branchOrHead(NO_BRANCH))).toBe("");
   });
   it("what is chosen on the invoice form is what the tax invoice keeps", () => {
     expect(chosenBranch("HEAD", "")).toBe("00000");

@@ -86,6 +86,10 @@ async function main() {
     assert((await branchOf(n)) === "", "选不印：这一行是空的，即使客户资料里有分支号");
     const cust = await prisma.customer.findUniqueOrThrow({ where: { id: c.id }, select: { branchCode: true } });
     assert((await prisma.taxInvoice.findUniqueOrThrow({ where: { no: dflt } })).buyerBranch === cust.branchCode, "没选（比如旧的入口）：照客户资料里的分支号");
+    // 朱总 2026-12-23 "不要拦，但是默认是Head office (00000)": no branch on the file and none chosen → the head office
+    await prisma.customer.update({ where: { id: c.id }, data: { branchCode: null } }); await prisma.taxInvoice.update({ where: { no: dflt }, data: { buyerBranch: null } });
+    assert((await branchOf(dflt)) === "สำนักงานใหญ่  Head Office (00000)", "客户资料没有分支号、开票也没选：默认印总公司 Head Office (00000)");
+    await prisma.customer.update({ where: { id: c.id }, data: { branchCode: cust.branchCode } }); await prisma.taxInvoice.update({ where: { no: dflt }, data: { buyerBranch: cust.branchCode } });
   }
   if (!process.env.ANTHROPIC_API_KEY) console.log("  (no AI key here: 芒果's translation is checked on the server)");
   console.log("ALL OK");
