@@ -4334,7 +4334,13 @@
     "erpProjectNo": "HQ project no.",
     "ok_erpProjectSet": "HQ project number saved.",
     "err_ERP_PROJECT_NO_BAD": "The project number takes letters, digits and . _ / - only.",
-    "err_ROUTE_ALREADY_ON_ORDER": "These machines were received onto an order already — no routing needed; write the inspection on that order."
+    "err_ROUTE_ALREADY_ON_ORDER": "These machines were received onto an order already — no routing needed; write the inspection on that order.",
+    "erSaveInth": "Save and open the INTH",
+    "erSavePrth": "Save and raise the inquiry PRTH",
+    "erSaveBoth": "Save and open INTH + PRTH",
+    "erSavePlain": "Save the receipt",
+    "inSaveQuote": "Issue and draft the quote",
+    "inSaveIssue": "Issue the inspection"
   },
   "role": {
     "MD": "MD Managing Director",
@@ -4688,7 +4694,8 @@
     "go": "Open",
     "pdfSealed": "Signed and stamped PDF",
     "pdfPlain": "PDF without signature and stamp",
-    "pdfPlainTag": "unsigned"
+    "pdfPlainTag": "unsigned",
+    "nextCan": "Next you can:"
   },
   "ops": {
     "all": "All",

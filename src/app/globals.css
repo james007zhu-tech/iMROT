@@ -83,3 +83,11 @@ body[data-saving] :is(button:not([type="button"]), input[type="submit"]) { point
 @media print {
   @page { @bottom-right { content: counter(page) "/" counter(pages); font-size: 9pt; color: #1f2937; } }
 }
+
+/* 一页看完 (朱总 2026-12-23 "PC 端的这些页面，做的更加有效紧凑 … 一页看完整体信息，而不需要滚动鼠标"): on a desk screen a
+   text box is as tall as what is written in it — one line when empty, growing as the person types — instead of a fixed
+   block of empty rows; step forms stand closer together. Phones and tablets are unchanged. */
+@media (min-width: 1280px) {
+  main textarea { field-sizing: content; min-height: 2.25rem; max-height: 40vh; }
+  main form.space-y-4 > :not([hidden]) ~ :not([hidden]), main form.space-y-4 > fieldset.contents > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+}

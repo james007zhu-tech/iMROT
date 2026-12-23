@@ -4334,7 +4334,13 @@
     "erpProjectNo": "总部项目号",
     "ok_erpProjectSet": "总部项目号已保存。",
     "err_ERP_PROJECT_NO_BAD": "项目号只能是字母、数字和 . _ / -。",
-    "err_ROUTE_ALREADY_ON_ORDER": "这些设备已经收到业务单上了，不用再分派；直接在那张单上写检测单。"
+    "err_ROUTE_ALREADY_ON_ORDER": "这些设备已经收到业务单上了，不用再分派；直接在那张单上写检测单。",
+    "erSaveInth": "保存并生成 INTH",
+    "erSavePrth": "保存并生成询价单 PRTH",
+    "erSaveBoth": "保存并生成 INTH 和 PRTH",
+    "erSavePlain": "保存接收单",
+    "inSaveQuote": "出检测单并生成报价草稿",
+    "inSaveIssue": "出检测单"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -4688,7 +4694,8 @@
     "go": "去办",
     "pdfSealed": "签字盖章版 PDF",
     "pdfPlain": "未签章的 PDF",
-    "pdfPlainTag": "未签章"
+    "pdfPlainTag": "未签章",
+    "nextCan": "接下来可以："
   },
   "ops": {
     "all": "全部",

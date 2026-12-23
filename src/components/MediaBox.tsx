@@ -58,8 +58,8 @@ export function MediaBox({ name, form, kept = [], title, hint, prefix = "m", rea
   const off = (a: Att) => { setAdded((x) => x.filter((y) => y.url !== a.url)); tell(); };
   if (readOnly && !all.length) return null;
   return (
-    <div className="rounded-lg border border-hair bg-tint/40 p-3" data-media-box>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
+    <div className="rounded-lg border border-hair bg-tint/40 p-3 xl:px-3 xl:py-2" data-media-box>
+      <div className="mb-2 flex flex-wrap items-center gap-2 xl:mb-0.5">
         <span className="text-sm font-semibold text-navy">{title ?? t("title")}{required && !readOnly ? " *" : ""}</span>
         <span className="rounded-full bg-white px-2 py-0.5 text-xs text-navy/70">{t("count", { photos: all.filter((a) => mediaKindOf(a.url) === "image").length, videos: all.filter((a) => mediaKindOf(a.url) === "video").length, files: papers.length })}</span>
         {!readOnly && <span className="ml-auto flex gap-2">

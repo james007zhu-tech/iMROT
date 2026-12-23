@@ -64,7 +64,7 @@ export async function assetSubject(codes: string[], back: { href: string; label:
 export async function OrderBrief({ order }: { order: StepSubject }) {
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
   return (
-    <div className="flex flex-wrap items-start gap-x-8 gap-y-2 rounded-xl border bg-white px-4 py-3 text-sm">
+    <div className="flex flex-wrap items-start gap-x-8 gap-y-2 rounded-xl border bg-white px-4 py-3 text-sm xl:py-1.5">
       {order.assets.map((l) => <AssetTriple key={l.assetId} asset={l.asset} />)}
       <div className="flex flex-col"><span className="text-xs text-navy/70">{u("customerPlantLocation")}</span><span>{order.customer.name}{order.plant ? ` · ${order.plant.code}` : ""}{order.assets[0]?.asset.location ? ` · ${order.assets[0].asset.location}` : ""}</span></div>
       {order.customerRef && <div className="flex flex-col"><span className="text-xs text-navy/70">{t("customerRef")}</span><span className="font-mono">{order.customerRef}</span></div>}
@@ -78,7 +78,7 @@ export async function StepPage({ order, title, badge, formId = "f", kind, upload
   media?: Att[]; mediaHint?: string;
   /** the document number this page is about, when the path alone does not say it (the chain marks it "this page") */ here?: string[];
   order: StepSubject; title: React.ReactNode; badge?: React.ReactNode; formId?: string; kind?: RecognizeKind; uploadTitle?: string; uploadHint?: string; lineFields?: Record<string, string>; context?: string; dictate?: boolean; /** show 这台设备的底细 for the first machine (field forms) */ brief?: boolean;
-  saveLabel: string; extraActions?: React.ReactNode; ok?: string; error?: string; notice?: string; children: React.ReactNode;
+  saveLabel: React.ReactNode; extraActions?: React.ReactNode; ok?: string; error?: string; notice?: string; children: React.ReactNode;
 }) {
   const t = await getTranslations("common"); // error codes and field names are translated by Flash
   // every step knows what the order already holds: the upload box and the i assistant both get it (no retyping)
@@ -90,7 +90,7 @@ export async function StepPage({ order, title, badge, formId = "f", kind, upload
   const path = (await headers()).get("x-dcit-path");
   const card = brief && order.assets[0] ? await assetBriefing(order.assets[0].asset.code, { symptom: order.reportedSymptom, alarm: order.reportedAlarm, orderId: order.id }).catch(() => null) : null;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 xl:space-y-2">
       <PageHeader back={back} title={title} badge={badge ?? (order.status ? <OrderStatusBadge status={order.status} /> : undefined)}
         actions={<>{order.no && <Link href={`/service-orders/${order.no}`} className={`${btnGhost} whitespace-nowrap`}>{u("orderOverview")} <span className="ml-1 font-mono">{order.no}</span></Link>}{saveLabel && <BackLink href={back.href} label={t("cancel")} className={btnGhost} />}{extraActions}{saveLabel && <button form={formId} className={btnPrimary}>{saveLabel}</button>}</>} />
       {order.no && <OrderChain no={order.no} here={here ?? chainStepOf(path)} />}

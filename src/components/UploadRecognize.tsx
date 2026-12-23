@@ -115,9 +115,9 @@ export function UploadRecognize({ kind, formId, title, hint, initial = [], lineF
 
   return (
     <div ref={boxRef} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void send(Array.from(e.dataTransfer.files)); }}
-      className="rounded-xl border-2 border-dashed border-blue bg-blue/6 p-4" data-upload-box>
+      className="rounded-xl border-2 border-dashed border-blue bg-blue/6 p-4 xl:px-3.5 xl:py-2" data-upload-box>
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
-        <div className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-blue/15 md:flex">
+        <div className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-blue/15 md:flex xl:h-10 xl:w-10">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#2374D5" strokeWidth="2" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4" /><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" /></svg>
         </div>
         <div className="flex-1">

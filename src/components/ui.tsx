@@ -39,25 +39,26 @@ export function PageHeader({ title, badge, back, actions, newHref, newLabel }: {
 
 export function Card({ title, children, className = "", accent = false }: { title?: React.ReactNode; children: React.ReactNode; className?: string; accent?: boolean }) {
   return (
-    <section className={`rounded-xl border bg-white p-4 ${accent ? "border-blue" : ""} ${className}`}>
-      {title && <h2 className="mb-3 text-[15px] font-bold text-navy">{title}</h2>}
-      <div className="space-y-3">{children}</div>
+    <section className={`rounded-xl border bg-white p-4 xl:px-3.5 xl:py-2.5 ${accent ? "border-blue" : ""} ${className}`}>
+      {title && <h2 className="mb-3 text-[15px] font-bold text-navy xl:mb-1.5">{title}</h2>}
+      <div className="space-y-3 xl:space-y-2">{children}</div>
     </section>
   );
 }
 
 export function Field({ label, required, children, className = "" }: { label: React.ReactNode; required?: boolean; children: React.ReactNode; className?: string }) {
   return (
-    <label className={`flex flex-col gap-1 text-[13px] ${className}`}>
+    <label className={`flex flex-col gap-1 text-[13px] xl:gap-0.5 ${className}`}>
       <span className="text-navy/80">{label}{required && <span className="text-alert"> *</span>}</span>
       {children}
     </label>
   );
 }
 
-export function Grid({ cols = 3, children }: { cols?: 2 | 3 | 4; children: React.ReactNode }) {
-  const c = { 2: "md:grid-cols-2", 3: "md:grid-cols-3", 4: "md:grid-cols-4" }[cols];
-  return <div className={`grid grid-cols-1 gap-3 ${c}`}>{children}</div>;
+export function Grid({ cols = 3, children }: { cols?: 2 | 3 | 4 | 5; children: React.ReactNode }) {
+  // 5: a form's head on one line on a desk screen (three across on a tablet)
+  const c = { 2: "md:grid-cols-2", 3: "md:grid-cols-3", 4: "md:grid-cols-2 xl:grid-cols-4", 5: "md:grid-cols-3 xl:grid-cols-5" }[cols];
+  return <div className={`grid grid-cols-1 gap-3 xl:gap-x-3 xl:gap-y-2 ${c}`}>{children}</div>;
 }
 
 /** Orange: alarms, conflicts, blocked actions. */
