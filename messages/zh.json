@@ -4631,6 +4631,7 @@
     "evidenceRecorded": "签收即验收（无单独验收单）"
   },
   "chain": {
+    "skipped": "未做",
     "title": "单据链",
     "hint": "这张业务单依次要走的单据，点编号打开",
     "next": "下一步",

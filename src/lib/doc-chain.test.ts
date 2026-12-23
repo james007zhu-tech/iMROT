@@ -60,4 +60,24 @@ describe("单据链", () => {
   it("QTTH, PRTH and POTH carry the PDF button; the money papers keep their own", () => {
     expect(CHAIN_SEALED).toEqual(["QT", "PR", "PO"]);
   });
+  it("the chain stands after the furthest step done: an order that went past its INTH does not wait for it (朱总 2026-12-23)", () => {
+    const c = chainOf("PARTNER_REPAIR", [{ no: "QTTH1", type: "QT" }, { no: "ERTH1", type: "ER" }, { no: "POTH1", type: "PO" }, { no: "OBTH1", type: "OB" }, { no: "IBTH1", type: "IB" }], { customerPo: "agreed" });
+    expect(c.find((x) => x.next)?.key).toBe("DN");
+    expect(c.find((x) => x.key === "IN")).toMatchObject({ done: false, next: false, skipped: true });
+  });
+  it("合作维修: 询价、采购、外送、取回 are all done on the partner page; 自修 walks PR → PO → IB → OB before the repair", () => {
+    for (const k of ["PR", "PO", "OB", "IB"] as const) expect(chainStepHref("QTTH1", k, false, "PARTNER_REPAIR")).toBe("/service-orders/QTTH1/partner");
+    expect(chainStepHref("QTTH1", "DN", false, "PARTNER_REPAIR")).toBe("/service-orders/QTTH1/deliver");
+    expect(CHAINS.REPAIR.map((x) => x.key).join(">")).toContain("CPO>PR>PO>IB>OB>RP");
+    const base = [{ no: "QTTH1", type: "QT" }, { no: "INTH1", type: "IN" }];
+    const plain = chainOf("REPAIR", base, { customerPo: "PO-1" });
+    expect(plain.find((x) => x.next)?.key).toBe("RP"); // nothing short: straight to the repair …
+    expect(plain.filter((x) => x.open).map((x) => x.key)).toEqual(["PR", "PO", "IB", "OB"]); // … and the purchase steps can still be opened
+    expect(chainOf("REPAIR", base, { customerPo: "PO-1", need: ["PR"] }).find((x) => x.next)?.key).toBe("PR"); // a part is short: ask for prices first
+    expect(chainOf("REPAIR", [...base, { no: "PRTH1", type: "PR" }], { customerPo: "PO-1", need: ["PO"] }).find((x) => x.next)?.key).toBe("PO");
+  });
+  it("an invoice written before delivery leaves the delivery as the next step", () => {
+    const c = chainOf("REPAIR", [{ no: "QTTH1", type: "QT" }, { no: "INTH1", type: "IN" }, { no: "RPTH1", type: "RP" }, { no: "IVTH1", type: "IV" }], { customerPo: "PO-1" });
+    expect(c.find((x) => x.next)?.key).toBe("AC");
+  });
 });

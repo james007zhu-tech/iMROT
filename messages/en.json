@@ -4631,6 +4631,7 @@
     "evidenceRecorded": "Accepted on delivery (no separate sheet)"
   },
   "chain": {
+    "skipped": "not done",
     "title": "Document chain",
     "hint": "The documents of this order in sequence; tap a number to open",
     "next": "next",

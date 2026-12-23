@@ -9,7 +9,7 @@ import { beforeAcceptance } from "@/lib/early-invoice";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { localIso } from "@/lib/dates";
-import { CHAIN_SEALED, chainOf, chainStepHref } from "@/lib/doc-chain";
+import { CHAIN_SEALED, chainOf, chainStepHref, type ChainKey } from "@/lib/doc-chain";
 import { pathAllows } from "@/lib/caps";
 import { sealState } from "@/server/seal";
 import { holdWords } from "@/server/hold-words";
@@ -40,16 +40,36 @@ export async function OrderChain({ no, here }: { no: string; here?: string[] }) 
     const need = requiredExportDocs(tt?.incoterm), missing = missingExportDocs(tt?.incoterm, o.attachments as { kind?: string }[] | null);
     customs = missing.length ? null : `${need.length}/${need.length}`;
   }
+  // 自修 (朱总 2026-12-23): while the repair is under way and a part of the inspection is short on the shelf, the purchase
+  // is what the order waits for — the inquiry first, then the order, then taking the goods in. Nothing short: straight to the repair.
+  let need: ChainKey[] | undefined;
+  if (o.mode === "REPAIR" && o.status === "IN_PROGRESS" && !o.documents.some((d) => d.type === "RP" || d.type === "OB")) {
+    const has = (t: string) => o.documents.some((d) => d.type === t);
+    const ins = await prisma.inspection.findMany({ where: { serviceOrderId: o.id, draft: false }, select: { needs: true } });
+    const rows = ins.flatMap((x) => ((x.needs as unknown[] | null) ?? []) as never[]);
+    if (rows.length) {
+      const { checkNeedsStock } = await import("@/server/slm-docs");
+      const short = (await checkNeedsStock(rows)).some((n) => Number((n as { short?: number }).short ?? 0) > 0);
+      if (short) need = !has("PR") && !has("PO") ? ["PR"] : !has("PO") ? ["PO"] : !has("IB") ? ["IB"] : undefined;
+    }
+  }
   const slots = chainOf(o.mode, o.documents.map((d, i) => (docTypeAllowed(me, d.type) ? { no: d.no, type: d.type, date: localIso(d.issuedAt)?.slice(0, 10) } : { no: `·${i}`, type: d.type, hidden: true, date: ["TI", "IV", "RC", "CN"].includes(d.type) ? undefined : localIso(d.issuedAt)?.slice(0, 10) })), {
     // an export order's customerRef is the customer's inquiry number from the start: under 客户确认 it would read as a PO, so the step only says it is confirmed
     customerPo: o.quoteConfirmedAt ? (intl ? poFile || u("pfConfirmed") : o.simpleFlow ? u("poAgreed") : o.customerRef || poFile || u("poConfirmed")) : null,
     acceptance: o.acceptance ? (localIso(o.acceptance.acceptedAt)?.slice(0, 10) ?? u("step_accept")) : null,
-    simple: o.simpleFlow, advance, customs,
+    simple: o.simpleFlow, advance, customs, need,
   });
   if (settled) { const rc = slots.find((x) => x.key === "RC"); if (rc && !rc.docs.length) { rc.docs = [{ no: settled, type: "RC" }]; rc.done = true; rc.next = false; } }
   // 朱总 2026-12-22 "走到 OBTH 后，断掉了，进不到送货 DNTH": the chain said 下一步 on a box nobody could press. The step
   // that is next leads to its page — for whoever may open that page.
-  for (const x of slots) if (x.next && !x.docs.length) { const to = chainStepHref(o.no, x.key, intl); if (pathAllows(me, to)) x.href = to; }
+  // 朱总 2026-12-23: the same for 合作维修 and 自修 — and the optional steps that can be done now (询价, 采购, 入库, 出库 …) are ways in too
+  // outside 合作维修 the purchase goes on where it already stands: the POTH is raised from the order's inquiry, the goods are taken in on the POTH
+  const lastOf = (t: string) => [...o.documents].reverse().find((d) => d.type === t)?.no;
+  for (const x of slots) if ((x.next || x.open) && !x.docs.length) {
+    const pr = lastOf("PR"), po = lastOf("PO");
+    const to = o.mode !== "PARTNER_REPAIR" && x.key === "PO" && pr ? `/purchasing/inquiries/${pr}` : o.mode !== "PARTNER_REPAIR" && x.key === "IB" && po ? `/purchasing/orders/${po}` : chainStepHref(o.no, x.key, intl, o.mode);
+    if (pathAllows(me, to)) x.href = to;
+  }
   // 朱总 2026-12-22 "TITH 和 IVTH 的框里那两个 pdf 的小标识很好，QTTH、PRTH、POTH 也需要，且默认应该是签字盖章版本": the same
   // button on the quotation, the inquiry and the purchase order. It opens the sealed version whenever the paper may be
   // sealed (src/server/seal.ts decides, the same for whoever asks); when it may not, the plain PDF, marked as unsigned
