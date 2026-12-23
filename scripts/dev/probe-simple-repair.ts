@@ -72,7 +72,12 @@ async function main() {
   await prisma.customer.update({ where: { id: o.customerId }, data: { separateAcceptance: true } }); // 签收即验收 is the default (2026-12-18); this customer asks for its own acceptance
   await refused(() => recordAcceptance({ serviceOrderNo: o.no, actorCode: md.code, status: "ACCEPTED", deliverables: [{ deliverable: "runs" }], customerSignatory: "Khun A" }), /ACCEPT_NEEDS_SHEET/, "without the photo of the signed report there is no acceptance");
   await attachAcceptSheet({ orderNos: [o.no], actorCode: md.code, files: [{ name: "signed-report.jpg", url: "/api/uploads/probe-simple.jpg" }] });
+  // 朱总 2026-12-23 "这个流程又无法触发到下一步了" (REPAIR → IN_SERVICE not allowed): the machine is still under REPAIR when the
+  // customer signs — the acceptance carries it through ACCEPTANCE itself
+  await prisma.asset.update({ where: { id: a.id }, data: { status: "REPAIR" } });
   await recordAcceptance({ serviceOrderNo: o.no, actorCode: md.code, status: "ACCEPTED", deliverables: [{ deliverable: "runs" }], customerSignatory: "Khun A" });
+  assert((await prisma.asset.findUniqueOrThrow({ where: { id: a.id } })).status === "IN_SERVICE", "a machine still under REPAIR at the signature is accepted and ends IN_SERVICE");
+  assert((await prisma.assetEvent.count({ where: { assetId: a.id, serviceOrderId: o.id, type: "ACCEPTED" } })) === 1, "its timeline has the acceptance");
   r = await get(o.id);
   assert(r.status === "ACCEPTED" && !!r.lockedAt && r.deliveries.length === 0, "accepted and locked, with no delivery note on the order");
   assert((await prisma.assetEvent.count({ where: { assetId: a.id, serviceOrderId: o.id, type: "DELIVERED" } })) === 1, "the machine's timeline shows it handed back to the customer");

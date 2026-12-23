@@ -91,7 +91,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
     }, self);
   }
   return (
-    <StepPage order={order} title={issued ? <>{u("doc_INTH")} <span className="font-mono">{issued.no}</span></> : u("step_inspect")} badge={issued ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={issued ? [issued.no] : undefined}
+    <StepPage wide order={order} title={issued ? <>{u("doc_INTH")} <span className="font-mono">{issued.no}</span></> : u("step_inspect")} badge={issued ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={issued ? [issued.no] : undefined}
       kind={ro ? undefined : "inspection"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintInspect")} uploadTitle={u("upInspectTitle")} uploadHint={u("upInspectHint")} dictate context={brief ? briefingText(brief, report) : undefined} lineFields={issued ? undefined : { kind: "nk", sku: "ns", description: "nd", descriptionLocal: "nl", qty: "nq", unit: "nu" }} saveLabel={issued ? (ro ? "" : u("saveChanges")) : u(ownRepair ? "inSaveQuote" : "inSaveIssue")} notice={issued ? u(state!.why, { no: issued.no }) : undefined}
       extraActions={issued ? <a href={`/api/documents/${issued.no}/render?format=pdf`} className={btnGhost}>PDF</a> : <button form="f" name="draft" value="1" formNoValidate className={btnGhost}>{u("saveDraft")}</button>}>
       {gaps.length > 0 && <Alert>{u("gapsTitle")} {gaps.map((g) => u(g.key, { detail: g.detail ?? "" })).join("；")}</Alert>}
@@ -99,6 +99,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
       {issued && standing.size > 1 && <p className="rounded-lg border border-hair bg-white px-3 py-2 text-sm">{u("inthOthers")} {[...standing.values()].filter((n) => n !== issued.no).map((n) => <Link key={n} href={`/doc/${n}`} className="mr-2 font-mono text-blue underline">{n}</Link>)}</p>}
       {brief && <AssetBrief brief={brief} open={!issued} />}
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
+        <div className="grid gap-4 xl:gap-2 min-[1700px]:grid-cols-2 min-[1700px]:items-start"><div className="space-y-4 xl:space-y-2">
         <Card title={u("basicInfo")}>
           <Grid>
             <Field label={t("asset")} required><select name="assetCode" disabled={!!issued} defaultValue={draft?.asset.code} className={inputCls}>{order.assets.filter((l) => !!issued || !standing.has(l.assetId)).map((l) => <option key={l.assetId} value={l.asset.code}>{l.asset.code} · S/N {l.asset.serialNumber}</option>)}</select></Field>
@@ -108,13 +109,17 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
           </Grid>
         </Card>
         <Card title={u("inspectSteps")}>
+          {/* on a desk screen the six answers stand two abreast — three short rows instead of six long ones */}
+          <div className="grid gap-y-3 xl:grid-cols-2 xl:gap-x-3 xl:gap-y-2">
           <Field label={u("reportedSymptomEditable")}><textarea name="symptoms" rows={2} defaultValue={draft?.symptoms ?? [order.reportedSymptom, order.reportedAlarm].filter(Boolean).join("\n")} className={`${inputCls} font-semibold text-fault`} /></Field>
           <Field label={u("testConditions")} required><textarea name="conditions" required rows={2} defaultValue={draft?.conditions ?? ""} className={inputCls} /></Field>
           <Field label={u("findings")} required><textarea name="findings" required rows={3} defaultValue={draft?.findings ?? ""} className={inputCls} /></Field>
           <Field label={t("probableCause")} required><input name="probableCause" required defaultValue={draft?.probableCause ?? ""} className={inputCls} /></Field>
           <Field label={u("recommendationAuth")} required><textarea name="recommendation" required rows={2} defaultValue={draft?.recommendation ?? ""} className={inputCls} /></Field>
           {ownRepair && <Field label={u("repairPlan")} required><textarea name="repairPlan" required rows={2} defaultValue={draft?.repairPlan ?? ""} placeholder={u("repairPlanPh")} className={inputCls} /></Field>}
+          </div>
         </Card>
+        </div>
         <Card title={u("evidence")}>
           {/* one card per test on a phone (a five-column table left the pass box unreadable); a row on a desk */}
           <div className="hidden grid-cols-[1.1fr_1.1fr_1.6fr_1fr_120px] gap-2 text-xs text-navy/70 md:grid"><span>{u("testItem")}</span><span>{t("criterion")}</span><span>{t("result")}</span><span>{u("recordPhoto")}</span><span>{u("pass")}</span></div>
@@ -136,6 +141,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
           </Grid>
           <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>
         </Card>
+        </div>
         <Card title={<>{u("needsTitle")} <Tag>{u("internalOnly")}</Tag></>}>
           {!ro && <p className="text-xs text-navy/70">{u(issued ? "needsAmendHint" : "needsHint")}</p>}
           {ownRepair && <p className="text-xs text-navy/70">{u("needsCostHint")}{draft?.estimatedCost != null ? <b className="ml-1">{u("estimatedCost")} {Number(draft.estimatedCost).toFixed(2)}</b> : null}</p>}

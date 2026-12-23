@@ -42,3 +42,10 @@ export function videoGap(link: string | null | undefined, files: { name?: string
   if ((files ?? []).some((f) => isVideoFile(f.name) || isVideoFile(f.url))) return null;
   return link?.trim() ? "VIDEO_LINK" : "NEEDS_VIDEO";
 }
+
+/** What a paper says about the final test video (朱总 2026-12-23: the video is uploaded, a link is no longer asked for): the link when one was given, else that the video is kept on file with the report. */
+export function videoNote(link: string | null | undefined, files: unknown): string {
+  if (link?.trim()) return `Final test video: ${link.trim()}`;
+  const n = (Array.isArray(files) ? (files as { name?: string | null; url?: string | null }[]) : []).filter((f) => isVideoFile(f?.name) || isVideoFile(f?.url)).length;
+  return n ? `Final test video: on file with this report (${n} video${n > 1 ? "s" : ""})` : "";
+}

@@ -19,7 +19,7 @@ export function DocChain({ order, slots, here, intl }: { order: string; slots: C
     <section aria-label={t("title")} className="rounded-xl border bg-white px-3 py-2.5">
       <div className="mb-1.5 flex items-baseline gap-2 text-xs"><span className="font-semibold text-navy">{t("title")}</span><span className="text-navy/60">{t("hint")}</span></div>
       <ChainFocus />
-      <ol className="flex items-stretch gap-1 overflow-x-auto p-1 text-xs">
+      <ol className="flex items-stretch gap-1 overflow-x-auto p-1 text-xs xl:flex-wrap xl:gap-y-1.5 xl:overflow-visible">
         {slots.map((s, i) => (
           <li key={s.key} className="flex shrink-0 items-stretch gap-1">
             {i > 0 && <span aria-hidden className={`self-center ${s.done ? "text-navy" : "text-navy/30"}`}>→</span>}

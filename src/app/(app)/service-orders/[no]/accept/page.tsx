@@ -1,4 +1,5 @@
 import { assertOrderAccess } from "@/server/scope";
+import { isVideoFile } from "@/lib/work-gate";
 import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { acceptEvidence, attachAcceptSheet, missingForAcceptance, recordAcceptance } from "@/server/slm-docs";
@@ -89,8 +90,9 @@ export default async function Accept({ params, searchParams }: { params: Promise
         <p className="text-sm">{u("handoverSay")}</p>
         {cameWith.length > 0 && <p className="mt-2 rounded-lg bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]"><b>{u("handoverCameWith")}</b> {cameWith.join("；")}</p>}
         {job?.no && <p className="mt-2 text-sm"><a className="text-blue underline" href={`/api/documents/${job.no}/render?format=pdf`}>{u("handoverPrint", { no: job.no })}</a></p>}
-        {job?.testVideo && <p className="mt-1 text-sm"><a className="text-blue underline" href={job.testVideo} target="_blank" rel="noreferrer">{u("testVideoOpen")} →</a></p>}
+        {(job?.testVideo ? [job.testVideo] : ((job?.attachments as { name?: string; url?: string }[] | null) ?? []).filter((x) => isVideoFile(x.name) || isVideoFile(x.url)).map((x) => x.url!)).map((href) => <p key={href} className="mt-1 text-sm"><a className="text-blue underline" href={href} target="_blank" rel="noreferrer">{u("testVideoOpen")} →</a></p>)}
       </Card>}
+      <div className="grid gap-4 xl:grid-cols-2 xl:gap-2">
       {(!simple || evidence) && <Card title={u("acceptEvidence")} accent={!evidence}>
         {evidence?.kind === "DN" && <p className="text-sm">✓ {u("acceptByDn")} <a href={evidence.href} className="font-mono text-blue underline">{evidence.no}</a> · {evidence.by ?? "—"} · {evidence.at ? localIso(evidence.at)!.slice(0, 10) : ""}</p>}
         {evidence?.kind === "PORTAL" && <p className="text-sm">✓ {u("acceptByPortal", { who: evidence.name, date: evidence.at.slice(0, 10) })}</p>}
@@ -98,15 +100,14 @@ export default async function Accept({ params, searchParams }: { params: Promise
         {evidence?.kind === "RECORDED" && <p className="text-sm">✓ {u("acceptRecorded")}</p>}
         {!evidence && trade && <p className="text-sm font-semibold text-[#C0392B]">{u("acceptNeedsDn")}</p>}
         {!evidence && !trade && <p className="text-sm font-semibold text-[#C0392B]">{u("acceptTwoWays")}</p>}
-        {!trade && canSign && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) && <form action={sheet} data-nodraft className="mt-2 space-y-2 text-sm">
-          <input type="file" name="sheet" accept="application/pdf,image/*" multiple required className="block w-full text-sm" />
+        {!trade && canSign && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) && <form action={sheet} data-nodraft className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <input type="file" name="sheet" accept="application/pdf,image/*" multiple required className="block min-w-0 flex-1 text-sm" />
           {also.length > 0 && <fieldset className="rounded-lg border border-hair p-2"><legend className="px-1 text-xs text-navy/70">{u("acceptSheetAlso")}</legend>
             {also.map((o) => <label key={o.no} className="flex items-center gap-2 py-0.5"><input type="checkbox" name="also" value={o.no} /><span className="font-mono">{o.no}</span><span className="truncate text-xs text-navy/60">{o.reportedSymptom}</span></label>)}</fieldset>}
           <button className="min-h-10 whitespace-nowrap rounded-lg border border-navy/45 bg-white px-3 text-sm font-semibold">{u(evidence ? "acceptSheetReplace" : "acceptSheetUpload")}</button>
         </form>}
       </Card>}
-      <form id="f" action={save} className="space-y-4">
-        {!consulting && <Card title={u("acceptChecklist")}>
+      {!consulting && <Card title={u("acceptChecklist")}>
           <ul className="grid gap-1 text-sm md:grid-cols-2">
             {required.map((k) => <li key={k} className={missing.includes(k) ? "font-semibold text-alert-ink" : ""}>{missing.includes(k) ? "✗" : "✓"} {k} · {u(`doc_${k}`)}</li>)}
           </ul>
@@ -114,7 +115,9 @@ export default async function Accept({ params, searchParams }: { params: Promise
             ? <p className="mt-2 rounded-lg border border-[#E6A23C] bg-[#FFF4E5] px-3 py-2 text-sm text-[#7A4A00]">{u("acceptMissingLater", { docs: missing.join(", ") })}</p>
             : <Alert>{u("acceptMissingDocs", { docs: missing.join(", ") })}</Alert>)}
         </Card>}
-        <details open={!simple} className={simple ? "rounded-xl border bg-white px-4 py-3" : ""}>{simple && <summary className="cursor-pointer text-sm font-semibold">{u("handoverMore")}</summary>}
+      </div>
+      <form id="f" action={save} className="space-y-4">
+        <details open={!simple} className={simple ? "rounded-xl border bg-white px-4 py-3" : "[&>summary]:hidden"}><summary className="cursor-pointer text-sm font-semibold">{u("handoverMore")}</summary>
         <Card title={u("deliverables")}>
           <div className="hidden grid-cols-3 gap-2 text-xs text-navy/70 md:grid"><span>{u("deliverable")}</span><span>{t("criterion")}</span><span>{t("result")}</span></div>
           <RevealRows initial={Math.max(rows.length, 1)} addLabel={u("addDeliverable")}>
@@ -123,7 +126,7 @@ export default async function Accept({ params, searchParams }: { params: Promise
         </Card>
         </details>
         <Card title={u(simple ? "handoverResult" : "acceptanceResult")}>
-          <Grid>
+          <Grid cols={4}>
             {simple && <Field label={u("handoverPhoto")} required={!evidence}><input name="handover" type="file" multiple accept="image/*,application/pdf" required={!evidence} className={inputCls} /></Field>}
             {simple && <Field label={u("handoverWho")} required><input name="customerSignatory" required className={inputCls} /></Field>}
             <Field label={u("acceptStatus")} required><select name="status" className={inputCls}><option value="ACCEPTED">{t("accepted")}</option><option value="CONDITIONAL">{t("conditional")}</option><option value="REJECTED">{t("rejected")}</option></select></Field>
@@ -140,12 +143,13 @@ export default async function Accept({ params, searchParams }: { params: Promise
             <Field label={u("dcitRep")}><input name="dcitSignatory" defaultValue={me.name} className={inputCls} /></Field>
           </Grid>
           <p className="text-xs text-navy/70">{u("acceptRuleNote")}</p>
-          <div className="rounded-lg border border-alert bg-alert/10 p-3 text-sm">
+          {/* 一页看完: the four locks are one line on a desk screen; the tick stands with them */}
+          <div className="rounded-lg border border-alert bg-alert/10 px-3 py-2 text-sm">
             <b className="text-alert-ink">{u("acceptLockTitle")}</b>
-            <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+            <ol className="mt-1 list-decimal space-y-0.5 pl-5 xl:mt-0.5 xl:flex xl:flex-wrap xl:gap-x-8 xl:space-y-0">
               <li>{u("acceptLock1")}</li><li>{u("acceptLock2")}</li><li>{u("acceptLock3")}</li><li>{u("acceptLock4")}</li>
             </ol>
-            <label className="mt-2 flex items-center gap-2 font-semibold"><input type="checkbox" name="confirmLock" value="1" /> {u("acceptConfirm")}</label>
+            <label className="mt-2 flex items-center gap-2 font-semibold xl:mt-1"><input type="checkbox" name="confirmLock" value="1" /> {u("acceptConfirm")}</label>
           </div>
         </Card>
       </form>

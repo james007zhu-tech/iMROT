@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VideoField } from "@/components/VideoField";
 import { assertOrderAccess } from "@/server/scope";
 import { PartDropdown } from "@/components/PartDropdown";
 import { getTranslations } from "next-intl/server";
@@ -126,11 +127,12 @@ export default async function Repair({ params, searchParams }: { params: Promise
   const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   return (
     <StepPage order={order} title={edit ? <>{u("doc_RPTH")} <span className="font-mono">{edit.no}</span></> : u("step_repair")} badge={edit ? undefined : draft ? <Tag><span className="font-mono">{draft.no}</span> · {u("dn_DRAFT")}</Tag> : undefined} error={error} ok={ok} here={edit ? [edit.no] : undefined}
-      kind={ro ? undefined : "repair"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintRepair")} brief={!edit} uploadTitle={u("upRepairTitle")} uploadHint={u("upRepairHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u(order.mode === "REPAIR" && !order.simpleFlow ? "finishAndSign" : "finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
+      wide kind={ro ? undefined : "repair"} media={((draft?.attachments as { name: string; url: string }[] | null) ?? [])} mediaHint={u("mediaHintRepair")} brief={!edit} uploadTitle={u("upRepairTitle")} uploadHint={u("upRepairHint")} saveLabel={edit ? (ro ? "" : u("saveChanges")) : u(order.mode === "REPAIR" && !order.simpleFlow ? "finishAndSign" : "finishToAcceptance")} notice={edit ? u(state!.why, { no: edit.no }) : undefined}
       extraActions={edit ? <a href={`/api/documents/${edit.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">PDF</a> : <button form="f" name="draft" value="1" formNoValidate className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">{u("saveDraft")}</button>}>
       {waitCard}
       {autoNote && <Alert>{autoNote}</Alert>}
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
+        <div className="grid gap-4 xl:gap-2 min-[1700px]:grid-cols-2 min-[1700px]:items-start"><div className="space-y-4 xl:space-y-2">
         <Card title={u("basicInfo")}>
           <Grid>
             <Field label={t("asset")} required><select name="assetCode" disabled={!!edit} defaultValue={order.assets.find((l) => l.assetId === draft?.assetId)?.asset.code} className={inputCls}>{order.assets.map((l) => <option key={l.assetId} value={l.asset.code}>{l.asset.code} · S/N {l.asset.serialNumber}</option>)}</select></Field>
@@ -170,6 +172,7 @@ export default async function Repair({ params, searchParams }: { params: Promise
             <Field label={`${u("travelOtherCost")} (${order.currency})`}><input name="travelCost" type="number" step="0.01" min={0} defaultValue={draft?.travelCost != null ? Number(draft.travelCost) : ""} className={inputCls} /></Field>
           </Grid>
         </Card>
+        </div>
         <Card title={u("testVerify")}>
           <Table head={[u("testItem"), t("criterion"), t("result"), u("recordPhoto"), u("pass")]}>
             {TESTS.map((k, i) => <tr key={k}>
@@ -178,13 +181,20 @@ export default async function Repair({ params, searchParams }: { params: Promise
               <td><select name={`p_${k}`} defaultValue={dTests[i]?.pass === true ? "yes" : dTests[i]?.pass === false ? "no" : ""} className={inputCls}><option value="">—</option><option value="yes">{u("yes")}</option><option value="no">{u("no")}</option></select></td>
             </tr>)}
           </Table>
-          <Field label={u("testVideo")} required><input name="testVideo" type="url" inputMode="url" defaultValue={draft?.testVideo ?? ""} placeholder="https://" className={inputCls} />{draft?.testVideo && isLink(draft.testVideo) && <a href={draft.testVideo.trim()} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-blue underline">{u("testVideoOpen")} →</a>}<span className="mt-1 block text-xs text-navy/60">{u("testVideoHint")}</span></Field>
+          {/* 朱总 2026-12-23: the final-test video is uploaded right here; a link is the other way, no longer the only one */}
+          <div data-test-video className="grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:gap-x-3">
+            <div className="flex flex-col gap-1 text-[13px]"><span className="font-semibold text-navy/80">{u("testVideo")} <span className="text-alert">*</span></span>
+              <VideoField name="testVideoFiles" prefix="rp" kept={(((draft?.attachments as { name: string; url: string }[] | null) ?? [])).filter((x) => isVideoFile(x.name) || isVideoFile(x.url))} labels={{ pick: u("videoPick"), film: u("videoFilm"), more: u("videoMore"), uploading: u.raw("videoUploading") as string, tooLarge: u.raw("videoTooLarge") as string, badType: u.raw("videoBadType") as string, failed: u.raw("videoFailed") as string, remove: u("videoRemove"), have: u.raw("videoHave") as string }} />
+              <span className="text-xs text-navy/60">{u("testVideoHint")}</span></div>
+            <Field label={u("testVideoLink")}><input name="testVideo" type="url" inputMode="url" defaultValue={draft?.testVideo ?? ""} placeholder="https://" className={inputCls} />{draft?.testVideo && isLink(draft.testVideo) && <a href={draft.testVideo.trim()} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-blue underline">{u("testVideoOpen")} →</a>}</Field>
+          </div>
           <FinishCheck formId="f" video={{ field: "testVideo", has: ((draft?.attachments as { name?: string; url?: string }[] | null) ?? []).some((x) => isVideoFile(x.name) || isVideoFile(x.url)), label: u("finishNeedVideo") }} run={RUN_TESTS.map((k) => ({ key: k, name: u(`test_${k}`) }))} labels={{ missing: u("finishMissing"), needOne: u("finishNeedOne"), failed: u("finishFailed"), ready: u("finishReady") }} />
           <Grid cols={2}>
             <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>
             <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>
           </Grid>
         </Card>
+        </div>
         {edit && ro && <ReportFiles files={(edit.attachments as { name: string; url: string }[] | null) ?? []} title={u("mediaAndFiles")} />}
       </fieldset></form>
     </StepPage>

@@ -73,12 +73,12 @@ export async function OrderBrief({ order }: { order: StepSubject }) {
   );
 }
 
-export async function StepPage({ order, title, badge, formId = "f", kind, uploadTitle, uploadHint, lineFields, context, dictate, brief, media, mediaHint, saveLabel, extraActions, ok, error, notice, here, children }: {
+export async function StepPage({ order, title, badge, formId = "f", kind, uploadTitle, uploadHint, lineFields, context, dictate, brief, media, mediaHint, saveLabel, extraActions, wide, ok, error, notice, here, children }: {
   /** 照片、视频和附件 (朱总 2026-12-03): the form's own media box — what the record already keeps is shown, more is added; posted as `media` and read by atts() */
   media?: Att[]; mediaHint?: string;
   /** the document number this page is about, when the path alone does not say it (the chain marks it "this page") */ here?: string[];
   order: StepSubject; title: React.ReactNode; badge?: React.ReactNode; formId?: string; kind?: RecognizeKind; uploadTitle?: string; uploadHint?: string; lineFields?: Record<string, string>; context?: string; dictate?: boolean; /** show 这台设备的底细 for the first machine (field forms) */ brief?: boolean;
-  saveLabel: React.ReactNode; extraActions?: React.ReactNode; ok?: string; error?: string; notice?: string; children: React.ReactNode;
+  saveLabel: React.ReactNode; extraActions?: React.ReactNode; /** a long form laid out in two columns on a very wide screen: it may use the width */ wide?: boolean; ok?: string; error?: string; notice?: string; children: React.ReactNode;
 }) {
   const t = await getTranslations("common"); // error codes and field names are translated by Flash
   // every step knows what the order already holds: the upload box and the i assistant both get it (no retyping)
@@ -90,7 +90,7 @@ export async function StepPage({ order, title, badge, formId = "f", kind, upload
   const path = (await headers()).get("x-dcit-path");
   const card = brief && order.assets[0] ? await assetBriefing(order.assets[0].asset.code, { symptom: order.reportedSymptom, alarm: order.reportedAlarm, orderId: order.id }).catch(() => null) : null;
   return (
-    <div className="space-y-4 xl:space-y-2">
+    <div data-step-page className={`space-y-4 xl:space-y-2 ${wide ? "min-[1700px]:max-w-[1880px]" : "min-[1700px]:max-w-[1560px]"}`}>
       <PageHeader back={back} title={title} badge={badge ?? (order.status ? <OrderStatusBadge status={order.status} /> : undefined)}
         actions={<>{order.no && <Link href={`/service-orders/${order.no}`} className={`${btnGhost} whitespace-nowrap`}>{u("orderOverview")} <span className="ml-1 font-mono">{order.no}</span></Link>}{saveLabel && <BackLink href={back.href} label={t("cancel")} className={btnGhost} />}{extraActions}{saveLabel && <button form={formId} className={btnPrimary}>{saveLabel}</button>}</>} />
       {order.no && <OrderChain no={order.no} here={here ?? chainStepOf(path)} />}
@@ -98,8 +98,11 @@ export async function StepPage({ order, title, badge, formId = "f", kind, upload
       {notice && <div className="rounded-lg border border-alert bg-alert/10 px-4 py-2 text-sm text-alert-ink">{notice}</div>}
       <OrderBrief order={order} />
       <FormMemory formId={formId} />
+      {/* the two boxes that take files stand side by side on a desk screen — one row instead of two */}
+      <div className={kind && uploadTitle && media ? "grid gap-4 xl:grid-cols-2 xl:items-stretch xl:gap-2" : "contents"}>
       {kind && uploadTitle && <UploadRecognize kind={kind} formId={formId} title={uploadTitle} hint={uploadHint ?? ""} lineFields={lineFields} context={ctx} dictate={dictate} />}
       {kind && media && <MediaBox name="media" form={formId} kept={media} hint={mediaHint} prefix={kind.slice(0, 10)} />}
+      </div>
       {!(kind && uploadTitle) && ctx && <div data-ai-context hidden>{ctx}</div>}
       {card && <AssetBrief brief={card} open={false} />}
       {children}
@@ -115,7 +118,8 @@ export function NumTag({ children }: { children: React.ReactNode }) {
 export function atts(f: FormData): { name: string; url: string; kind: string }[] {
   let read: { name: string; url: string; kind: string }[] = [];
   try { read = JSON.parse(String(f.get("attachments") || "[]")); } catch { /* none */ }
-  const added = mediaOf(f.get("media")).map((a) => ({ name: a.name, url: a.url, kind: a.kind ?? "PHOTO" }));
+  // testVideoFiles: the final-test video uploaded in its own field on the repair report (VideoField) — an attachment like the rest
+  const added = [...mediaOf(f.get("media")).map((a) => ({ name: a.name, url: a.url, kind: a.kind ?? "PHOTO" })), ...mediaOf(f.get("testVideoFiles")).map((a) => ({ name: a.name, url: a.url, kind: "VIDEO" }))];
   return [...read, ...added.filter((a) => !read.some((x) => x.url === a.url))];
 }
 export const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(); return v || undefined; };

@@ -89,5 +89,13 @@ body[data-saving] :is(button:not([type="button"]), input[type="submit"]) { point
    block of empty rows; step forms stand closer together. Phones and tablets are unchanged. */
 @media (min-width: 1280px) {
   main textarea { field-sizing: content; min-height: 2.25rem; max-height: 40vh; }
+  /* a mouse does not need a finger-sized field: text fields and pick-lists are one compact line, table rows stand close */
+  main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select, textarea) { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+  main select, main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) { min-height: 2.125rem; }
+  main table :is(td, th) { padding-top: 0.2rem; padding-bottom: 0.2rem; }
   main form.space-y-4 > :not([hidden]) ~ :not([hidden]), main form.space-y-4 > fieldset.contents > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
 }
+
+/* 朱总 2026-12-23 (27 寸屏): "我需要转好几次脑袋，录入极其有限的信息" — on a very wide screen no page runs edge to edge.
+   Everything in the work area stops at 1880 px; a one-column form sets its own, narrower stop (max-w-[1560px]). */
+@media (min-width: 1700px) { main > * { max-width: 1880px; } }

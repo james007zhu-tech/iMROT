@@ -16,7 +16,9 @@ export function FinishCheck({ formId, run, labels, video }: { formId: string; ru
       const all = Array.from(form.querySelectorAll<HTMLSelectElement>('select[name^="p_"]'));
       const failed = all.some((s) => s.value === "no");
       const done = run.filter((r) => val(`r_${r.key}`) && val(`p_${r.key}`) === "yes");
-      const noVideo = !!video && !video.has && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(val(video.field));
+      // a video uploaded on this visit (its own field, or the form's media box) counts like one already kept
+      const up = ["testVideoFiles", "media"].some((n) => { try { return (JSON.parse(val(n) || "[]") as { name?: string; url?: string }[]).some((x) => /\.(mp4|mov|m4v)$/i.test(x.name ?? "") || /\.(mp4|mov|m4v)$/i.test(x.url ?? "")); } catch { return false; } });
+      const noVideo = !!video && !video.has && !up && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(val(video.field));
       const gap = failed ? "FAILED" : !done.length ? "NEEDS_TEST" : noVideo ? "NEEDS_VIDEO" : null;
       setState({ gap, lacking: gap === "NEEDS_TEST" ? run.filter((r) => !val(`r_${r.key}`)).map((r) => r.name) : [] });
       document.querySelectorAll<HTMLButtonElement>(`button[form="${formId}"]:not([name])`).forEach((b) => { b.disabled = !!gap; b.style.opacity = gap ? "0.45" : ""; b.style.cursor = gap ? "not-allowed" : ""; });

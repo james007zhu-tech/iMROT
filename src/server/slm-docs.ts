@@ -577,7 +577,12 @@ export async function recordAcceptance(input: z.input<typeof AcceptanceInput>, p
       const from = link.asset.status;
       const to: AssetStatus = ok ? "IN_SERVICE" : "REPAIR";
       if (from !== to) {
-        if (from !== "ACCEPTANCE" && !canTransitionAsset(from, to)) throw new Error(`${link.asset.code}: ${from} → ${to} not allowed`);
+        // 朱总 2026-12-23 "这个流程又无法触发到下一步了" (ATH…: REPAIR → IN_SERVICE not allowed): a machine whose repair report was
+        // never marked finished is still REPAIR when the customer has signed. The acceptance is the acceptance — it carries the
+        // machine through ACCEPTANCE itself (the lifecycle's one way back to IN_SERVICE) instead of sending the person back
+        // to finish a report. Only a path the lifecycle has no way through at all is refused.
+        const via = from !== "ACCEPTANCE" && !canTransitionAsset(from, to) && canTransitionAsset(from, "ACCEPTANCE") && canTransitionAsset("ACCEPTANCE", to);
+        if (from !== "ACCEPTANCE" && !via && !canTransitionAsset(from, to)) throw new Error(`ASSET_STATUS_BLOCKS_ACCEPTANCE:${link.asset.code}:${from}`);
         await tx.asset.update({ where: { id: link.assetId }, data: { status: to } });
       }
       await tx.assetEvent.create({

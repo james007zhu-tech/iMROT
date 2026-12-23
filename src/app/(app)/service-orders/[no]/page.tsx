@@ -237,7 +237,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
 
   // 单据链: one component for every page that stands on an order (components/OrderChain.tsx, 朱总 2026-11-29)
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 xl:space-y-2 min-[1700px]:max-w-[1560px]">
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={<span className="font-mono">{order.no}</span>}
         badge={<><Tag>{u(`mode_${order.mode}`)}</Tag><OrderStatusBadge status={order.status} />{billedBeforeAcceptance && <Tag hot>{u("billedNotAccepted")}</Tag>}{declineOpen?.includes("RETURN_DNTH") && <Tag hot>{u("returnPending")}</Tag>}{order.transferredFrom && <Link href={`/service-orders/${order.transferredFrom.no}`} className="text-xs text-blue hover:underline">{u("transferredFrom", { no: order.transferredFrom.no })}</Link>}</>}
         actions={<>

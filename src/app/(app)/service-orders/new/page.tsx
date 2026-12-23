@@ -145,7 +145,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
   const startHref = (r: SourceRow) => (r.orderNo ? `/service-orders/${r.orderNo}/quote` : `/service-orders/new?asset=${r.assetCode}`);
   const tab = (k: string, label: string, n?: number) => <Link key={k} href={k === "ath" ? "#which" : `/service-orders/new?from=${k}`} className={`inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-sm ${src === k ? "border-blue bg-blue/10 font-semibold text-navy" : "border-navy/30 bg-white text-navy"}`}>{label}{n != null && <span className="text-xs text-navy/60">{n}</span>}</Link>;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 xl:space-y-2 min-[1700px]:max-w-[1560px]">
       <PageHeader back={{ href: "/service-orders", label: u("backToOrders") }} title={u("newServiceOrder")}
         actions={<><Link href="/service-orders" className={btnGhost}>{t("cancel")}</Link>{!trade && <button form="f" name="assign" value="1" className={btnGhost}>{u("saveAndAssign")}</button>}<button form="f" className={btnPrimary}>{t("save")}</button></>} />
       <Flash error={error === "ASSET_REQUIRED" ? u("assetRequired") : error} />
