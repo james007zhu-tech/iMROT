@@ -8,6 +8,7 @@ import { getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { AssetStatusBadge, OrderStatusBadge } from "@/components/StatusBadge";
 import { assetScope } from "@/server/scope";
+import { partIdsMatching } from "@/server/scm";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ export default async function Search({ searchParams }: { searchParams: Promise<{
     prisma.asset.findMany({ where: { AND: [await assetScope(me), { OR: [{ code: like }, { serialNumber: like }, { location: like }, { customerAssetNo: like }, { customerPartNo: like }] }] }, include: { customer: { select: { name: true } }, model: { select: { code: true } } }, take: 20 }),
     prisma.serviceOrder.findMany({ where: { AND: [oScope, { OR: [{ no: like }, { reportedSymptom: like }, { customerRef: like }, { id: { in: refOrderIds } }, ...(q.length >= 2 ? [{ assets: { some: { asset: { customerPartNo: like } } } }] : [])] }] }, include: { customer: { select: { name: true } } }, take: 20, orderBy: { reportedAt: "desc" } }),
     can.customerNames(me) ? prisma.customer.findMany({ where: { AND: [cScope, { OR: [{ code: like }, { name: like }, { nameLocal: like }, { taxId: like }] }] }, take: 10 }) : Promise.resolve([]),
-    prisma.part.findMany({ where: { OR: [{ sku: like }, { name: like }, { vendorPartNo: like }] }, take: 10 }),
+    prisma.part.findMany({ where: { id: { in: await partIdsMatching(q, 10) } }, orderBy: { sku: "asc" }, take: 10 }),
     q.length >= 2 ? prisma.document.findMany({ where: { AND: [{ OR: [{ no: like }, { no: { in: refDocs.map((d) => d.no) } }] }, { type: { in: types as never } }, { OR: [{ serviceOrderId: null }, { serviceOrder: oScope }] }] }, select: { no: true, type: true, issuedAt: true, voidedAt: true, serviceOrder: { select: { no: true } } }, orderBy: { issuedAt: "desc" }, take: 60 }) : Promise.resolve([]),
   ]) : [[], [], [], [], []];
   const docs: { no: string; type: string; issuedAt: Date; voidedAt: Date | null; serviceOrder: { no: string } | null }[] = [...docs0];

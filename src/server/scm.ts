@@ -35,6 +35,28 @@ export const StockDocInput = z.object({
 /** One spelling per part number: upper case, no spaces. */
 export const normPartNo = (s: string) => s.normalize("NFKC").toUpperCase().replace(/\s+/g, "");
 
+/** A number as people type it into a search box: no spaces, no punctuation, upper case — `SKKT570` and `DAN-SKKT 570/16 E` then share `SKKT570`. */
+export const squashPartNo = (s: string) => s.normalize("NFKC").toUpperCase().replace(/[\s\p{P}\p{S}]/gu, "");
+/**
+ * 料号检索容错 (硅基员工反馈 2026-12-23: 搜 `SKKT570` 搜不到库里的 `DAN-SKKT 570/16 E`，容易重复建料号). The ids of the parts a
+ * search box means: the words as typed anywhere in the SKU, the maker's number or the name (as before), OR the typed
+ * text with spaces and punctuation taken out found inside the SKU / maker's number / name treated the same way.
+ * For looking, never for choosing: a document line still names its part exactly (`resolveParts`).
+ */
+export async function partIdsMatching(q: string, limit = 500): Promise<string[]> {
+  const text = q.trim(); if (!text) return [];
+  const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`, n = squashPartNo(text), loose = n.length >= 2 ? `%${n.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Part"
+    WHERE sku ILIKE ${like} OR name ILIKE ${like} OR coalesce("vendorPartNo", '') ILIKE ${like} OR coalesce("nameLocal", '') ILIKE ${like}
+       OR (${loose}::text IS NOT NULL AND (
+            upper(regexp_replace(sku, '[[:space:][:punct:]]', '', 'g')) LIKE ${loose}
+         OR upper(regexp_replace(coalesce("vendorPartNo", ''), '[[:space:][:punct:]]', '', 'g')) LIKE ${loose}
+         OR upper(regexp_replace(name, '[[:space:][:punct:]]', '', 'g')) LIKE ${loose}))
+    ORDER BY sku LIMIT ${limit}`;
+  return rows.map((r) => r.id);
+}
+
 /**
  * Finds parts by whatever number people actually write (trial finding 2026-11-14: a purchase order carries the maker's
  * own number, the library's SKU is that number behind a brand prefix, and receiving answered "unknown part number").

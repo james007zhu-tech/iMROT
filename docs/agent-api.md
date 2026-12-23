@@ -79,3 +79,14 @@ For a key whose employee is HR (or the MD); any other role gets `403 TALENT_HR_O
 
 A CV goes up with `POST /api/agent/v1/files` first; its `{name, url}` goes into `files`. A link from elsewhere is refused (`TALENT_FILE_NOT_OURS`).
 
+## 料号和检测单 (2026-12-23)
+
+| tool | what it does |
+|---|---|
+| `search_parts` | find parts however the number is written (`SKKT570` finds `DAN-SKKT 570/16 E`), with stock on hand. Search before asking for a new part number |
+| `get_inspection` | one INTH by number, or by `order` + `assetCode`; needs come back with stock as it is now (`onHand`, `short`) |
+| `save_inspection` | write the INTH of one machine: `draft: true` (default) saves and can be continued; `draft: false` issues it. `needs` = 所需物料与人工 |
+| `amend_inspection` | correct an issued INTH (MD and engineers only) — what is found later is added here, never a second report |
+
+Writing reports is for the MD, Sales and engineers, on an order the key may open. One machine has one INTH per intake: `409 INTH_EXISTS:<no>` names the one to amend.
+

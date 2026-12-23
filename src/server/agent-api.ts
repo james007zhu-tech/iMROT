@@ -26,6 +26,11 @@ const CANDIDATE_TEXT = ["name", "nameLocal", "nationality", "phone", "email", "l
 const CANDIDATE_PROPS = { ...Object.fromEntries(CANDIDATE_TEXT.map((k) => [k, { type: "string" }])), rating: { type: "number", description: "1–5" }, experienceYears: { type: "number" }, expectedSalary: { type: "number" },
   careers: { type: "array", items: { type: "object", properties: { fromYm: { type: "string", description: "YYYY-MM" }, toYm: { type: "string" }, company: { type: "string" }, title: { type: "string" }, summary: { type: "string" } } } },
   files: { type: "array", items: { type: "object", properties: { name: { type: "string" }, url: { type: "string" } }, required: ["name", "url"] } } };
+const INSPECTION_TEXT = ["symptoms", "conditions", "findings", "probableCause", "recommendation", "repairPlan", "instruments", "openIssues", "conclusion"] as const;
+const INSPECTION_PROPS = { ...Object.fromEntries(INSPECTION_TEXT.map((k) => [k, { type: "string" }])),
+  tests: { type: "array", items: { type: "object", properties: { test: { type: "string" }, criterion: { type: "string" }, result: { type: "string" }, pass: { type: "boolean" } }, required: ["test"] } },
+  needs: { type: "array", description: "所需物料与人工", items: { type: "object", properties: { kind: { type: "string", enum: ["PART", "LABOUR"] }, partSku: { type: "string" }, description: { type: "string" }, descriptionLocal: { type: "string" }, qty: { type: "number" }, unit: { type: "string" }, unitCost: { type: "number" } }, required: ["kind", "description", "qty"] } },
+  files: { type: "array", items: { type: "object", properties: { name: { type: "string" }, url: { type: "string" } }, required: ["name", "url"] } } };
 type OwnTool = AgentTool & { run: (who: AgentWho, input: Record<string, unknown>) => Promise<unknown> };
 const OWN_TOOLS: OwnTool[] = [
   { name: "ledger_options", kind: "read", description: "日记账: the accounts money can be booked on (id, name, currency), the categories, and the values of `reimburse`. Call this before ledger_book.", input_schema: { type: "object", properties: {} },
@@ -105,6 +110,46 @@ const OWN_TOOLS: OwnTool[] = [
       const saved = await updateSupplier({ actorCode: who.code, id: x.id, allowSameName: true, name: x.name, nameLocal: x.nameLocal ?? undefined, taxId: x.taxId ?? undefined, branchCode: x.branchCode ?? undefined, contactName: x.contactName ?? undefined, email: x.email ?? undefined, address: x.address ?? undefined, currency: x.currency, paymentTerms: x.paymentTerms ?? undefined, leadTimeDays: x.leadTimeDays ?? undefined, countryCode: x.countryCode, platform: x.platform ?? undefined, city: x.city ?? undefined, province: x.province ?? undefined, postalCode: x.postalCode ?? undefined,
         phone: t("phone", x.phone), website: t("website", x.website), lineId: t("lineId", x.lineId), brands: t("brands", x.brands), products: t("products", x.products), note: t("note", x.note), contacts: people });
       return { supplier: saved.code, contacts: saved.contacts ?? [], website: saved.website, lineId: saved.lineId, phone: saved.phone }; } },
+  // 料号和检测单 (硅基员工反馈 2026-12-23: "给硅基员工接口补上建/改检测单、写入所需物料与人工明细及查询料号库存的接口"; 料号检索容错).
+  // The page's own functions: one INTH per machine and intake, a draft is continued under the same number, an issued
+  // one is corrected (amend) — never a second one. Who: the roles that write reports (MD, Sales, engineers), on an
+  // order the key may open.
+  { name: "search_parts", kind: "read", description: "料号库: find parts and what is on the shelf. q = any way of writing the number or the name — spaces and punctuation do not matter (SKKT570 finds DAN-SKKT 570/16 E). Returns sku, the maker's number, name, brand, unit, shelf place (bin) and onHand (stock now, all warehouses). ALWAYS search before asking for a new part number, so no part is filed twice. Cost is shown only to roles that may see it.",
+    input_schema: { type: "object", properties: { q: { type: "string" }, limit: { type: "number" } }, required: ["q"] },
+    run: async (who, i) => { const { partIdsMatching } = await import("@/server/scm"); const { can } = await import("@/lib/caps"); const me = await prisma.employee.findUniqueOrThrow({ where: { id: who.id } });
+      const ids = await partIdsMatching(String(i.q), Math.min(60, Math.max(1, Number(i.limit) || 25)));
+      const parts = await prisma.part.findMany({ where: { id: { in: ids } }, orderBy: { sku: "asc" }, include: { brand: { select: { name: true } } } });
+      const qty = new Map<string, number>(); for (const g of await prisma.stockMovement.groupBy({ by: ["partId", "direction"], where: { partId: { in: ids } }, _sum: { qty: true } })) qty.set(g.partId!, (qty.get(g.partId!) ?? 0) + (g.direction === "IN" ? 1 : -1) * Number(g._sum.qty ?? 0));
+      return parts.map((x) => ({ sku: x.sku, vendorPartNo: x.vendorPartNo, name: x.name, nameLocal: x.nameLocal, brand: x.brand?.name ?? null, unit: x.unit, bin: x.binLocation, onHand: qty.get(x.id) ?? 0, ...(can.cost(me) ? { lastCost: x.lastCost == null ? null : Number(x.lastCost), currency: x.lastCostCurrency } : {}) })); } },
+  { name: "get_inspection", kind: "read", description: "检测单 INTH: read one — by its number (no = INTH…), or the one of a machine on an order (order = QTTH…, assetCode = ATH…; a draft is found too). Returns every field, draft or issued, and 所需物料与人工 (needs) with the stock as it is NOW: onHand, short (what the shelf cannot cover).",
+    input_schema: { type: "object", properties: { no: { type: "string" }, order: { type: "string" }, assetCode: { type: "string" } } },
+    run: async (who, i) => { const me = await reporterOf(who); const { checkNeedsStock } = await import("@/server/slm-docs"); const t = (k: string) => (typeof i[k] === "string" && (i[k] as string).trim() ? (i[k] as string).trim().toUpperCase() : undefined);
+      if (!t("no") && !(t("order") && t("assetCode"))) throw new Error("AGENT_MISSING_FIELD:no");
+      const x = await prisma.inspection.findFirst({ where: t("no") ? { no: t("no") } : { serviceOrder: { no: t("order") }, asset: { code: t("assetCode") } }, orderBy: [{ draft: "desc" }, { no: "desc" }], include: { asset: { select: { code: true } }, serviceOrder: { select: { id: true, no: true } }, engineer: { select: { code: true, name: true } } } });
+      if (!x) throw new Error("INTH_NOT_FOUND");
+      if (x.serviceOrder && !(await mayOpenOrder(me, x.serviceOrder.id))) throw new Error(`AGENT_NOT_YOUR_ORDER:${x.serviceOrder.no}`);
+      const needs = await checkNeedsStock(((x.needs as unknown[] | null) ?? []) as never);
+      return { no: x.no, draft: x.draft, order: x.serviceOrder?.no ?? null, assetCode: x.asset.code, engineer: `${x.engineer.code} ${x.engineer.name}`, inspectedAt: x.inspectedAt?.toISOString() ?? null, location: x.location, symptoms: x.symptoms, conditions: x.conditions, findings: x.findings, probableCause: x.probableCause, recommendation: x.recommendation, repairPlan: x.repairPlan, tests: x.tests, instruments: x.instruments, openIssues: x.openIssues, conclusion: x.conclusion, files: x.attachments, estimatedCost: x.estimatedCost == null ? null : Number(x.estimatedCost), needs }; } },
+  { name: "save_inspection", kind: "action", description: "检测单 INTH: write the inspection of ONE machine (assetCode = ATH…) on an order (order = QTTH…; left out = the machine's open order). draft: true (default) saves a draft — call again to continue it under the same number; draft: false ISSUES the report. An issued report on one of OUR repair orders must carry repairPlan and a cost on every needs row (unitCost; a catalogue part left empty takes the system's cost) — the order's quote is then drafted from it. needs = 所需物料与人工: [{kind: PART | LABOUR, partSku (from search_parts; left out = free text), description, qty, unit, unitCost}]. Fields sent replace what the draft held. files = [{name, url}] from POST /api/agent/v1/files. A machine whose report is already issued is refused as INTH_EXISTS:<no> — correct that one with amend_inspection. Answers the number, whether it is a draft, and the needs with onHand and short. engineer = the employee code of who inspected (default: you).",
+    input_schema: { type: "object", properties: { order: { type: "string" }, assetCode: { type: "string" }, draft: { type: "boolean" }, engineer: { type: "string" }, inspectedAt: { type: "string", description: "ISO date-time" }, location: { type: "string", enum: ["SITE", "WORKSHOP"] }, ...INSPECTION_PROPS }, required: ["assetCode"] },
+    run: async (who, i) => { const me = await reporterOf(who); const d = await import("@/server/slm-docs"); const t = (k: string) => (typeof i[k] === "string" && (i[k] as string).trim() ? (i[k] as string).trim() : undefined);
+      const orderNo = t("order")?.toUpperCase(); if (orderNo) { const o = await prisma.serviceOrder.findUnique({ where: { no: orderNo }, select: { id: true } }); if (!o) throw new Error(`ORDER_NOT_FOUND:${orderNo}`); if (!(await mayOpenOrder(me, o.id))) throw new Error(`AGENT_NOT_YOUR_ORDER:${orderNo}`); }
+      const eng = t("engineer")?.toUpperCase() ?? who.code;
+      const made = await d.createInspection({ serviceOrderNo: orderNo, assetCode: t("assetCode")!.toUpperCase(), engineerCode: eng, draft: i.draft !== false, inspectedAt: t("inspectedAt"), location: t("location") as never, ...inspectionInput(i) } as never);
+      if (made.serviceOrderId && !orderNo && !(await mayOpenOrder(me, made.serviceOrderId))) throw new Error("AGENT_NOT_YOUR_ORDER");
+      await prisma.auditLog.create({ data: { actorId: who.id, action: "AGENT_INSPECTION", target: made.no, detail: { draft: made.draft, engineer: eng } } }).catch(() => {});
+      return { no: made.no, draft: made.draft, needs: await d.checkNeedsStock(((made.needs as unknown[] | null) ?? []) as never), estimatedCost: made.estimatedCost == null ? null : Number(made.estimatedCost), quoteDrafted: !!(made as { drafted?: unknown }).drafted }; } },
+  { name: "amend_inspection", kind: "action", description: "检测单 INTH: correct a report that is ISSUED (no = INTH…): what is sent is written, findings must stand. needs replaces 所需物料与人工 (what is found later is added here — never a second report); repairPlan left out = as it was. A draft is refused (REPORT_IS_DRAFT) — continue it with save_inspection. Not after the order is locked by its invoice. For the MD and engineers (a key without the engineer role is refused: REPORT_AMEND_ROLE).",
+    input_schema: { type: "object", properties: { no: { type: "string" }, ...INSPECTION_PROPS }, required: ["no", "findings"] },
+    run: async (who, i) => { const me = await reporterOf(who); const no = String(i.no).trim().toUpperCase(); const x = await prisma.inspection.findUnique({ where: { no }, select: { serviceOrderId: true, symptoms: true, conditions: true, probableCause: true, recommendation: true, instruments: true, openIssues: true, conclusion: true, attachmentRefs: true, tests: true, needs: true } });
+      if (!x) throw new Error("INTH_NOT_FOUND"); if (x.serviceOrderId && !(await mayOpenOrder(me, x.serviceOrderId))) throw new Error("AGENT_NOT_YOUR_ORDER");
+      const sent = inspectionInput(i); const { amendInspection } = await import("@/server/amend"); const { checkNeedsStock } = await import("@/server/slm-docs");
+      // the page's save writes every field: what the call does not send goes back as it stands
+      const keep = (k: "symptoms" | "conditions" | "probableCause" | "recommendation" | "instruments" | "openIssues" | "conclusion") => (k in sent ? (sent as Record<string, string>)[k] : x[k] ?? undefined);
+      await amendInspection({ no, actorCode: who.code, findings: String(i.findings), symptoms: keep("symptoms"), conditions: keep("conditions"), probableCause: keep("probableCause"), recommendation: keep("recommendation"), instruments: keep("instruments"), openIssues: keep("openIssues"), conclusion: keep("conclusion"), attachmentRefs: x.attachmentRefs ?? undefined,
+        tests: (sent.tests ?? x.tests ?? []) as never, attachments: sent.attachments as never, needs: (sent.needs ?? (x.needs as unknown[] | null) ?? []) as never, ...(typeof i.repairPlan === "string" ? { repairPlan: i.repairPlan } : {}) });
+      const now = await prisma.inspection.findUniqueOrThrow({ where: { no }, select: { needs: true, estimatedCost: true } });
+      return { no, amended: true, needs: await checkNeedsStock(((now.needs as unknown[] | null) ?? []) as never), estimatedCost: now.estimatedCost == null ? null : Number(now.estimatedCost) }; } },
   // 人才池 (硅基员工反馈 2026-12-22: "接口里没有任何人才池的查询或新建工具，网页端 /people/talent 跳登录页"). A 硅基员工 does not sign in
   // to the pages (rule 70e), so the pool is worked through the key: the same functions and the same rule as the page —
   // HR and the MD only (`can.staff`), HR within its own company. Nothing is deleted; a candidate is found by name.
@@ -145,6 +190,26 @@ const OWN_TOOLS: OwnTool[] = [
       else throw new Error("TALENT_KIND_UNKNOWN");
       return { id, logged: kind }; } },
 ];
+/** Reports (INTH …) are written by the MD, Sales and the engineers (`can.reports`). */
+async function reporterOf(who: AgentWho) {
+  const me = await prisma.employee.findUniqueOrThrow({ where: { id: who.id } });
+  const { can } = await import("@/lib/caps");
+  if (!can.reports(me)) throw new Error("REPORTS_NOT_YOUR_ROLE");
+  return me;
+}
+/** What a call sent of an inspection's fields — only those. Files must be of this system's own store. */
+function inspectionInput(i: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const k of INSPECTION_TEXT) if (typeof i[k] === "string") out[k] = i[k];
+  if (Array.isArray(i.tests)) out.tests = (i.tests as Record<string, unknown>[]).filter((x) => x && typeof x.test === "string").map((x) => ({ test: String(x.test), criterion: typeof x.criterion === "string" ? x.criterion : undefined, result: typeof x.result === "string" ? x.result : undefined, pass: typeof x.pass === "boolean" ? x.pass : undefined }));
+  if (Array.isArray(i.needs)) out.needs = (i.needs as Record<string, unknown>[]).filter((x) => x && typeof x === "object").map((x) => ({ kind: x.kind === "LABOUR" ? "LABOUR" : "PART", partSku: typeof x.partSku === "string" && x.partSku.trim() ? x.partSku.trim() : undefined, description: String(x.description ?? "").trim(), descriptionLocal: typeof x.descriptionLocal === "string" ? x.descriptionLocal : undefined, qty: Number(x.qty), unit: typeof x.unit === "string" && x.unit.trim() ? x.unit.trim() : x.kind === "LABOUR" ? "h" : "pcs", unitCost: typeof x.unitCost === "number" ? x.unitCost : undefined }));
+  if (Array.isArray(i.files)) {
+    const files = (i.files as { name?: unknown; url?: unknown }[]).filter((f) => f && typeof f.name === "string" && typeof f.url === "string").map((f) => ({ name: String(f.name).slice(0, 200), url: String(f.url) }));
+    for (const f of files) if (!/^\/api\/uploads\/[A-Za-z0-9._\-\/%]+$/.test(f.url) || f.url.includes("..")) throw new Error(`FILE_NOT_OURS:${f.name}`);
+    out.attachments = files;
+  }
+  return out as { tests?: unknown[]; needs?: unknown[]; attachments?: { name: string; url: string }[] } & Record<string, unknown>;
+}
 /** 人才池 is HR's and the MD's (rule 39): a key of another role is told so by name, not with an empty list. */
 async function hrOf(who: AgentWho) {
   const me = await prisma.employee.findUniqueOrThrow({ where: { id: who.id } });
@@ -188,7 +253,7 @@ export async function withAgent(req: Request, run: (who: AgentWho) => Promise<un
   try { return NextResponse.json(await run(a.who)); }
   catch (e) {
     const c = errorCode(e);
-    const status = /^AGENT_(MISSING_FIELD|BAD_JSON|UNKNOWN_TOOL)/.test(c) ? 400 : c.startsWith("CUSTOMER_NOT_FOUND") ? 404 : /^(TAX_ID_BAD|BRANCH_CODE_BAD|CUSTOMER_NAME_REQUIRED|PLANT_NAME_REQUIRED)/.test(c) ? 400 : /^(PLANT_EXISTS|CUSTOMER_EXISTS)/.test(c) ? 409 : c.startsWith("CUSTOMER_AMBIGUOUS") ? 409 : c.startsWith("CUSTOMER_NOT_YOURS") || c.startsWith("AGENT_") || c === "TALENT_HR_ONLY" ? 403 : c === "TALENT_NOT_FOUND" ? 404 : c.startsWith("TALENT_EXISTS") ? 409 : /^TALENT_/.test(c) ? 400 : errorStatus(e);
+    const status = /^AGENT_(MISSING_FIELD|BAD_JSON|UNKNOWN_TOOL)/.test(c) ? 400 : c.startsWith("CUSTOMER_NOT_FOUND") ? 404 : /^(TAX_ID_BAD|BRANCH_CODE_BAD|CUSTOMER_NAME_REQUIRED|PLANT_NAME_REQUIRED)/.test(c) ? 400 : /^(PLANT_EXISTS|CUSTOMER_EXISTS)/.test(c) ? 409 : c.startsWith("CUSTOMER_AMBIGUOUS") ? 409 : c.startsWith("CUSTOMER_NOT_YOURS") || c.startsWith("AGENT_") || c === "TALENT_HR_ONLY" ? 403 : c === "TALENT_NOT_FOUND" || c === "INTH_NOT_FOUND" ? 404 : c === "REPORTS_NOT_YOUR_ROLE" || c.startsWith("REPORT_AMEND_ROLE") ? 403 : c.startsWith("INTH_EXISTS") ? 409 : /^(INTH_|REPORT_|FILE_NOT_OURS)/.test(c) ? 400 : c.startsWith("TALENT_EXISTS") ? 409 : /^TALENT_/.test(c) ? 400 : errorStatus(e);
     return NextResponse.json({ error: c, ...(c.startsWith("AGENT_MISSING_FIELD") ? { missing: c.split(":")[1].split(","), hint: "send these fields in the JSON body" } : {}) }, { status });
   }
 }

@@ -5,6 +5,7 @@ import { can } from "@/lib/caps";
 import { byBin, inBin } from "@/lib/bin";
 import { toCsv } from "@/lib/supplier";
 import { localIso } from "@/lib/dates";
+import { partIdsMatching } from "@/server/scm";
 
 /**
  * 盘点表 (朱总 2026-12-02): the parts in the order one walks the shelves — place, part, what the system says is there,
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
   const me = code ? await prisma.employee.findUnique({ where: { code } }) : null;
   if (!me?.active || !(can.stock(me) || can.purchasing(me))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const u = new URL(req.url), q = u.searchParams.get("q") ?? "", loc = u.searchParams.get("loc") ?? "";
-  const parts = await prisma.part.findMany({ where: q ? { OR: [{ sku: { contains: q, mode: "insensitive" } }, { name: { contains: q, mode: "insensitive" } }] } : undefined, select: { id: true, sku: true, name: true, nameLocal: true, unit: true, binLocation: true, brand: { select: { name: true } } } });
+  const parts = await prisma.part.findMany({ where: q ? { id: { in: await partIdsMatching(q) } } : undefined, select: { id: true, sku: true, name: true, nameLocal: true, unit: true, binLocation: true, brand: { select: { name: true } } } });
   const qty = new Map<string, number>();
   for (const g of await prisma.stockMovement.groupBy({ by: ["partId", "direction"], where: { partId: { not: null } }, _sum: { qty: true } })) qty.set(g.partId!, (qty.get(g.partId!) ?? 0) + (g.direction === "IN" ? 1 : -1) * Number(g._sum.qty ?? 0));
   const rows = parts.filter((p) => inBin(p.binLocation, loc)).sort(byBin);

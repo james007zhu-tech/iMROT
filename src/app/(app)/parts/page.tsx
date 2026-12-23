@@ -16,6 +16,7 @@ import { NavTitle } from "@/components/NavTitle";
 import { Flash } from "@/components/Flash";
 import { areaOf, byBin, inBin } from "@/lib/bin";
 import { setBinAction } from "./actions";
+import { partIdsMatching } from "@/server/scm";
 export default async function Parts({ searchParams }: { searchParams: Promise<{ q?: string; movement?: string; order?: string; page?: string; sort?: string; loc?: string; ok?: string; error?: string }> }) {
   const { q, movement, order, page, sort, loc, ok, error } = await searchParams;
   const so = sortOf<Prisma.PartOrderByWithRelationInput>(sort, { sku: (d) => ({ sku: d }), name: (d) => ({ name: d }), brand: (d) => ({ brand: { name: d } }), cost: (d) => ({ lastCost: { sort: d, nulls: "last" } }),
@@ -23,7 +24,8 @@ export default async function Parts({ searchParams }: { searchParams: Promise<{ 
   const pg = Math.max(1, Number(page) || 1);
   const [t, u, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), currentEmployee()]);
   const seeCost = can.cost(me);
-  const where = q ? { OR: [{ sku: { contains: q, mode: "insensitive" as const } }, { name: { contains: q, mode: "insensitive" as const } }] } : undefined;
+  // 料号检索容错 (2026-12-23): `SKKT570` finds `DAN-SKKT 570/16 E` — spaces and punctuation do not stand between a search and its part
+  const where = q ? { id: { in: await partIdsMatching(q) } } : undefined;
   // 库位 (朱总 2026-12-02): filter by area or shelf ("A", "A-03", "-" = no place yet); the places in use are offered as chips
   const places = await prisma.part.findMany({ where: { binLocation: { not: null } }, select: { binLocation: true } });
   const areas = [...places.reduce((m, p) => m.set(areaOf(p.binLocation), (m.get(areaOf(p.binLocation)) ?? 0) + 1), new Map<string, number>())].sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true }));
