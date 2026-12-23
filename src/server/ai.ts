@@ -3,6 +3,7 @@
  * Provider is switchable (decision: Claude API primary, others per specialty); calls go through one `complete()`.
  * Every output carries the record numbers it was built from, so a person can check before saving.
  */
+import { DEFAULT_MODEL, modelSettings, requestBody } from "@/lib/model-request";
 import { can, stripMoney, rolesOf, hasRole } from "@/lib/caps";
 import { mayOpenOrder, orderScope, assetScope } from "@/server/scope";
 import { metricScopeOf } from "@/server/dashboards";
@@ -14,24 +15,46 @@ import { maskNamesInText } from "@/lib/mask";
 
 type Msg = { role: "user"; content: unknown };
 
-/** Default model (2026-11-08: claude-sonnet-4-5 no longer answers on DCiT's key — 404 not_found_error). Override with ANTHROPIC_MODEL. */
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+/**
+ * 型号和用力程度都在环境变量里，换型号不用发版 (朱总 2026-12-23): ANTHROPIC_MODEL (default claude-opus-5-6) and
+ * ANTHROPIC_EFFORT (low | medium | high | xhigh | max, default high). Every call of the system goes through `callClaude`,
+ * so this is the one place that says how the model is asked:
+ *  - thinking is adaptive (`{type: "adaptive"}`) — Opus 5.6 always thinks and refuses "disabled" / "enabled" + budget_tokens;
+ *    ANTHROPIC_THINKING=omit leaves the field out for a model that does not know it;
+ *  - `output_config.effort` says how much work goes into the answer; ANTHROPIC_EFFORT=omit leaves it out;
+ *  - never temperature / top_p / top_k, never a forced tool_choice (any / a named tool), never a prefilled assistant
+ *    turn — the model answers 400 to each. A caller that needs a tool call asks for it in the prompt and copes with none.
+ *  - thinking counts toward max_tokens, so every caller's figure (what it needs for the ANSWER) gets room for the
+ *    thinking on top (ANTHROPIC_THINKING_ROOM, default 16000). Only tokens really used are billed.
+ * The answer may start with thinking blocks: read blocks by `type`, and in a tool loop send the assistant turn back
+ * exactly as it came (the assistant's loop does).
+ */
+export { DEFAULT_MODEL, modelSettings, requestBody } from "@/lib/model-request";
 
 /**
  * One Messages API call. If the configured model is unknown (an old name copied from .env.example into .env),
  * the call is repeated once with DEFAULT_MODEL instead of failing every AI feature.
+ * Every answer's token use is written to the log (model, effort, in / out tokens, seconds) — what a call cost is read there.
  */
 export async function callClaude(body: Record<string, unknown>): Promise<Response> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
+  const set = modelSettings();
   // ANTHROPIC_BASE_URL: a gateway in front of the API, or a recorded-answer server when testing without a key
-  const send = (model: string) => fetch(`${process.env.ANTHROPIC_BASE_URL?.replace(/\/+$/, "") || "https://api.anthropic.com"}/v1/messages`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ ...body, model }),
-    signal: AbortSignal.timeout(120000),
-  });
-  const wanted = process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL;
+  const send = async (model: string) => {
+    const t0 = Date.now();
+    const res = await fetch(`${process.env.ANTHROPIC_BASE_URL?.replace(/\/+$/, "") || "https://api.anthropic.com"}/v1/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": set.version },
+      body: JSON.stringify(requestBody(body, model, set)),
+      signal: AbortSignal.timeout(240000), // thinking at high effort takes longer than the 120 s that did for Sonnet
+    });
+    if (res.ok && process.env.AI_USAGE_LOG !== "off") void res.clone().json().then((d: { usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number }; stop_reason?: string }) => {
+      console.log(`[ai] ${model} effort=${set.effort ?? "-"} in=${d.usage?.input_tokens ?? "?"} out=${d.usage?.output_tokens ?? "?"}${d.usage?.cache_read_input_tokens ? ` cached=${d.usage.cache_read_input_tokens}` : ""} stop=${d.stop_reason ?? "?"} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    }).catch(() => {});
+    return res;
+  };
+  const wanted = set.model;
   const res = await send(wanted);
   if (res.status === 404 && wanted !== DEFAULT_MODEL) {
     const text = await res.text();

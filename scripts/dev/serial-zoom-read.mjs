@@ -19,7 +19,7 @@ import { LOCATE_ASK, LOCATE_SYSTEM, ZOOM_ASK, ZOOM_SYSTEM, cutViews, parseBox, p
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const DIR = path.join(here, "fixtures", "serial");
-const MODEL = arg("model", process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
+const MODEL = arg("model", process.env.ANTHROPIC_MODEL || "claude-opus-5-6");
 const only = arg("only");
 const key = process.env.ANTHROPIC_API_KEY || fs.readFileSync(process.env.KEY_FILE, "utf8").trim();
 const sharp = createRequire(process.env.SHARP_DIR ? path.join(process.env.SHARP_DIR, "x.js") : import.meta.url)("sharp");

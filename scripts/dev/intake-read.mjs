@@ -18,8 +18,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
 const DIR = path.join(here, "fixtures", "intake");
 const OUT = arg("out", path.join(here, "fixtures", "intake-out"));
-const MODEL = arg("model", process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5");
+const MODEL = arg("model", process.env.ANTHROPIC_MODEL || "claude-opus-5-6");
 const only = arg("only");
+// how the model is asked — the same as src/lib/model-request.ts: adaptive thinking + effort, room for the thinking on top.
+// --effort none sends neither (to compare with a model that was asked without them, e.g. --model claude-sonnet-5-5 --effort none)
+const EFFORT = arg("effort", process.env.ANTHROPIC_EFFORT || "high");
+const asked = (body) => (EFFORT === "none" ? body : { ...body, thinking: { type: "adaptive" }, output_config: { effort: EFFORT }, max_tokens: body.max_tokens + 16000 });
 const key = process.env.ANTHROPIC_API_KEY || fs.readFileSync(process.env.KEY_FILE, "utf8").trim();
 const TYPES = { ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".txt": "text/plain" };
 const US = { name: "DUCHENG INDUSTRIAL (THAILAND) CO., LTD." };
@@ -28,7 +32,7 @@ const get = (o, p) => p.split(".").reduce((x, k) => (x == null ? x : x[k]), o);
 
 async function read(files, text) {
   const t0 = Date.now();
-  const res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ ...readingRequest(files, text, US), model: MODEL }), signal: AbortSignal.timeout(180000) });
+  const res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" }, body: JSON.stringify({ ...asked(readingRequest(files, text, US)), model: MODEL }), signal: AbortSignal.timeout(180000) });
   if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const j = await res.json();
   return { result: parseReading(toolInput(j), files.length), ms: Date.now() - t0, usage: j.usage };
@@ -83,5 +87,5 @@ for (const c of cases) {
 }
 const score = fields ? Math.round(((fields - wrong) / fields) * 1000) / 10 : 0;
 console.log(`\n${cases.length - failed}/${cases.length} cases fully right · ${fields - wrong}/${fields} fields right (${score}%) · ${Math.round(ms / Math.max(1, cases.length))} ms per reading · tokens in ${tokIn} out ${tokOut}`);
-fs.writeFileSync(path.join(OUT, "score.json"), JSON.stringify({ model: MODEL, at: new Date().toISOString(), cases: cases.length, casesRight: cases.length - failed, fields, fieldsRight: fields - wrong, score }, null, 1));
+fs.writeFileSync(path.join(OUT, "score.json"), JSON.stringify({ model: MODEL, effort: EFFORT, tokensIn: tokIn, tokensOut: tokOut, msPerReading: Math.round(ms / Math.max(1, cases.length)), at: new Date().toISOString(), cases: cases.length, casesRight: cases.length - failed, fields, fieldsRight: fields - wrong, score }, null, 1));
 process.exit(failed ? 1 : 0);

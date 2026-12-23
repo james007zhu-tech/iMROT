@@ -4,7 +4,7 @@
  */
 import fs from "node:fs";
 const key = fs.readFileSync(process.env.KEY_FILE ?? ".dev-ops/ai-key.txt", "utf8").trim();
-const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-6";
 const src = fs.readFileSync(new URL("../../src/server/equipment-intake.ts", import.meta.url), "utf8");
 const SYSTEM = /"(You match the customer named[^"]+)"/.exec(src)[1];
 const LIST = [["CTH0000001", "GREATWALL RUBBER (THAILAND) CO., LTD.", ""], ["CTH0000002", "SIAM ORCHID TYRE CO., LTD.", "บริษัท สยามออร์คิดไทร์ จำกัด"], ["CTH0000003", "DINGSHENG NEW MATERIALS COMPANY LIMITED", ""], ["CTH0000004", "THAI DING SHENG TYRE CO., LTD.", ""], ["CTH0000005", "BLUE RIVER AUTO PARTS (THAILAND) CO., LTD.", ""], ["CTH0000006", "EASTERN SEABOARD PACKAGING CO., LTD.", "บริษัท อีสเทิร์นซีบอร์ด แพ็คเกจจิ้ง จำกัด"]];
