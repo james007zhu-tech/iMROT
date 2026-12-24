@@ -1,4 +1,5 @@
 import { localIso } from "@/lib/dates";
+import { statementsOf } from "@/server/partner-statement";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -41,6 +42,8 @@ export default async function SupplierPage({ params, searchParams }: { params: P
   // 价目表 (开发说明 §12): the list in force and its versions — cost figures, so only for who may see purchase cost
   const [priceList, versions] = mayEdit && s.isPartner ? await Promise.all([currentPriceList(s.id), priceListVersions(s.id)]) : [null, []];
   const odd = priceList ? oddRows(priceList.items) : [];
+  // 月度对账 (朱总 2026-12-24): money owed to a partner — for who may see purchase cost, the MD and finance
+  const statements = s.isPartner && (mayEdit || hasRole(me, "MD", "FINANCE")) ? await statementsOf(s.id) : [];
   const mayImport = hasRole(me, "MD", "PURCHASING");
   const day = (d: Date) => localIso(d)!.slice(0, 10);
   const logins = s ? await prisma.supplierLogin.findMany({ where: { supplierId: s.id }, orderBy: { createdAt: "asc" } }) : [];
@@ -115,6 +118,9 @@ export default async function SupplierPage({ params, searchParams }: { params: P
             <p className="w-full text-xs text-navy/65">{u("supDoorHint")}</p>
           </form>
         )}
+      </Card>}
+      {s.isPartner && s.code && statements.length > 0 && <Card title={u("st_list")}>
+        <ul className="divide-y divide-hair text-sm" data-statements>{statements.map((x) => <li key={x.no}><Link href={`/suppliers/${s.code}/statements/${x.period}`} className="flex items-center gap-3 py-1.5 hover:bg-[#F4F7FB]"><span className="font-mono font-semibold text-blue">{x.period}</span><span className="text-navy/70">{u("ptMachines", { n: x.lines.length })}</span><b className="ml-auto tabular-nums">{x.currency} {x.total.toLocaleString("en-US", { minimumFractionDigits: 2 })}</b><Tag>{u(`st_state_${x.state}`)}</Tag></Link></li>)}</ul>
       </Card>}
       {s.isPartner && s.code && mayEdit && <Card title={u("ptAccounts")}>
         <PartnerAccounts supplierCode={s.code} door={s.portalSlug ? `https://${PORTAL_DOMAIN}/${s.portalSlug}` : "/partner/login"} logins={logins.map((l) => ({ id: l.id, login: l.login, name: l.name, state: l.passwordHash ? "live" as const : l.inviteUntil && l.inviteUntil > new Date() ? "waiting" as const : "closed" as const }))}

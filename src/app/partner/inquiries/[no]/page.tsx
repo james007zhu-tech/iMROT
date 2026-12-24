@@ -56,7 +56,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
   const box = "mt-1 w-full rounded border px-3 py-2.5 text-base font-normal", lab = "block text-sm font-semibold";
   const list = open ? await currentPriceList(me.supplierId) : null;
   const cur = q.quote?.currency ?? me.supplier.currency ?? "THB";
-  const pt: Record<string, string> = Object.fromEntries(["cannot", "kw", "rpm", "frame", "bde", "bnde", "special", "noSpec", "notListed", "typeIt", "other", "freight", "freightNone", "freightShare", "total", "manualSay", "manualNote", ...REPAIR_CHOICES.map((c) => `c_${c}`)].map((k) => [k, u(`pl_${k}`)]));
+  const pt: Record<string, string> = Object.fromEntries(["cannot", "kw", "rpm", "frame", "bde", "bnde", "special", "noSpec", "notListed", "typeIt", "other", "freight", "freightNone", "freightShare", "total", "manualSay", "manualNote", "poles", "pick", "addItem", "otherItem", "remove", "useOther", ...REPAIR_CHOICES.map((c) => `c_${c}`)].map((k) => [k, u(`pl_${k}`)]));
   const priceOf = (lineNo: number) => q.quote?.lines.find((l) => l.lineNo === lineNo)?.unitPrice;
   return (
     <div className="space-y-3">
@@ -65,6 +65,8 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
       {ok && <p className="rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] p-3 text-sm font-semibold text-[#1F8A4C]">{u("ptQuoteSent")}</p>}
       {q.note && <p className="whitespace-pre-line rounded-lg border bg-white p-3 text-sm">{q.note}</p>}
 
+      {/* 网页版一页布局 (朱总 2026-12-24): the machines and the hand-over on the left, the quote on the right */}
+      <div className="space-y-3 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-4 lg:space-y-0"><div className="space-y-3">
       <section className="rounded-lg border bg-white p-3">
         <h2 className="font-semibold">{u("ptMachinesTitle", { n: q.lines.length })}</h2>
         <ul className="mt-2 divide-y divide-hair">{q.lines.map((l) => { const it = q.handover?.items.find((i) => i.assetCode === l.assetCode); return (
@@ -86,6 +88,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
           : <p className="mt-1 text-sm text-navy/70">{u("ptNoHandover")}</p>}
       </section>
 
+      </div><div className="space-y-3">
       <section className="rounded-lg border bg-white p-3">
         <h2 className="font-semibold">{u("ptQuote")}</h2>
         {q.quote && <p className="mt-1 text-sm text-navy/80">{u(q.quote.selected ? "ptQuoteAccepted" : q.quote.byPortal ? "ptQuoteYours" : "ptQuoteByDcit", { at: fmt(q.quote.at) })} · <b>{q.quote.currency} {money(q.quote.subtotal)}</b>{q.quote.leadTimeDays ? ` · ${u("ptDaysN", { n: q.quote.leadTimeDays })}` : ""}</p>}
@@ -117,6 +120,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
         <summary className="cursor-pointer font-semibold">{u("plOwnList", { v: list.version, date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(list.validFrom) })}</summary>
         <div className="mt-2 max-h-96 overflow-auto"><table className="w-full text-[13px]"><tbody>{list.items.map((i, k) => <tr key={k} className="border-t border-hair"><td className="py-1 pr-2">{i.name}</td><td className="py-1 pr-2 text-navy/70">{[i.keyValue, i.poles, i.frameSeries].filter(Boolean).join(" · ")}</td><td className="py-1 text-right tabular-nums">{money(i.price)}</td><td className="py-1 pl-2 text-navy/60">{i.unit}</td></tr>)}</tbody></table></div>
       </details>}
+      </div></div>
       {q.orders.filter((o) => o.sent).map((o) => (
         <section key={o.no} id="work" className="rounded-lg border border-blue/50 bg-white p-3">
           <h2 className="font-semibold">{u("ptWorkTitle")} <span className="font-mono">{o.no}</span></h2>

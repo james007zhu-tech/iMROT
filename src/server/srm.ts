@@ -96,14 +96,42 @@ function makeOf(a: { type: string; configuration?: unknown; model?: { code: stri
 }
 
 /**
+ * The partner every motor inquiry goes to (朱总 2026-12-24): the one the routing table names for MOTOR, else the only
+ * active partner there is. Null when there are several and none is named — then purchasing chooses, as before.
+ */
+export async function motorPartnerId(): Promise<string | null> {
+  const rule = await prisma.repairRoutingRule.findFirst({ where: { assetType: "MOTOR", supplier: { isPartner: true, active: true } }, select: { supplierId: true } });
+  if (rule?.supplierId) return rule.supplierId;
+  const ps = await prisma.supplier.findMany({ where: { isPartner: true, active: true }, select: { id: true }, take: 2 });
+  return ps.length === 1 ? ps[0].id : null;
+}
+/** Motor inquiries still waiting without a partner are given to the motor partner — so nothing we received is missing from its portal. Returns their numbers. */
+export async function sendMotorInquiriesToPartner(): Promise<string[]> {
+  const id = await motorPartnerId();
+  if (!id) return [];
+  const open = await prisma.purchaseInquiry.findMany({ where: { kind: "SUBCONTRACT", supplierId: null, status: { in: ["OPEN", "COMPARED"] }, serviceOrder: { mode: "PARTNER_REPAIR" } }, select: { id: true, no: true, serviceOrder: { select: { assets: { select: { asset: { select: { type: true } } } } } } } });
+  const mine = open.filter((q) => q.serviceOrder?.assets.length && q.serviceOrder.assets.every((l) => l.asset.type === "MOTOR"));
+  if (mine.length) await prisma.purchaseInquiry.updateMany({ where: { id: { in: mine.map((q) => q.id) }, supplierId: null }, data: { supplierId: id } });
+  const out = mine.map((q) => q.no);
+  // a motor order for partner repair that never had an inquiry written (opened by hand or by an assistant, not routed from
+  // the ERTH) gets its PRTH now — only while nothing has been quoted to the customer; one that was cancelled is not written again
+  const bare = await prisma.serviceOrder.findMany({ where: { mode: "PARTNER_REPAIR", status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, lockedAt: null, quoteSentAt: null, assets: { some: {} }, inquiries: { none: { kind: "SUBCONTRACT" } } }, select: { no: true, assets: { select: { asset: { select: { type: true } } } } } });
+  const desk = bare.length ? await prisma.employee.findFirst({ where: { active: true, role: "MD" }, orderBy: { code: "asc" }, select: { code: true } }) : null;
+  for (const o of bare) if (desk && o.assets.every((l) => l.asset.type === "MOTOR")) try { out.push((await createSubcontractInquiry({ no: o.no, actorCode: desk.code, supplierId: id })).no); } catch (e) { console.warn(`[partner] no inquiry for ${o.no}: ${(e as Error).message.slice(0, 120)}`); }
+  return out;
+}
+
+/**
  * PRTH for partner work: one line per machine, carrying only what the partner needs to quote — make, model, S/N,
  * symptom and our INTH findings. No customer name, plant, PO or contact (principle: the partner never meets the customer).
  */
 export async function createSubcontractInquiry(input: { no: string; actorCode: string; neededBy?: Date; note?: string; attachments?: AttT[]; /** the partner the inquiry is for (one partner per PRTH) */ supplierId?: string }) {
-  const partner = input.supplierId ? await prisma.supplier.findUniqueOrThrow({ where: { id: input.supplierId } }) : null;
+  let partner = input.supplierId ? await prisma.supplier.findUniqueOrThrow({ where: { id: input.supplierId } }) : null;
   if (partner && !partner.isPartner) throw new Error(`NOT_A_PARTNER:${partner.code ?? partner.name}`);
   const order = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.no }, include: { assets: { include: { asset: { include: { model: { include: { series: { include: { brand: true } } } } } } } }, inspections: { where: { draft: false }, orderBy: { inspectedAt: "desc" } } } });
   if (order.mode !== "PARTNER_REPAIR") throw new Error(`NOT_PARTNER_ORDER:${order.no}`);
+  // 朱总 2026-12-24 "确保他的门户能够收到所有我们接收的电机询价": a motor inquiry written without a partner goes to the motor partner
+  if (!partner && order.assets.length && order.assets.every((l) => l.asset.type === "MOTOR")) { const id = await motorPartnerId(); if (id) partner = await prisma.supplier.findUnique({ where: { id } }); }
   const open = await prisma.purchaseInquiry.findFirst({ where: { serviceOrderId: order.id, kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] } } });
   if (open) throw new Error(`SUBCONTRACT_INQUIRY_OPEN:${open.no}`);
   const lines = order.assets.map((l) => {

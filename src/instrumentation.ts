@@ -28,6 +28,17 @@ export async function register() {
     setTimeout(pass, 20_000);
     setInterval(pass, 3 * 60 * 1000);
   }
+  // 合作伙伴 (朱总 2026-12-24): every hour — motor inquiries without a partner go to the motor partner's portal; from the
+  // 1st last month's statement of every partner is written, a row per machine (PARTNER_AUTO=off to switch it off)
+  // (the runtime test beside the import keeps this — and sharp, deep below it — out of the edge bundle)
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.PARTNER_AUTO !== "off") {
+    const partner = async () => {
+      try { const sent = await (await import("./server/srm")).sendMotorInquiriesToPartner(); if (sent.length) console.log(`[partner] motor inquiries sent to the partner: ${sent.join(", ")}`); } catch (e) { console.error("[partner] motor inquiries failed", e); }
+      try { const st = await (await import("./server/partner-statement")).autoPartnerStatements(); if (st.length) console.log(`[partner] statements written: ${st.join(", ")}`); } catch (e) { console.error("[partner] statements failed", e); }
+    };
+    setTimeout(partner, 60_000);
+    setInterval(partner, 60 * 60 * 1000);
+  }
   if (process.env.OT_AUTO_CLOSE === "off") return;
   const { autoCloseOvertime } = await import("./server/overtime");
   const run = () => autoCloseOvertime().then((c) => { if (c.length) console.log(`[overtime] closed ${c.join(", ")}`); }).catch((e) => console.error("[overtime] auto close failed", e));

@@ -249,6 +249,10 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     for (const q of w.done) push("partnerDone", 0, q.no, `/purchasing/orders/${q.no}`, q.who);
     for (const q of w.check) push("partnerCheck", 0, q.no, q.order ? `/service-orders/${q.order}/partner` : `/purchasing/orders/${q.no}`, q.who);
   } catch (e) { console.warn(`[partner] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 月度对账 (朱总 2026-12-24): a partner's monthly statement waits for our signature, or the partner objects to it → the MD and finance
+  if (hasRole(me, "MD", "FINANCE")) try {
+    for (const st of await (await import("@/server/partner-statement")).statementsWaitingForUs()) push(st.disputedAt && !st.partnerSignedAt ? "statementDisputed" : "statementSign", 0, st.no, `/suppliers/${st.supplier.code}/statements/${st.period}`, st.supplier.name);
+  } catch (e) { console.warn(`[statement] notices: ${(e as Error).message.slice(0, 200)}`); }
   // INTH 的有效性 = 是否已生成 QTTH (开发说明 §3.5): an issued inspection report of our own repair whose order still has no quote after a day — the 维修主管 (and the MD) hear of it
   if (lead || (me as { repairLead?: boolean }).repairLead) try {
     const late = await prisma.inspection.findMany({ where: { draft: false, serviceOrder: { mode: "REPAIR", status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING"] }, lines: { none: {} } } }, select: { no: true, serviceOrder: { select: { customer: { select: { name: true, shortName: true } } } } }, take: 30 });
