@@ -56,7 +56,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
   const box = "mt-1 w-full rounded border px-3 py-2.5 text-base font-normal", lab = "block text-sm font-semibold";
   const list = open ? await currentPriceList(me.supplierId) : null;
   const cur = q.quote?.currency ?? me.supplier.currency ?? "THB";
-  const pt: Record<string, string> = Object.fromEntries(["cannot", "kw", "rpm", "frame", "bde", "bnde", "special", "noSpec", "notListed", "typeIt", "other", "freight", "freightNone", "freightShare", "total", "manualSay", "manualNote", "poles", "pick", "addItem", "otherItem", "remove", "useOther", ...REPAIR_CHOICES.map((c) => `c_${c}`)].map((k) => [k, u(`pl_${k}`)]));
+  const pt: Record<string, string> = Object.fromEntries(["cannot", "kw", "rpm", "frame", "bde", "bnde", "special", "noSpec", "notListed", "typeIt", "other", "freight", "freightNone", "freightShare", "total", "manualSay", "manualNote", "poles", "pick", "addItem", "otherItem", "done", "remove", "useOther", ...REPAIR_CHOICES.map((c) => `c_${c}`)].map((k) => [k, u(`pl_${k}`)]));
   const priceOf = (lineNo: number) => q.quote?.lines.find((l) => l.lineNo === lineNo)?.unitPrice;
   return (
     <div className="space-y-3">

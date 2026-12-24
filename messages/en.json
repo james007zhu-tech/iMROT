@@ -4033,7 +4033,7 @@
     "pl_c_fan_cover": "Replace fan cover",
     "pl_c_end_cover_de": "Replace DE end cover",
     "pl_c_end_cover_nde": "Replace NDE end cover",
-    "plQuoteNote": "For each machine choose the specification and the repair items from the menus; the prices come from your own price list, nothing to type. For anything the list does not carry choose \"Other\" and write what it is and its price. You can change it until DCiT confirms.",
+    "plQuoteNote": "For each machine choose the specification from the menus, then tick the repair items — several at once; the prices come from your own price list, nothing to type. For anything the list does not carry press \"Other\" and write what it is and its price. You can change it until DCiT confirms.",
     "plWaitsConfirm": "The quote has items priced by hand: waiting for DCiT purchasing to confirm.",
     "plOwnList": "Your price list (version {v}, from {date})",
     "err_PARTNER_NO_PRICE_LIST": "There is no price list yet: please enter a total price.",
@@ -4103,7 +4103,7 @@
     "err_REPLACE_NOT_ASKED": "This order does not replace equipment on site.",
     "err_REPLACE_TRADE_ONLY": "Only trade orders carry this.",
     "err_ASSET_SERIAL_TWICE": "The same serial number was entered twice: {detail}",
-    "pl_extraNote": "Items or sizes the price list does not carry (cleaning and drying, varnishing, balancing, shaft repair, oil seals, painting, test report, YE2 / YE3 parts): choose \"Other\" under \"Add a repair item\".",
+    "pl_extraNote": "Items or sizes the price list does not carry (cleaning and drying, varnishing, balancing, shaft repair, oil seals, painting, test report, YE2 / YE3 parts): press \"Other\" under \"Add repair items\".",
     "cmTitle": "Customer map",
     "cmTabMap": "Customer map",
     "cmTabOps": "Business overview",
@@ -4354,7 +4354,7 @@
     "err_ASSET_STATUS_BLOCKS_ACCEPTANCE": "The machine cannot be accepted in its present status — check it on the machine page.",
     "pl_poles": "Poles",
     "pl_pick": "— choose —",
-    "pl_addItem": "Add a repair item",
+    "pl_addItem": "Add repair items (tick several)",
     "pl_otherItem": "Other (an item or size not in the price list)",
     "pl_remove": "Remove",
     "pl_useOther": "Not in the price list — remove it and use \"Other\"",
@@ -4404,7 +4404,8 @@
     "err_STATEMENT_UNPRICED": "A machine has no price yet; settle the price and write the statement again before signing.",
     "err_STATEMENT_NOTE": "Please say what is wrong.",
     "err_STATEMENT_IS_DISPUTED": "The partner objects; check it and write the statement again first.",
-    "err_STATEMENT_PERIOD": "The month is not written correctly."
+    "err_STATEMENT_PERIOD": "The month is not written correctly.",
+    "pl_done": "Done"
   },
   "role": {
     "MD": "MD Managing Director",

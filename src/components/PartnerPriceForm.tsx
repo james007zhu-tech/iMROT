@@ -97,12 +97,23 @@ export function PartnerPriceForm({ lines, list, saved, freightSaved, cur, t }: {
                   <input name={`op${i}_${k}`} inputMode="decimal" value={o.price} onChange={(e) => up(i, (x) => ({ ...x, others: x.others.map((y, z) => (z === k ? { ...y, price: e.target.value } : y)) }))} placeholder={t.typeIt} className="w-28 rounded border px-2 py-1.5 text-right text-base" />
                   <button type="button" aria-label={t.remove} onClick={() => up(i, (x) => ({ ...x, others: x.others.filter((_, z) => z !== k) }))} className="h-8 w-8 shrink-0 rounded border text-navy/70">×</button>
                 </li>))}
+              {/* 朱总 2026-12-24 "下拉菜单做到可以多选，一次勾选多个维修项目": the menu stays open while items are ticked */}
               <li className="px-2.5 py-2">
-                <select value="" data-add-item onChange={(e) => { const v = e.target.value; if (v === "other") up(i, (x) => ({ ...x, others: [...x.others.slice(0, -1), { label: "", price: "" }, { label: "", price: "" }] })); else if (v) up(i, (x) => ({ ...x, ticks: { ...x.ticks, [v]: true } })); }} className="w-full rounded border bg-white px-2.5 py-2 text-base font-semibold text-blue">
-                  <option value="">＋ {t.addItem}</option>
-                  {REPAIR_CHOICES.filter((ch) => !s.ticks[ch]).map((ch) => { const p = c.rows[ch]; return <option key={ch} value={ch} disabled={p?.price == null}>{t[`c_${ch}`]}{p?.price != null ? ` · ${p.key} · ${money(p.price)}` : ` · ${t[p?.why === "NO_SPEC" ? "noSpec" : "notListed"]}`}</option>; })}
-                  <option value="other">{t.otherItem}</option>
-                </select>
+                <details className="group" data-add-item>
+                  <summary className="flex cursor-pointer list-none items-center justify-between rounded border bg-white px-2.5 py-2 text-base font-semibold text-blue [&::-webkit-details-marker]:hidden"><span>＋ {t.addItem}{chosen.length + shown.length ? ` · ${chosen.length + shown.length}` : ""}</span><span className="text-navy/60 group-open:rotate-180">⌄</span></summary>
+                  <div className="mt-1 rounded border bg-white shadow-sm" data-item-menu>
+                    {REPAIR_CHOICES.map((ch) => { const p = c.rows[ch], off = p?.price == null; return (
+                      <label key={ch} className={`flex items-center gap-2.5 border-b border-hair px-2.5 py-2 text-sm ${off ? "text-navy/45" : "cursor-pointer hover:bg-[#F4F7FB]"}`} data-choice={ch}>
+                        <input type="checkbox" className="h-5 w-5 shrink-0" checked={!!s.ticks[ch] && !off} disabled={off} onChange={(e) => up(i, (x) => ({ ...x, ticks: { ...x.ticks, [ch]: e.target.checked } }))} />
+                        <span className="min-w-0 flex-1">{t[`c_${ch}`]}{p?.key ? <span className="ml-1 text-xs text-navy/60">{p.key}</span> : null}</span>
+                        <span className="whitespace-nowrap tabular-nums">{off ? <span className="text-xs">{t[p?.why === "NO_SPEC" ? "noSpec" : "notListed"]}</span> : money(p!.price!)}</span>
+                      </label>); })}
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                      <button type="button" data-add-other onClick={() => up(i, (x) => ({ ...x, others: [...x.others.slice(0, -1), { label: "", price: "" }, { label: "", price: "" }] }))} className="rounded border px-3 py-1.5 text-sm font-semibold text-blue">＋ {t.otherItem}</button>
+                      <button type="button" data-menu-done onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")} className="rounded bg-navy px-4 py-1.5 text-sm font-semibold text-white">{t.done}</button>
+                    </div>
+                  </div>
+                </details>
               </li>
             </ul>
             <input type="hidden" name={`no${i}`} value={shown.length} />

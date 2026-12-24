@@ -4033,7 +4033,7 @@
     "pl_c_fan_cover": "换风罩",
     "pl_c_end_cover_de": "换前端盖",
     "pl_c_end_cover_nde": "换后端盖",
-    "plQuoteNote": "每台设备从下拉菜单里选规格和维修项目，价格按贵司价目表自动算出，不用填数字；价目表没有的，选「其它」写明内容和价格。DCiT 确认之前可以修改。",
+    "plQuoteNote": "每台设备从下拉菜单里选规格，再一次勾选多个维修项目，价格按贵司价目表自动算出，不用填数字；价目表没有的，点「其它」写明内容和价格。DCiT 确认之前可以修改。",
     "plWaitsConfirm": "报价里有手填的项目，等 DCiT 采购确认。",
     "plOwnList": "贵司价目表（第 {v} 版，{date} 起）",
     "err_PARTNER_NO_PRICE_LIST": "还没有价目表，请直接填总价。",
@@ -4103,7 +4103,7 @@
     "err_REPLACE_NOT_ASKED": "这张单没有选「替换现场设备」。",
     "err_REPLACE_TRADE_ONLY": "只有贸易单有这一项。",
     "err_ASSET_SERIAL_TWICE": "同一个序列号填了两次：{detail}",
-    "pl_extraNote": "价目表里没有的项目或规格（如清洗烘干、浸漆、动平衡、轴修复、油封、喷漆、测试报告，YE2 / YE3 系列的配件），在「添加维修项目」里选「其它」补充。",
+    "pl_extraNote": "价目表里没有的项目或规格（如清洗烘干、浸漆、动平衡、轴修复、油封、喷漆、测试报告，YE2 / YE3 系列的配件），在「添加维修项目」里点「其它」补充。",
     "cmTitle": "客户地图",
     "cmTabMap": "客户地图",
     "cmTabOps": "经营概览",
@@ -4354,7 +4354,7 @@
     "err_ASSET_STATUS_BLOCKS_ACCEPTANCE": "设备现在的状态不能验收，请先在设备页查看它的状态。",
     "pl_poles": "极数",
     "pl_pick": "— 请选 —",
-    "pl_addItem": "添加维修项目",
+    "pl_addItem": "添加维修项目（可多选）",
     "pl_otherItem": "其它（价目表里没有的项目或规格）",
     "pl_remove": "去掉",
     "pl_useOther": "价目表无此规格，请去掉，改用「其它」",
@@ -4404,7 +4404,8 @@
     "err_STATEMENT_UNPRICED": "有设备还没有价格（待核价），核对好价格、重出对账单后才能签字。",
     "err_STATEMENT_NOTE": "请写明哪里不对。",
     "err_STATEMENT_IS_DISPUTED": "对方有异议，请先核对、重出对账单。",
-    "err_STATEMENT_PERIOD": "月份写法不对。"
+    "err_STATEMENT_PERIOD": "月份写法不对。",
+    "pl_done": "选好了"
   },
   "role": {
     "MD": "MD 董事总经理",
