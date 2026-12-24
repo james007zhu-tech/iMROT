@@ -4358,9 +4358,9 @@
     "pl_otherItem": "Other (an item or size not in the price list)",
     "pl_remove": "Remove",
     "pl_useOther": "Not in the price list — remove it and use \"Other\"",
-    "ptAsking": "Inquiries to handle",
+    "ptAsking": "Inquiries",
     "ptOrders": "Orders",
-    "ptNoOrders": "No orders yet.",
+    "ptNoOrders": "No orders in progress.",
     "ptOrdWork": "In repair {done}/{n}",
     "ptOrdDone": "Finished, waiting for DCiT to collect",
     "ptOrdBack": "Collected by DCiT",
@@ -4405,7 +4405,10 @@
     "err_STATEMENT_NOTE": "Please say what is wrong.",
     "err_STATEMENT_IS_DISPUTED": "The partner objects; check it and write the statement again first.",
     "err_STATEMENT_PERIOD": "The month is not written correctly.",
-    "pl_done": "Done"
+    "pl_done": "Done",
+    "ptOpenOrders": "Orders in progress",
+    "ptDelivered": "Delivered orders (history)",
+    "ptNoDelivered": "No delivered orders yet."
   },
   "role": {
     "MD": "MD Managing Director",

@@ -10,8 +10,8 @@ const TONE: Record<string, string> = { TO_CONFIRM: "bg-[#FFF1DD] text-[#8A4B00]"
 
 /**
  * The partner's home — one page (朱总 2026-12-24: "画面极简，网页版一页布局，可以看到：询价处理，历史订单；不超过两层菜单"):
- * on the left the inquiries that wait for the partner (confirm receipt, quote), on the right its orders (in repair, finished,
- * collected) and the monthly statements. One tap opens a paper; there is no third level.
+ * three columns — the inquiries (not yet ordered), the orders in hand, the orders handed back to DCiT (with the monthly
+ * statements) — each headed by its count and its amount. One tap opens a paper; there is no third level.
  */
 export default async function PartnerHome() {
   const me = await currentPartner();
@@ -24,6 +24,9 @@ export default async function PartnerHome() {
   const work = (r: (typeof rows)[number]) => { const ms = r.orders.filter((o) => o.sent).flatMap((o) => o.machines); return { n: ms.length, done: ms.filter((m) => m.done || m.back).length, redo: ms.some((m) => m.check === "REDO"), back: ms.length > 0 && ms.every((m) => m.back) }; };
   const rank = (r: (typeof rows)[number]) => { const w = work(r); return w.redo ? 0 : w.n && w.done < w.n ? 1 : w.back ? 3 : 2; };
   orders.sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
+  // three columns: asked, in the partner's hands, handed back to DCiT; each headed by how many and how much (the partner's own quotes)
+  const open = orders.filter((r) => !work(r).back), delivered = orders.filter((r) => work(r).back);
+  const sum = (l: readonly (typeof rows)[number][]) => l.reduce((n, r) => n + (r.quote?.subtotal ?? 0), 0), cur = rows.find((r) => r.quote)?.quote?.currency ?? "THB";
   const toSign = statements.filter((s) => !s.partnerSignedAt);
   async function out() { "use server"; await signOutPartner(); redirect("/portal/door"); }
   const ask = (r: (typeof rows)[number]) => (
@@ -46,14 +49,16 @@ export default async function PartnerHome() {
         <form action={out}><button className="whitespace-nowrap text-sm text-blue">{t("signOut")}</button></form>
       </div>
       {toSign.map((s) => <Link key={s.no} href={`/partner/statements/${s.period}`} className="block rounded-lg border border-[#E8A34A] bg-[#FFFAF2] p-3 text-sm font-semibold text-[#7A4300]" data-statement-due={s.period}>{u(s.state === "DISPUTED" ? "st_dueDisputed" : "st_due", { period: s.period, n: s.lines.length, amount: `${s.currency} ${money(s.total)}` })} →</Link>)}
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <section data-col="asking" className="min-w-0"><h2 className="mb-2 font-bold text-navy">{u("ptAsking")} <span className="ml-1 text-sm font-normal text-navy/60">{asking.length}</span></h2>
-          <ul className="space-y-2">{asking.map(ask)}{asking.length === 0 && <li className="rounded-xl border bg-white p-4 text-sm text-navy/70">{u("ptNothingWaiting")}</li>}</ul></section>
-        <section data-col="orders" className="min-w-0"><h2 className="mb-2 font-bold text-navy">{u("ptOrders")} <span className="ml-1 text-sm font-normal text-navy/60">{orders.length}</span></h2>
-          <ul className="space-y-2">{orders.map(order)}{orders.length === 0 && <li className="rounded-xl border bg-white p-4 text-sm text-navy/70">{u("ptNoOrders")}</li>}</ul>
-          {statements.length > 0 && <div className="mt-3 rounded-xl border bg-white p-3" data-statements><div className="text-sm font-semibold">{u("st_list")}</div>
-            <ul className="mt-1 divide-y divide-hair text-sm">{statements.map((s) => <li key={s.no}><Link href={`/partner/statements/${s.period}`} className="flex flex-wrap items-center justify-between gap-x-2 py-1.5"><span className="font-mono">{s.period}</span><span className="text-navy/70">{u("ptMachines", { n: s.lines.length })}</span><b className="tabular-nums">{s.currency} {money(s.total)}</b><span className="text-xs">{u(`st_state_${s.state}`)}</span></Link></li>)}</ul></div>}
-        </section>
+      {/* 朱总 2026-12-24 "要分3栏：询价单，进行中订单，已交付订单（历史订单）；每一栏头上有两个数，一个是数量，一个是金额" */}
+      <div className="grid gap-4 lg:grid-cols-3 lg:items-start">
+        {([["asking", u("ptAsking"), asking, ask, u("ptNothingWaiting")], ["open", u("ptOpenOrders"), open, order, u("ptNoOrders")], ["delivered", u("ptDelivered"), delivered, order, u("ptNoDelivered")]] as const).map(([key, title, list, row, none]) => (
+          <section key={key} data-col={key} className="min-w-0">
+            <div className="mb-2 flex items-end justify-between gap-2 border-b-2 border-navy/20 pb-1.5"><h2 className="font-bold text-navy">{title}</h2>
+              <div className="flex items-baseline gap-3 whitespace-nowrap"><span data-col-count className="text-lg font-bold tabular-nums text-navy">{list.length}</span><span data-col-amount className="text-sm font-semibold tabular-nums text-navy/75">{cur} {money(sum(list))}</span></div></div>
+            <ul className="space-y-2">{list.map(row)}{list.length === 0 && <li className="rounded-xl border bg-white p-4 text-sm text-navy/70">{none}</li>}</ul>
+            {key === "delivered" && statements.length > 0 && <div className="mt-3 rounded-xl border bg-white p-3" data-statements><div className="text-sm font-semibold">{u("st_list")}</div>
+              <ul className="mt-1 divide-y divide-hair text-sm">{statements.map((s) => <li key={s.no}><Link href={`/partner/statements/${s.period}`} className="flex flex-wrap items-center justify-between gap-x-2 py-1.5"><span className="font-mono">{s.period}</span><span className="text-navy/70">{u("ptMachines", { n: s.lines.length })}</span><b className="tabular-nums">{s.currency} {money(s.total)}</b><span className="text-xs">{u(`st_state_${s.state}`)}</span></Link></li>)}</ul></div>}
+          </section>))}
       </div>
     </div>
   );

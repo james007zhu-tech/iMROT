@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "DCiT Partner" };
 export default async function PartnerLayout({ children }: { children: React.ReactNode }) {
   if (doorShutHere((await headers()).get("host"))) return <div className="mx-auto max-w-xl p-6"><p className="rounded-lg border bg-white p-5 text-sm text-navy/80" data-door-shut>{(await getTranslations("ui"))("doorGone")}</p></div>;
   return (
-    <div className="mx-auto min-h-screen max-w-2xl lg:max-w-6xl">
+    <div className="mx-auto min-h-screen max-w-2xl lg:max-w-[1440px]">
       <header className="sticky top-0 z-10 flex print:hidden items-center justify-between bg-navy px-4 py-3 text-white">
         <Link href="/partner" className="font-bold">DCiT · Partner</Link>
         <LanguageSwitcher />

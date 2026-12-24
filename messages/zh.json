@@ -4358,9 +4358,9 @@
     "pl_otherItem": "其它（价目表里没有的项目或规格）",
     "pl_remove": "去掉",
     "pl_useOther": "价目表无此规格，请去掉，改用「其它」",
-    "ptAsking": "询价处理",
+    "ptAsking": "询价单",
     "ptOrders": "历史订单",
-    "ptNoOrders": "还没有订单。",
+    "ptNoOrders": "没有进行中的订单。",
     "ptOrdWork": "维修中 {done}/{n}",
     "ptOrdDone": "已完成，等 DCiT 来取",
     "ptOrdBack": "DCiT 已取回",
@@ -4405,7 +4405,10 @@
     "err_STATEMENT_NOTE": "请写明哪里不对。",
     "err_STATEMENT_IS_DISPUTED": "对方有异议，请先核对、重出对账单。",
     "err_STATEMENT_PERIOD": "月份写法不对。",
-    "pl_done": "选好了"
+    "pl_done": "选好了",
+    "ptOpenOrders": "进行中订单",
+    "ptDelivered": "已交付订单（历史订单）",
+    "ptNoDelivered": "还没有已交付的订单。"
   },
   "role": {
     "MD": "MD 董事总经理",
