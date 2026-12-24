@@ -35,3 +35,8 @@
 {$PORTAL_ADDRESS:customer.ducheng-industrial.com} {
 	import app
 }
+# 门户改造 (朱总 2026-12-22, AGENTS rule 105): one domain, a door per company — portal.ducheng-industrial.com/<code>.
+# The old customer. name stays served until PORTAL_ONLY=on; the application then shows a notice there, no redirect.
+{$DOOR_ADDRESS:portal.ducheng-industrial.com} {
+	import app
+}
