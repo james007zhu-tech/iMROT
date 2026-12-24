@@ -1077,7 +1077,7 @@
     "addSupplierQuote": "添加供应商报价",
     "saveSupplierQuote": "保存供应商报价",
     "supplierQuoteNote": "只填供应商报出的行的不含税单价，留空表示未报",
-    "quoteNo": "报价单号",
+    "quoteNo": "供应商报价单号",
     "quoteDate": "报价日期",
     "validUntil": "有效期至",
     "vatRateDec": "VAT 税率（小数）",
@@ -4408,7 +4408,12 @@
     "pl_done": "选好了",
     "ptOpenOrders": "进行中订单",
     "ptDelivered": "已交付订单（历史订单）",
-    "ptNoDelivered": "还没有已交付的订单。"
+    "ptNoDelivered": "还没有已交付的订单。",
+    "newPartAddBrand": "新增品牌…",
+    "newPartBrandName": "新品牌名称",
+    "orderQuoteNo": "报价单号（QTTH）",
+    "err_BRAND_NEEDS_NAME": "请写品牌名称。",
+    "newPartBin": "库位（可不填）"
   },
   "role": {
     "MD": "MD 董事总经理",

@@ -8,6 +8,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
+/** the brand menu's "add a brand" choice (朱总 2026-12-24) */
+const NEW = "__new";
 export interface PartOption { sku: string; vendorPartNo?: string | null; name: string; nameLocal?: string | null; unit?: string | null; onHand?: number; own?: boolean }
 
 export function PartDropdown({ formId, parts, sku, name, local, unit, vendor, labels }: {
@@ -19,7 +21,7 @@ export function PartDropdown({ formId, parts, sku, name, local, unit, vendor, la
   const tt = useTranslations("ui");
   // 原地新建料号 (朱总 2026-11-15): a part that is not in the list is made right here and filled into the row
   const [made, setMade] = useState<PartOption[]>([]);
-  const [draft, setDraft] = useState<{ brand: string; vendor: string; name: string; busy?: boolean; err?: string } | null>(null);
+  const [draft, setDraft] = useState<{ brand: string; newBrand?: string; vendor: string; name: string; bin?: string; busy?: boolean; err?: string } | null>(null);
   const [brands, setBrands] = useState<{ code: string; name: string }[] | null>(null);
   async function startNew() {
     if (!at) return;
@@ -33,8 +35,9 @@ export function PartDropdown({ formId, parts, sku, name, local, unit, vendor, la
   async function create() {
     if (!draft || draft.busy) return;
     if (!draft.vendor.trim() || !draft.name.trim()) { setDraft({ ...draft, err: tt("newPartNeeds") }); return; }
+    if (draft.brand === NEW && !(draft.newBrand ?? "").trim()) { setDraft({ ...draft, err: tt("err_BRAND_NEEDS_NAME") }); return; }
     setDraft({ ...draft, busy: true, err: undefined });
-    const r = await fetch("/api/parts-quick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brandCode: draft.brand, vendorPartNo: draft.vendor, name: draft.name }) }).then((x) => x.json()).catch(() => null);
+    const r = await fetch("/api/parts-quick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(draft.brand === NEW ? { brandName: draft.newBrand ?? "" } : { brandCode: draft.brand }), vendorPartNo: draft.vendor, name: draft.name, binLocation: draft.bin ?? "" }) }).then((x) => x.json()).catch(() => null);
     if (!r?.sku) { setDraft({ ...draft, busy: false, err: tt("newPartFailed") }); return; }
     setMade((m) => [...m, r]); setDraft(null); pick(r);
   }
@@ -87,11 +90,16 @@ export function PartDropdown({ formId, parts, sku, name, local, unit, vendor, la
       {draft && <div className="space-y-2 rounded-lg border border-blue/40 bg-[#F4F8FD] p-2" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }}>
         <div className="text-[13px] font-semibold text-navy">{tt("newPartHere")}</div>
         <label className="block text-xs text-navy/70">{tt("newPartBrand")}
-          <select value={draft.brand} onChange={(e) => setDraft({ ...draft, brand: e.target.value })} className="mt-0.5 block min-h-10 w-full rounded-lg border border-navy/25 bg-white px-2 text-sm"><option value="">{tt("newPartNoBrand")}</option>{(brands ?? []).map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></label>
+          <select value={draft.brand} onChange={(e) => setDraft({ ...draft, brand: e.target.value })} className="mt-0.5 block min-h-10 w-full rounded-lg border border-navy/25 bg-white px-2 text-sm"><option value="">{tt("newPartNoBrand")}</option><option value={NEW}>＋ {tt("newPartAddBrand")}</option>{(brands ?? []).map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></label>
+        {draft.brand === NEW && <label className="block text-xs text-navy/70">{tt("newPartBrandName")} *
+          <input autoFocus value={draft.newBrand ?? ""} onChange={(e) => setDraft({ ...draft, newBrand: e.target.value })} data-new-brand className="mt-0.5 block min-h-10 w-full rounded-lg border border-navy/25 bg-white px-2 text-sm" /></label>}
         <label className="block text-xs text-navy/70">{tt("newPartVendorNo")} *
           <input value={draft.vendor} onChange={(e) => setDraft({ ...draft, vendor: e.target.value })} className="mt-0.5 block min-h-10 w-full rounded-lg border border-navy/25 bg-white px-2 font-mono text-sm" /></label>
         <label className="block text-xs text-navy/70">{tt("newPartName")} *
           <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="mt-0.5 block min-h-10 w-full rounded-lg border border-navy/25 bg-white px-2 text-sm" /></label>
+        {/* 朱总 2026-12-24 "库位在这个页面要可以填写": the shelf place is written here, not afterwards in the stock list */}
+        <label className="block text-xs text-navy/70">{tt("newPartBin")}
+          <input value={draft.bin ?? ""} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} data-new-bin placeholder="A01" className="mt-0.5 block min-h-10 w-full rounded-lg border border-navy/25 bg-white px-2 font-mono text-sm uppercase" /></label>
         {draft.err && <p className="text-xs font-semibold text-alert-ink">{draft.err}</p>}
         <div className="flex justify-end gap-2"><button type="button" onClick={() => setDraft(null)} className="min-h-10 rounded-lg border border-navy/25 bg-white px-3 text-sm">{tt("newPartCancel")}</button><button type="button" onClick={create} disabled={draft.busy} className="min-h-10 rounded-lg bg-blue px-3 text-sm font-semibold text-white disabled:opacity-50">{draft.busy ? "…" : tt("newPartCreate")}</button></div>
       </div>}

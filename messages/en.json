@@ -1077,7 +1077,7 @@
     "addSupplierQuote": "Add a supplier quote",
     "saveSupplierQuote": "Save quote",
     "supplierQuoteNote": "Enter the ex-VAT unit price only for lines the supplier quoted; blank = not quoted",
-    "quoteNo": "Quote no.",
+    "quoteNo": "Supplier quote no.",
     "quoteDate": "Quote date",
     "validUntil": "Valid until",
     "vatRateDec": "VAT rate (decimal)",
@@ -4408,7 +4408,12 @@
     "pl_done": "Done",
     "ptOpenOrders": "Orders in progress",
     "ptDelivered": "Delivered orders (history)",
-    "ptNoDelivered": "No delivered orders yet."
+    "ptNoDelivered": "No delivered orders yet.",
+    "newPartAddBrand": "Add a brand…",
+    "newPartBrandName": "New brand name",
+    "orderQuoteNo": "Quote no. (QTTH)",
+    "err_BRAND_NEEDS_NAME": "Please write the brand name.",
+    "newPartBin": "Bin location (optional)"
   },
   "role": {
     "MD": "MD Managing Director",

@@ -113,6 +113,8 @@ async function main() {
     longer++;
   }
   console.log(`backfill: ${longer} registered address(es) completed with sub-district, district and province`);
+  // 朱总 2026-12-24 "infineon 是常用的，要把这些常用的都加进去": the makers of the parts bought every week, where the library lacks them
+  console.log(`backfill: ${await (await import("../../src/server/brands")).addCommonBrands()} common part brand(s) added`);
 }
 
 async function freeSlug(base: string, taken: (s: string) => Promise<number>) {
