@@ -2,7 +2,7 @@
  * Report generation: a registered document number → the DCiT Word template it belongs to → field values from the
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
-import { branchOrHead, taxBranch, taxBranchEn } from "@/lib/tax-branch";
+import { branchOrHead, taxBranch } from "@/lib/tax-branch";
 import { videoNote } from "@/lib/work-gate";
 import { customerWhtRate } from "@/lib/wht";
 import { deliverTo, descWithSku, leadCell, leadTerms, refLines, withCustomerDoc, withPartNo } from "@/lib/quote-lead";
@@ -409,7 +409,8 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const wht = settled || !whtRate ? 0 : round2(subtotal * whtRate);
       const lf = tiLines(lines);
       return { template: "21", values: { ...common, ISSUE_DATE: d(iv.issuedAt), DUE_DATE: d(iv.dueAt ?? addDays(iv.issuedAt, c.paymentTermDays)), TAX_INVOICE_NO: iv.taxInvoice?.no ?? "—", REFERENCE: [o!.no, o!.customerRef ? `PO ${o!.customerRef}` : "", ...refLines(ivRef)].filter(Boolean).join("\n"),
-        BILL_TO: c.name, BILL_BRANCH: [o!.plant?.name, taxBranchEn(branchOrHead(iv.taxInvoice?.buyerBranch ?? c.branchCode))].filter(Boolean).join(", "), BILL_ADDRESS: c.billingAddress ?? c.addressEn ?? c.addressLocal ?? "", CUSTOMER_TAX_ID: c.taxId ?? "", ATTN: "Accounts Payable",
+        // the buyer exactly as on the tax invoice (a customer's accounts department, 2026-12-24): Thai name, English name, address, tax ID, branch — no Attn
+        CUSTOMER_NAME_TH: c.nameLocal ?? c.name, CUSTOMER_NAME_EN: c.nameLocal ? c.name : "", CUSTOMER_ADDRESS: c.billingAddress ?? c.addressLocal ?? c.addressEn ?? "", CUSTOMER_TAX_ID: iv.taxInvoice?.buyerTaxId ?? c.taxId ?? "", CUSTOMER_BRANCH: taxBranch(branchOrHead(iv.taxInvoice?.buyerBranch ?? c.branchCode)),
         L_NO: lf.L_NO, L_DESC: lines.map((l) => l.descriptionEn ?? l.description ?? l.descriptionLocal ?? ""), L_QTY: lf.L_QTY, L_PRICE: lf.L_PRICE, L_AMOUNT: lf.L_AMOUNT,
         SUBTOTAL: money(subtotal), VAT_LABEL: pctLabel(vatRate), VAT_AMOUNT: money(vat), INVOICE_TOTAL: money(total), SETTLED_TO_DATE: money(settled), WHT_LABEL: wht ? `${pctLabel(whtRate)} on ${money(subtotal)}` : "",
         // the 50 ทวิ certificate is asked for only where tax is withheld (not on a sale of goods)
@@ -422,7 +423,7 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const c = o!.customer; const e = doc.entity;
       const before = rc.invoice.receipts.filter((r) => !r.voidedAt && r.receivedAt <= rc.receivedAt && r.id !== rc.id).reduce((s, r) => s + Number(r.settledAmount), 0);
       const outstanding = round2(Number(rc.invoice.amountDue) - before - Number(rc.settledAmount));
-      return { template: "22", values: { ...common, PAYER_NAME_TH: c.nameLocal ?? c.name, PAYER_NAME_EN: c.nameLocal ? c.name : "", PAYER_BRANCH: taxBranch(branchOrHead(rc.invoice.taxInvoice?.buyerBranch ?? c.branchCode)), PAYER_TAX_ID: c.taxId ?? "",
+      return { template: "22", values: { ...common, PAYER_NAME_TH: c.nameLocal ?? c.name, PAYER_NAME_EN: c.nameLocal ? c.name : "", PAYER_ADDRESS: c.billingAddress ?? c.addressLocal ?? c.addressEn ?? "", PAYER_BRANCH: taxBranch(branchOrHead(rc.invoice.taxInvoice?.buyerBranch ?? c.branchCode)), PAYER_TAX_ID: rc.invoice.taxInvoice?.buyerTaxId ?? c.taxId ?? "",
         RECEIVED_ON: d(rc.receivedAt), METHOD: rc.bankRef ? "Bank transfer  โอนเงิน" : "Cash  เงินสด", BANK_REF: rc.bankRef ?? "", TAX_INVOICE_NO: rc.taxInvoiceNo ?? rc.invoice.taxInvoice?.no ?? "—", INVOICE_NO: rc.invoice.no, CURRENCY: rc.currency,
         TI_TOTAL: money(rc.invoice.taxInvoice?.total ?? rc.invoice.amountDue), CASH_RECEIVED: money(rc.cashAmount), WHT_LABEL: Number(rc.whtAmount) ? pctLabel(Number(rc.whtAmount) / Number(rc.invoice.taxInvoice?.subtotal ?? rc.invoice.amountDue)) : "", WHT_CERT: rc.whtCertRef ? `certificate ${rc.whtCertRef}` : "", WHT_AMOUNT: money(rc.whtAmount), SETTLED: money(rc.settledAmount), OUTSTANDING: money(Math.max(0, outstanding)),
         CASH_WORDS_TH: thaiAmount(Number(rc.cashAmount), rc.currency), CASH_WORDS_EN: englishAmount(Number(rc.cashAmount), rc.currency), RECEIVED_BY: doc.createdBy.name, AUTHORISED_BY: e.signatoryName ?? "" } };
