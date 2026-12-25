@@ -70,6 +70,45 @@ export function summarize(all: AssetFact[], q: DashFilter) {
   };
 }
 export type Summary = ReturnType<typeof summarize>;
+
+/**
+ * 看比例用饼图，看对比用柱状图 (朱总 2026-12-25: "不要一种图形走到底，要用最合适的。例如按品牌分布，那肯定用饼图").
+ * The dimensions that split the whole — plant, category, maker, lifecycle, voltage — are read as shares.
+ * A share chart keeps its own filter off (`facet`), so choosing a slice marks it among the others instead of leaving a
+ * one-slice pie; the biggest parts are named, "not recorded" stays its own grey slice and the tail is folded into one
+ * "other" (`shares`); and a colour belongs to the part, not to its rank in the present view (`slotsOf`), so narrowing
+ * the board does not repaint the parts that remain.
+ */
+export const FACETS = { plant: (f: AssetFact) => f.plant, cat: (f: AssetFact) => f.cat, brand: (f: AssetFact) => f.brand, stage: (f: AssetFact) => f.stage as string, volt: (f: AssetFact) => f.volt } as const;
+export type FacetKey = keyof typeof FACETS;
+export const facet = (all: AssetFact[], q: DashFilter, key: FacetKey): Row[] => tally(all.filter((f) => matches(f, { ...q, [key]: undefined })), FACETS[key]);
+export const OTHER = "__other";
+export type Part = Row & { share: number; from: number; to: number };
+/** The parts of one whole in drawing order: named parts largest first (at most `top`), then "not recorded" (key "-"), then the folded tail. `from`/`to` are fractions of the turn. */
+export function shares(rows: Row[], top = 7): Part[] {
+  const total = rows.reduce((s, r) => s + r.n, 0);
+  if (!total) return [];
+  const named = rows.filter((r) => r.key !== "-"), none = rows.find((r) => r.key === "-"), tail = named.slice(top);
+  const list = [...named.slice(0, top), ...(none ? [none] : []), ...(tail.length ? [{ key: OTHER, n: tail.reduce((s, r) => s + r.n, 0), kw: tail.reduce((s, r) => s + r.kw, 0) }] : [])];
+  let at = 0;
+  return list.map((r) => { const share = r.n / total, part = { ...r, share, from: at, to: at + share }; at += share; return part; });
+}
+/** Which colour slot each shown part wears: its place in the whole ledger's ranking if that is one of the `slots`, else the first slot nobody shown is using. "-" and the tail get none (grey). */
+export function slotsOf(ranking: Row[], shown: string[], slots = 8): Map<string, number> {
+  const home = new Map(ranking.filter((r) => r.key !== "-").slice(0, slots).map((r, i) => [r.key, i]));
+  const out = new Map<string, number>(), named = shown.filter((k) => k !== "-" && k !== OTHER);
+  for (const k of named) if (home.has(k)) out.set(k, home.get(k)!);
+  const free = Array.from({ length: slots }, (_, i) => i).filter((i) => ![...out.values()].includes(i));
+  for (const k of named) if (!out.has(k) && free.length) out.set(k, free.shift()!);
+  return out;
+}
+/** A ring segment between two fractions of the turn (0 = twelve o'clock, clockwise), as an SVG path. A whole ring is drawn as two halves. */
+export function ringPath(cx: number, cy: number, r0: number, r1: number, from: number, to: number): string {
+  if (to - from >= 0.9999) return ringPath(cx, cy, r0, r1, from, from + 0.5) + " " + ringPath(cx, cy, r0, r1, from + 0.5, from + 1);
+  const pt = (r: number, t: number) => { const a = 2 * Math.PI * t - Math.PI / 2; return `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`; };
+  const big = to - from > 0.5 ? 1 : 0;
+  return `M${pt(r1, from)} A${r1} ${r1} 0 ${big} 1 ${pt(r1, to)} L${pt(r0, to)} A${r0} ${r0} 0 ${big} 0 ${pt(r0, from)} Z`;
+}
 /** The address of the board (or of the list) with one filter set, changed or taken off. */
 export function withFilter(base: string, q: DashFilter, patch: DashFilter): string {
   const next: Record<string, string> = {};

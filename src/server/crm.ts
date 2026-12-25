@@ -150,6 +150,55 @@ export async function addPlantFor(input: { actorCode: string; code: string; name
   return p;
 }
 
+/**
+ * 分厂整理 (朱总 2026-12-25: "P1～P4 分别对应一分厂到四分厂；P5 为摩胎部，整合其他的什么摩太事业部之类的混乱说法；P6 为炼胶车间；
+ * P7 动力分厂；P8 为后整理车间"). Plants typed in at intake pile up under invented names and codes; this writes the
+ * customer's whole plant list as it should be, in one transaction. Every plant of the new list says which present
+ * plant(s) it comes `from` (by present code): the first one's record is kept and re-coded / renamed, the machines,
+ * contacts, orders and delivery notes of the others move into it and those emptied duplicates are removed; a plant
+ * with no `from` is new. **Every present plant must be accounted for** — one left out is refused, never dropped or
+ * silently overwritten. MD only. Audited `PLANT_LAYOUT_SET` with the list before and after and what moved.
+ */
+export async function arrangePlants(input: { actorCode: string; customerCode: string; plants: { code: string; name: string; from?: string[] }[] }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD")) throw new Error("NO_PERMISSION");
+  const c = await prisma.customer.findUnique({ where: { code: input.customerCode }, include: { plants: { include: { _count: { select: { assets: true, contacts: true, serviceOrders: true } } } } } });
+  if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${input.customerCode}`);
+  const want = input.plants.map((p) => ({ code: p.code.trim().toUpperCase(), name: p.name.trim().replace(/\s+/g, " "), from: (p.from ?? []).map((x) => x.trim().toUpperCase()) }));
+  const bad = want.find((p) => !p.code || !p.name); if (bad) throw new Error(`INVALID_INPUT:plant ${bad.code || bad.name}`);
+  const twice = (xs: string[]) => xs.find((x, i) => xs.indexOf(x) !== i);
+  const dupCode = twice(want.map((p) => p.code)), dupName = twice(want.map((p) => p.name.toLowerCase())), dupFrom = twice(want.flatMap((p) => p.from));
+  if (dupCode || dupName) throw new Error(`PLANT_EXISTS:${dupCode ?? dupName}`);
+  if (dupFrom) throw new Error(`PLANT_USED_TWICE:${dupFrom}`);
+  const now = new Map(c.plants.map((p) => [p.code.toUpperCase(), p]));
+  const unknown = want.flatMap((p) => p.from).find((x) => !now.has(x)); if (unknown) throw new Error(`PLANT_NOT_FOUND:${unknown}`);
+  const left = [...now.keys()].filter((code) => !want.some((p) => p.from.includes(code)));
+  if (left.length) throw new Error(`PLANT_LEFT_OUT:${left.sort().join(", ")}`);
+  const before = c.plants.map((p) => ({ code: p.code, name: p.name, assets: p._count.assets, contacts: p._count.contacts, orders: p._count.serviceOrders })).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
+  const moved: { from: string; into: string; assets: number; contacts: number; orders: number; deliveryNotes: number }[] = [];
+  await prisma.$transaction(async (tx) => {
+    const keep = new Map<string, string>(); // new code → the record that carries it
+    for (const p of want) {
+      const [first, ...rest] = p.from.map((x) => now.get(x)!);
+      for (const r of rest) {
+        const [assets, contacts, orders, deliveryNotes] = [await tx.asset.updateMany({ where: { plantId: r.id }, data: { plantId: first.id } }), await tx.contact.updateMany({ where: { plantId: r.id }, data: { plantId: first.id } }),
+          await tx.serviceOrder.updateMany({ where: { plantId: r.id }, data: { plantId: first.id } }), await tx.deliveryNote.updateMany({ where: { plantId: r.id }, data: { plantId: first.id } })];
+        moved.push({ from: `${r.code} ${r.name}`, into: `${p.code} ${p.name}`, assets: assets.count, contacts: contacts.count, orders: orders.count, deliveryNotes: deliveryNotes.count });
+        await tx.plant.delete({ where: { id: r.id } });
+      }
+      if (first) { keep.set(p.code, first.id); await tx.plant.update({ where: { id: first.id }, data: { code: `~${first.id}` } }); } // out of the way first: P5 and P7 may be swapping codes
+    }
+    for (const p of want) {
+      const id = keep.get(p.code);
+      if (id) await tx.plant.update({ where: { id }, data: { code: p.code, name: p.name } });
+      else await tx.plant.create({ data: { customerId: c.id, code: p.code, name: p.name } });
+    }
+    const after = (await tx.plant.findMany({ where: { customerId: c.id }, include: { _count: { select: { assets: true } } } })).map((p) => ({ code: p.code, name: p.name, assets: p._count.assets })).sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }));
+    await audit(actor.id, "PLANT_LAYOUT_SET", c.code, { before, after, moved }, tx);
+  }, { timeout: 60_000 });
+  return { moved, plants: await prisma.plant.findMany({ where: { customerId: c.id }, select: { code: true, name: true, _count: { select: { assets: true } } }, orderBy: { code: "asc" } }) };
+}
+
 export async function addPlant(customerCode: string, p: z.input<typeof Plant>) {
   const c = await prisma.customer.findUniqueOrThrow({ where: { code: customerCode } });
   return prisma.plant.create({ data: { customerId: c.id, ...Plant.parse(p) } });
