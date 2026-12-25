@@ -24,8 +24,8 @@ async function main() {
   const mkCustomer = (name: string) => prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }), entityId: entity.id, name, taxId: `0105${Math.floor(Math.random() * 1e9).toString().padStart(9, "0")}`, branchCode: "00000", paymentTermDays: 30 } }));
   const c = await mkCustomer(`Probe Replace ${stamp} Co., Ltd.`), other = await mkCustomer(`Probe Other ${stamp} Co., Ltd.`);
   const plant = await prisma.plant.create({ data: { customerId: c.id, code: "P1", name: "Mixing" } as never });
-  const drive = await prisma.part.create({ data: { sku: `RP-VFD-${stamp}`, vendorPartNo: `VFD-${stamp}`, name: `Probe inverter ${stamp}`, lastCost: 10000 } });
-  const fuse = await prisma.part.create({ data: { sku: `RP-FUSE-${stamp}`, vendorPartNo: `FUSE-${stamp}`, name: `Probe fuse ${stamp}`, lastCost: 100 } });
+  const drive = await prisma.part.create({ data: { binLocation: "T-01", sku: `RP-VFD-${stamp}`, vendorPartNo: `VFD-${stamp}`, name: `Probe inverter ${stamp}`, lastCost: 10000 } });
+  const fuse = await prisma.part.create({ data: { binLocation: "T-01", sku: `RP-FUSE-${stamp}`, vendorPartNo: `FUSE-${stamp}`, name: `Probe fuse ${stamp}`, lastCost: 100 } });
   await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: drive.sku, qty: 5, unitCost: 10000 }, { partSku: fuse.sku, qty: 10, unitCost: 100 }] });
   const quote = (no: string, lines: { sku: string; description: string; qty: number; cost: number }[]) => setQuoteLines({ serviceOrderNo: no, actorCode: md.code, lines: lines.map((l) => ({ partSku: l.sku, description: l.description, qty: l.qty, unit: "pcs", unitPrice: l.cost * 1.5, unitCost: l.cost })) });
   const toQuotePending = async (_no: string) => undefined;

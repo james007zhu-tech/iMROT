@@ -3,7 +3,7 @@
  * is audited. Invented parts only.   npx tsx scripts/dev/probe-bin.ts
  */
 import { prisma } from "../../src/lib/db";
-import { createPart, setPartBin } from "../../src/server/scm";
+import { createPart, recordMovement, recordStockDoc, setPartBin } from "../../src/server/scm";
 
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(`BIN FAIL: ${m}`); console.log("  ok  " + m); };
 const refused = async (run: () => Promise<unknown>) => { try { await run(); return ""; } catch (e) { return (e as Error).message.split(":")[0]; } };
@@ -25,6 +25,18 @@ async function main() {
   assert((await prisma.auditLog.count({ where: { action: "PART_BIN_SET", target: a.sku } })) === 1, "没变化的保存不重复记");
   await setPartBin({ sku: a.sku, actorCode: pur.code, binLocation: "" });
   assert((await prisma.part.findUniqueOrThrow({ where: { id: a.id } })).binLocation === null, "清空 = 没有库位");
+  // 朱总 2026-12-25 "在入库时也要必须填库位"
+  const msg = async (run: () => Promise<unknown>) => { try { await run(); return ""; } catch (e) { return (e as Error).message; } };
+  const no = await msg(() => recordStockDoc({ actorCode: pur.code, direction: "IN", lines: [{ partSku: a.sku, qty: 2 }, { partSku: b.sku, qty: 1 }] }));
+  assert(no === `BIN_REQUIRED:${a.sku}` && (await prisma.stockMovement.count({ where: { partId: { in: [a.id, b.id] } } })) === 0, "入库：没有库位的料号不填库位就不让入（点名是哪个料号），整张单都不写；已有库位的那行不用再填");
+  const doc = await recordStockDoc({ actorCode: eng.code, direction: "IN", lines: [{ partSku: a.sku, qty: 2, bin: " c-07 " }, { partSku: b.sku, qty: 1 }] });
+  assert(doc.no.startsWith("IB") && (await prisma.part.findUniqueOrThrow({ where: { id: a.id } })).binLocation === "C-07" && (await prisma.part.findUniqueOrThrow({ where: { id: b.id } })).binLocation === "B-10-1", "入库时填的库位成了料号的库位；没填的那行保持原库位");
+  assert((await prisma.auditLog.findFirst({ where: { action: "PART_BIN_SET", target: a.sku }, orderBy: { at: "desc" } }))?.detail && ((await prisma.auditLog.findFirst({ where: { action: "PART_BIN_SET", target: a.sku }, orderBy: { at: "desc" } }))!.detail as { by?: string }).by === doc.no, "入库改的库位记审计，写明是哪张入库单");
+  await recordMovement({ actorCode: pur.code, direction: "IN", partSku: b.sku, qty: 1, bin: "b-11" });
+  assert((await prisma.part.findUniqueOrThrow({ where: { id: b.id } })).binLocation === "B-11", "已有库位的料号，入库时填了别的库位：按这次填的改");
+  await prisma.part.update({ where: { id: a.id }, data: { binLocation: null } });
+  const asset = await prisma.asset.findFirstOrThrow();
+  assert((await msg(() => recordStockDoc({ actorCode: pur.code, direction: "OUT", assetCode: asset.code, lines: [{ partSku: a.sku, qty: 1 }] }))) === "", "出库不要求库位");
   console.log("BIN PASSED");
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => prisma.$disconnect());

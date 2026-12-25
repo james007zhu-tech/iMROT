@@ -33,8 +33,8 @@ async function main() {
   const stamp = Date.now().toString().slice(-6);
   const cTax = taxId(`010556${stamp}`), sTax = taxId(`010557${stamp}`), nTax = taxId(`010558${stamp}`);
   const customer = await prisma.$transaction(async (tx) => { const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }); return tx.customer.create({ data: { code, entityId: entity.id, name: `Intake Tyre ${stamp} Co., Ltd.`, nameLocal: `บริษัท อินเทค ไทร์ ${stamp} จำกัด`, taxId: cTax, branchCode: "00000", paymentTermDays: 30 } }); });
-  const b = await prisma.part.create({ data: { sku: `SIE-CU-${stamp}`, vendorPartNo: `6SL3244-0BB13-${stamp}`, name: "CU240E-2 PN", nameLocal: "ชุดควบคุม CU240E-2 PN", lastCost: 9000 } });
-  const c = await prisma.part.create({ data: { sku: `SIE-OP-${stamp}`, vendorPartNo: `6SL3255-0AA00-${stamp}`, name: "IOP-2 operator panel", nameLocal: "แผงควบคุม IOP-2", lastCost: 4000 } });
+  const b = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-CU-${stamp}`, vendorPartNo: `6SL3244-0BB13-${stamp}`, name: "CU240E-2 PN", nameLocal: "ชุดควบคุม CU240E-2 PN", lastCost: 9000 } });
+  const c = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-OP-${stamp}`, vendorPartNo: `6SL3255-0AA00-${stamp}`, name: "IOP-2 operator panel", nameLocal: "แผงควบคุม IOP-2", lastCost: 4000 } });
   const sup = await createSupplier({ actorCode: md.code, name: `Siam Drive Supply ${stamp} Co., Ltd.`, taxId: sTax, address: "Bangkok" });
 
   console.log("1. 供应商报价 → the PRTH it answers, line by line");

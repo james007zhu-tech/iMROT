@@ -35,8 +35,8 @@ async function main() {
     const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id });
     return tx.customer.create({ data: { code, entityId: entity.id, name: `PT Sinar Probe ${stamp}`, addressEn: "Jl. Industri 7, Jakarta, Indonesia", paymentTermDays: 0 } });
   });
-  const a = await prisma.part.create({ data: { sku: `SIE-G120X-${stamp}`, vendorPartNo: "6SL3210-1PE23-8UL0", name: "SINAMICS G120 PM240-2 18.5 kW", lastCost: 900 } });
-  const b = await prisma.part.create({ data: { sku: `SIE-CU240X-${stamp}`, vendorPartNo: "6SL3244-0BB13-1PA1", name: "CU240E-2 PN", lastCost: 270 } });
+  const a = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-G120X-${stamp}`, vendorPartNo: "6SL3210-1PE23-8UL0", name: "SINAMICS G120 PM240-2 18.5 kW", lastCost: 900 } });
+  const b = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-CU240X-${stamp}`, vendorPartNo: "6SL3244-0BB13-1PA1", name: "CU240E-2 PN", lastCost: 270 } });
   const terms = { currency: "USD", incoterm: "FOB", place: "Laem Chabang", destCountry: "Indonesia", destPort: "Jakarta", shipMode: "SEA", paymentTerms: "T/T, balance before shipment", paymentDays: 30, advancePct: 30 };
 
   console.log("1. order with trade terms, HS code and origin on the inquiry lines");

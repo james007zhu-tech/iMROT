@@ -22,7 +22,7 @@ async function main() {
   const stamp = Date.now().toString().slice(-6);
   const ath = `ATH9999${stamp}`;
   const c = await prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }), entityId: entity.id, name: `Probe Group ${stamp} Co., Ltd.`, taxId: `01055${Date.now().toString().slice(-8)}`, branchCode: "00000", paymentTermDays: 30 } }));
-  const mk = (k: string, name: string, th: string, cost: number) => prisma.part.create({ data: { sku: `PG-${k}-${stamp}`, vendorPartNo: `PG-${k}-${stamp}`, name, nameLocal: th, lastCost: cost } });
+  const mk = (k: string, name: string, th: string, cost: number) => prisma.part.create({ data: { binLocation: "T-01", sku: `PG-${k}-${stamp}`, vendorPartNo: `PG-${k}-${stamp}`, name, nameLocal: th, lastCost: cost } });
   const bearing = await mk("BRG", "Bearing replacement", "เปลี่ยนตลับลูกปืน", 600);
   const coil = await mk("COIL", "Coil rewinding", "พันขดลวดใหม่", 1500);
   const fan = await mk("FAN", "Fan blade replacement", "เปลี่ยนใบพัด", 200);

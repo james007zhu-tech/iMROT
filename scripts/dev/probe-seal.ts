@@ -48,7 +48,7 @@ async function main() {
 
   console.log("3. 什么时候能带签章");
   const c = await prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }), entityId: entity.id, name: `Probe Seal ${stamp} Co., Ltd.`, taxId: `01055${Date.now().toString().slice(-8)}`, branchCode: "00000", paymentTermDays: 30 } }));
-  const part = await prisma.part.create({ data: { sku: `PS-${stamp}`, vendorPartNo: `PS-${stamp}`, name: "Sample drive", nameLocal: "ไดรฟ์ตัวอย่าง", lastCost: 1000 } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `PS-${stamp}`, vendorPartNo: `PS-${stamp}`, name: "Sample drive", nameLocal: "ไดรฟ์ตัวอย่าง", lastCost: 1000 } });
   const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: c.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] });
   const qt = await prisma.document.findFirstOrThrow({ where: { serviceOrderId: o.id, type: "QT" } });
   assert((await sealState(o.no)).ok === false && ((await sealState(o.no)) as { reason: string }).reason === "SEAL_NO_LINES", "还没有报价行：不能带签章");
@@ -104,7 +104,7 @@ async function main() {
   assert(again.made && again.rev === 4, "撤销之后再导出：是新的一版，不会把撤销的那份再发出去");
   console.log("7. 询价单 PRTH：不用等批准，默认带签名和章；取消了的不带");
   {
-    const part = await prisma.part.create({ data: { sku: `SEAL-RFQ-${Date.now().toString().slice(-6)}`, vendorPartNo: `RFQ-${Date.now().toString().slice(-6)}`, name: "Probe RFQ part", lastCost: 10 } });
+    const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `SEAL-RFQ-${Date.now().toString().slice(-6)}`, vendorPartNo: `RFQ-${Date.now().toString().slice(-6)}`, name: "Probe RFQ part", lastCost: 10 } });
     const { createInquiry } = await import("../../src/server/purchasing");
     const pr = await createInquiry({ actorCode: md.code, lines: [{ partSku: part.sku, description: part.name, qty: 2 }] } as never);
     const st = await sealState(pr.no);

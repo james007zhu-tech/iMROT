@@ -47,7 +47,7 @@ const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return
 
   // the part is created only now, when the goods are bought for this order; two of the three arrive
   const oem = `6SL3210-1PE21-${stamp}`;
-  const part = await prisma.part.create({ data: { sku: `SIE-${oem}`, vendorPartNo: oem, name: "SINAMICS PM240-2", lastCost: 30000 } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-${oem}`, vendorPartNo: oem, name: "SINAMICS PM240-2", lastCost: 30000 } });
   for (const p of await prisma.purchaseOrder.findMany({ where: { serviceOrderId: o.id } })) await prisma.purchaseOrder.update({ where: { id: p.id }, data: { status: "CANCELLED" } });
   const po = await createPurchaseOrder({ actorCode: md.code, supplierId: supplier.id, serviceOrderNo: o.no, lines: [{ vendorPartNo: oem, description: "PM240-2", qty: 3, unit: "pcs", unitPrice: 30000 }] });
   await receivePurchaseOrder({ poNo: po.no, actorCode: md.code, received: [{ lineNo: 1, qty: 2 }] });

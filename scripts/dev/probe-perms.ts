@@ -36,7 +36,7 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
   try {
     const customer = await prisma.$transaction(async (tx) => { const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }); return tx.customer.create({ data: { code, entityId: entity.id, name: `TEST Perm Customer ${tag}`, taxId: "0105566666666", branchCode: "00000", paymentTermDays: 30 } }); });
     const model = await prisma.model.findFirstOrThrow();
-    const part = await prisma.part.create({ data: { sku: `GEN-TEST-PERM-${tag}`, vendorPartNo: `TEST-PERM-${tag}`, name: "TEST perm fan" } });
+    const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `GEN-TEST-PERM-${tag}`, vendorPartNo: `TEST-PERM-${tag}`, name: "TEST perm fan" } });
     await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: part.sku, qty: 5, unitCost: 6543.21 }] });
     const vfd = await onboardAsset({ createdByEmployeeCode: md.code, type: "VFD", serialNumber: `TESTPERM-${tag}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
     check("2026-12-02 whoever works with ERTH and INTH works with every customer: Sales and engineers are not split by customer; HR and PUR work with none", (await prisma.customer.count({ where: { AND: [{ id: customer.id }, await ownCustomers(sales)] } })) === 1 && (await prisma.customer.count({ where: await ownCustomers(hr) })) === 0 && (await prisma.customer.count({ where: await ownCustomers(wh) })) === 0);

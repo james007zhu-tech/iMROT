@@ -4413,7 +4413,9 @@
     "newPartBrandName": "新品牌名称",
     "orderQuoteNo": "报价单号（QTTH）",
     "err_BRAND_NEEDS_NAME": "请写品牌名称。",
-    "newPartBin": "库位（可不填）"
+    "newPartBin": "库位（可不填）",
+    "binNeeded": "入库必须填库位",
+    "err_BIN_REQUIRED": "入库必须填库位，这些还没有库位：{detail}"
   },
   "role": {
     "MD": "MD 董事总经理",

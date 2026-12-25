@@ -24,9 +24,9 @@ async function main() {
   });
   const model = await prisma.model.findFirstOrThrow();
   const vfd = await onboardAsset({ createdByEmployeeCode: admin.code, type: "VFD", serialNumber: `NEED-${stamp}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
-  const inStock = await prisma.part.create({ data: { sku: `PRB-FAN-${stamp}`, vendorPartNo: "FAN-24V", name: "Cooling fan 24 V", lastCost: 1800 } });
+  const inStock = await prisma.part.create({ data: { binLocation: "T-01", sku: `PRB-FAN-${stamp}`, vendorPartNo: "FAN-24V", name: "Cooling fan 24 V", lastCost: 1800 } });
   await recordStockDoc({ actorCode: admin.code, direction: "IN", lines: [{ partSku: inStock.sku, qty: 3, unitCost: 1800 }], supplierRef: "opening" });
-  const shortPart = await prisma.part.create({ data: { sku: `PRB-IGBT-${stamp}`, vendorPartNo: "FF450R", name: "IGBT module", lastCost: 12000 } }); // nothing on hand
+  const shortPart = await prisma.part.create({ data: { binLocation: "T-01", sku: `PRB-IGBT-${stamp}`, vendorPartNo: "FF450R", name: "IGBT module", lastCost: 12000 } }); // nothing on hand
 
   const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "F30001 overcurrent" });
 

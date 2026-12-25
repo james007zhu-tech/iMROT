@@ -14,7 +14,7 @@ const msg = (p: Promise<unknown>) => p.then(() => "ok", (e) => String(e.message)
   const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
   const tag = Date.now().toString().slice(-6);
   const customer = await prisma.customer.findFirstOrThrow({ orderBy: { code: "asc" } });
-  const part = await prisma.part.create({ data: { sku: `GEN-TEST-FIFO-${tag}`, vendorPartNo: `TEST-FIFO-${tag}`, name: "TEST fifo fan" } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `GEN-TEST-FIFO-${tag}`, vendorPartNo: `TEST-FIFO-${tag}`, name: "TEST fifo fan" } });
   const val = async () => (await fifoOf([part.id])).get(part.id)!;
   const today = localIso(new Date())!.slice(0, 10);
   const stockBefore = (await simpleBalance(md.entityId, today, { includeTest: true })).assets.stock;

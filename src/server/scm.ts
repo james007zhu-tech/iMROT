@@ -17,6 +17,8 @@ const Line = z.object({
   batch: z.string().optional(),
   unitCost: z.number().optional(),
   oldPartDisposition: z.string().optional(),
+  /** 库位: where the part is put on the shelf (IN only). It becomes the part's place; a part that already has one may leave it out. */
+  bin: z.string().optional(),
 });
 
 export const StockDocInput = z.object({
@@ -122,6 +124,14 @@ export async function recordStockDoc(input: z.input<typeof StockDocInput>, opts:
     if (over.length) throw new Error(`RETURN_OVER:${over.join("; ")}`);
     for (const l of d.lines) l.unitCost = undefined; // a return carries no price of its own: it goes back at what the issue cost
   }
+  // 朱总 2026-12-25 "在入库时也要必须填库位": nothing goes into the store without a place on the shelf — the line says it, or
+  // the part already has one. Checked before anything is written; a place given on the line becomes the part's place.
+  const place = new Map<string, string>();
+  if (d.direction === "IN") {
+    for (const l of d.lines) { const b = cleanBin(l.bin); if (b) place.set(found.get(l.partSku.trim())!.id, b); }
+    const none = [...new Set(d.lines.map((l) => found.get(l.partSku.trim())!).filter((p) => !place.has(p.id) && !p.binLocation).map((p) => p.sku))];
+    if (none.length) throw new Error(`BIN_REQUIRED:${none.join("; ")}`);
+  }
   // nothing leaves the store that is not in it (trial finding 2026-11-14)
   // 一个库存数 (需求清单 v3 P0-07): stock is what came in minus what went out, counted over every warehouse — the
   // same figure on the list, the part page, the stock form and the delivery note. An issue is taken from the warehouse
@@ -153,6 +163,11 @@ export async function recordStockDoc(input: z.input<typeof StockDocInput>, opts:
         include: { part: true },
       }));
       if (d.direction === "IN" && l.unitCost != null) await tx.part.update({ where: { id: part.id }, data: { lastCost: l.unitCost, lastCostCurrency: d.costCurrency ?? "THB" } });
+      if (d.direction === "IN" && place.has(part.id) && place.get(part.id) !== part.binLocation) {
+        await tx.part.update({ where: { id: part.id }, data: { binLocation: place.get(part.id) } });
+        await tx.auditLog.create({ data: { actorId: actor.id, action: "PART_BIN_SET", target: part.sku, detail: { from: part.binLocation, to: place.get(part.id), by: no } } });
+        part.binLocation = place.get(part.id)!;
+      }
       if (d.direction === "OUT" && asset) {
         await tx.assetEvent.create({
           data: { assetId: asset.id, type: "PART_REPLACED", actorId: actor.id, serviceOrderId: order?.id, sourceDocNo: no, occurredAt: d.movedAt,
@@ -241,12 +256,13 @@ export const MovementInput = z.object({
   unitCost: z.number().optional(),
   costCurrency: z.string().optional(),
   movedAt: z.coerce.date().optional(),
+  bin: z.string().optional(),
 });
 
 /** Single-SKU shortcut (part page, API): a one-line stock document. */
 export async function recordMovement(input: z.input<typeof MovementInput>) {
   const d = MovementInput.parse(input);
-  const r = await recordStockDoc({ actorCode: d.actorCode, direction: d.direction, warehouse: d.warehouse, assetCode: d.assetCode, serviceOrderNo: d.serviceOrderNo, costCurrency: d.costCurrency, movedAt: d.movedAt, lines: [{ partSku: d.partSku, qty: d.qty, batch: d.batch, unitCost: d.unitCost, oldPartDisposition: d.oldPartDisposition }] });
+  const r = await recordStockDoc({ actorCode: d.actorCode, direction: d.direction, warehouse: d.warehouse, assetCode: d.assetCode, serviceOrderNo: d.serviceOrderNo, costCurrency: d.costCurrency, movedAt: d.movedAt, lines: [{ partSku: d.partSku, qty: d.qty, batch: d.batch, bin: d.bin, unitCost: d.unitCost, oldPartDisposition: d.oldPartDisposition }] });
   return r.lines[0];
 }
 

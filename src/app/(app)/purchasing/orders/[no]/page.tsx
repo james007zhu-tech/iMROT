@@ -64,7 +64,7 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
     "use server";
     await guarded(async () => {
       const me = await currentEmployee();
-      const received = lines.map((l, i) => ({ lineNo: l.lineNo, qty: Number(str(f, `r${i}`) ?? 0), batch: str(f, `b${i}`) })).filter((r) => r.qty > 0);
+      const received = lines.map((l, i) => ({ lineNo: l.lineNo, qty: Number(str(f, `r${i}`) ?? 0), batch: str(f, `b${i}`), bin: str(f, `l${i}`) })).filter((r) => r.qty > 0);
       const newParts = lines.map((l, i) => ({ lineNo: l.lineNo, brandCode: str(f, `nb${i}`), vendorPartNo: str(f, `nv${i}`) ?? "", name: str(f, `nn${i}`) ?? "" })).filter((x) => x.vendorPartNo || x.name);
       const confirmedLines = lines.filter((_, i) => f.get(`sk${i}`) === "on").map((l) => l.lineNo);
       const r = await receivePurchaseOrder({ poNo: no, actorCode: me.code, newParts, confirmedLines, supplierRef: str(f, "supplierRef"), movedAt: str(f, "movedAt") ? new Date(str(f, "movedAt")!) : undefined, received, attachments: JSON.parse(String(f.get("attachments") || "[]")) });
@@ -176,7 +176,7 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
               <Field label={u("supplierDocNo")}><input name="supplierRef" defaultValue={po.supplierRef ?? ""} className={`${inputCls} font-mono`} /></Field>
               <Field label={u("receivedOn")}><input name="movedAt" type="date" defaultValue={today} className={inputCls} /></Field>
             </Grid>
-            <Table head={["#", t("description"), u("outstanding"), u("receiveNow"), u("batch")]}>
+            <Table head={["#", t("description"), u("outstanding"), u("receiveNow"), `${u("binLabel")} *`, u("batch")]}>
               {lines.map((l, i) => { const due = l.qty - l.receivedQty; const lacks = !known[i] && due > 0; return <tr key={l.lineNo} className={lacks ? "bg-[#FFF4E5]" : ""}><td>{l.lineNo}</td>
                 <td>{l.description}
                   {bySku[i] && <div className="font-mono text-xs text-navy/60">{bySku[i]!.sku}</div>}
@@ -189,7 +189,7 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
                       <label className="text-xs text-navy/70">{u("newPartName")} *<input name={`nn${i}`} defaultValue={l.description} className={inputCls} /></label>
                     </div>
                   </div>}
-                </td><td>{due}</td><td><input name={`r${i}`} type="number" step="0.001" max={due} defaultValue={due > 0 ? due : ""} disabled={due <= 0} className={inputCls} /></td><td><input name={`b${i}`} className={inputCls} /></td></tr>; })}
+                </td><td>{due}</td><td><input name={`r${i}`} type="number" step="0.001" max={due} defaultValue={due > 0 ? due : ""} disabled={due <= 0} className={inputCls} /></td>{/* 朱总 2026-12-25 "在入库时也要必须填库位": where it is put — the part's place is offered, a part without one must be given one (the server refuses the receipt and names the lines; not `required` here, since a line may be left for a later delivery) */}<td><input name={`l${i}`} disabled={due <= 0} defaultValue={(bySku[i] ?? guessed[i])?.binLocation ?? ""} placeholder="A01" data-receive-bin className={`${inputCls} w-24 font-mono uppercase`} /></td><td><input name={`b${i}`} className={inputCls} /></td></tr>; })}
             </Table>
             <p className="text-xs text-navy/70">{u("receiveNote")}</p>
             <div className="mt-2 text-right"><button className={btnPrimary}>{u("saveReceipt")}</button></div>

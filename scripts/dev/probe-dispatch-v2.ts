@@ -22,7 +22,7 @@ async function main() {
   const mk = (role: string) => prisma.employee.create({ data: { code: `ETH15${tag.slice(-3)}${String(++n).padStart(2, "0")}`, name: `TEST d2 ${role}`, role: role as never, entityId: entity.id, joinedAt: new Date("2030-01-01") } });
   const sales = await mk("SALES"), pur = await mk("PURCHASING");
   const customer = await prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id }), entityId: entity.id, name: `TEST d2 ${tag}`, taxId: `01055${Math.random().toString().slice(2, 10)}`, branchCode: "00000", paymentTermDays: 30, salesId: sales.id } }));
-  const part = await prisma.part.create({ data: { sku: `TEST-D2-${tag}`, vendorPartNo: `D2-${tag}`, name: "TEST d2 bolt", lastCost: 40 } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `TEST-D2-${tag}`, vendorPartNo: `D2-${tag}`, name: "TEST d2 bolt", lastCost: 40 } });
 
   console.log("第 11 条 报价成本必填");
   const o = await createServiceOrder({ createdByEmployeeCode: sales.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, qty: 2, unit: "pcs" }] } as never);

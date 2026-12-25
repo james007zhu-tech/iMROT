@@ -29,11 +29,11 @@ async function main() {
     const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id });
     return tx.customer.create({ data: { code, entityId: entity.id, name: `Trade Probe ${stamp} Co.`, taxId: `01055${Date.now().toString().slice(-8)}`, branchCode: "00000", paymentTermDays: 30 } });
   });
-  const a = await prisma.part.create({ data: { sku: `SIE-G120-${stamp}`, vendorPartNo: "6SL3210-1PE23-8UL0", name: "SINAMICS G120 PM240-2 18.5 kW", nameLocal: "อินเวอร์เตอร์ G120 18.5 kW", lastCost: 30000 } });
-  const b = await prisma.part.create({ data: { sku: `SIE-CU240-${stamp}`, vendorPartNo: "6SL3244-0BB13-1PA1", name: "CU240E-2 PN", nameLocal: "ชุดควบคุม CU240E-2 PN", lastCost: 9000 } });
+  const a = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-G120-${stamp}`, vendorPartNo: "6SL3210-1PE23-8UL0", name: "SINAMICS G120 PM240-2 18.5 kW", nameLocal: "อินเวอร์เตอร์ G120 18.5 kW", lastCost: 30000 } });
+  const b = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-CU240-${stamp}`, vendorPartNo: "6SL3244-0BB13-1PA1", name: "CU240E-2 PN", nameLocal: "ชุดควบคุม CU240E-2 PN", lastCost: 9000 } });
   await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: a.sku, qty: 10, unitCost: 30000 }] });
 
-  const cable = await prisma.part.create({ data: { sku: `GEN-CABLE-${stamp}`, vendorPartNo: `CABLE-${stamp}`, name: "Shielded motor cable 4×10 mm²", unit: "m" } });
+  const cable = await prisma.part.create({ data: { binLocation: "T-01", sku: `GEN-CABLE-${stamp}`, vendorPartNo: `CABLE-${stamp}`, name: "Shielded motor cable 4×10 mm²", unit: "m" } });
   console.log("1. trade order: customer + SKU lines, no ATH; shortages raise a PRTH");
   // 转采购必须有料号 (朱总 2026-11-15): a goods line without a part number raises nothing; the order says which line
   const bare = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: b.sku, qty: 1, unit: "pcs" }, { description: "Unlisted terminal block", qty: 5, unit: "pcs" }] });

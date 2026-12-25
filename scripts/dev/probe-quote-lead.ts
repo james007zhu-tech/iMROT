@@ -16,8 +16,8 @@ async function main() {
   const md = await prisma.employee.findFirstOrThrow({ where: { role: "MD", active: true }, orderBy: { code: "asc" } });
   const stamp = Date.now().toString().slice(-7);
   const c = await prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: md.entityId }), entityId: md.entityId, name: `Probe Lead ${stamp} Co., Ltd.`, nameLocal: `บริษัท โพรบ ลีด ${stamp} จำกัด`, branchCode: "00000", paymentTermDays: 30 } }));
-  const motor = await prisma.part.create({ data: { sku: `YE2-132S2-${stamp}`, vendorPartNo: `YE2-132S2-${stamp}`, name: "Motor rewinding", lastCost: 3000 } });
-  const seal = await prisma.part.create({ data: { sku: `NOK-${stamp}`, vendorPartNo: `AE-${stamp}`, name: "Shaft seal 40×62×8", lastCost: 50 } });
+  const motor = await prisma.part.create({ data: { binLocation: "T-01", sku: `YE2-132S2-${stamp}`, vendorPartNo: `YE2-132S2-${stamp}`, name: "Motor rewinding", lastCost: 3000 } });
+  const seal = await prisma.part.create({ data: { binLocation: "T-01", sku: `NOK-${stamp}`, vendorPartNo: `AE-${stamp}`, name: "Shaft seal 40×62×8", lastCost: 50 } });
   const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: motor.sku, qty: 1, unit: "set" }, { sku: seal.sku, qty: 2, unit: "pcs" }] });
   const rewind = `电机重绕 / Motor rewinding\n${motor.sku}*7.5kW (2极 / 2-pole)\nCUST-0057 · ATH99990013`;
   const lines = [{ partSku: motor.sku, description: rewind, qty: 1, unit: "set", unitPrice: 4710, unitCost: 3000, leadDays: 12 }, { partSku: seal.sku, description: "Shaft seal 40×62×8", qty: 2, unit: "pcs", unitPrice: 95, unitCost: 50, leadDays: null }];

@@ -34,7 +34,7 @@ async function main() {
     const code = await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: entity.id });
     return tx.customer.create({ data: { code, entityId: entity.id, name: `Project Probe ${stamp} Co.`, taxId: `01055${Date.now().toString().slice(-8)}`, branchCode: "00000", paymentTermDays: 30 } });
   });
-  const vfd = await prisma.part.create({ data: { sku: `SIE-G120P-${stamp}`, vendorPartNo: "6SL3210-1PE27-5UL0", name: "SINAMICS G120 PM240-2 37 kW", nameLocal: "อินเวอร์เตอร์ G120 37 kW", lastCost: 60000 } });
+  const vfd = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-G120P-${stamp}`, vendorPartNo: "6SL3210-1PE27-5UL0", name: "SINAMICS G120 PM240-2 37 kW", nameLocal: "อินเวอร์เตอร์ G120 37 kW", lastCost: 60000 } });
 
   console.log("1. project order: customer, name, scope — no ATH; nine milestones 30/60/10");
   await refused(() => createServiceOrder({ createdByEmployeeCode: md.code, customerId: customer.id, mode: "AUTOMATION_PROJECT", project: { name: " " } }), /PROJECT_NAME_REQUIRED/, "a project needs a name");
@@ -43,7 +43,7 @@ async function main() {
   assert(ms0.length === 9 && ms0.map((m) => Number(m.payPct ?? 0)).join() === "0.3,0,0,0,0,0.6,0,0.1,0", "nine milestones, 30 % / 60 % / 10 %");
 
   console.log("2. plan: BOM shortage → PRTH; the split must add up to 100 %");
-  const cabPart = await prisma.part.create({ data: { sku: `RIT-VX25-${stamp}`, vendorPartNo: `VX25-${stamp}`, name: "Rittal VX25 cabinet 1200×2000×600", unit: "set" } });
+  const cabPart = await prisma.part.create({ data: { binLocation: "T-01", sku: `RIT-VX25-${stamp}`, vendorPartNo: `VX25-${stamp}`, name: "Rittal VX25 cabinet 1200×2000×600", unit: "set" } });
   const plan = { no: o.no, actorCode: md.code, solution: "3 × G120 37 kW in a Rittal VX25 cabinet, PROFINET to the existing S7-1500", deliverables: [{ name: "Drive cabinet +A1", qty: 1 }],
     bom: [{ sku: vfd.sku, description: vfd.name, qty: 3, unit: "pcs" }, { sku: cabPart.sku, description: "Rittal VX25 cabinet 1200×2000×600", qty: 1, unit: "set" }],
     labour: [{ description: "Electrical design", hours: 40, costPerHour: 600 }, { description: "Assembly and programming", hours: 80, costPerHour: 500 }, { description: "Site commissioning", hours: 40, costPerHour: 700 }] };

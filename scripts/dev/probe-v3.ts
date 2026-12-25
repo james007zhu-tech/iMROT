@@ -26,7 +26,7 @@ async function main() {
   const [c1, c2] = [await mk(`TEST v3 A ${tag}`), await mk(`TEST v3 B ${tag}`)];
 
   // ── P0-06
-  const part = await prisma.part.create({ data: { sku: `TEST-V3-${tag}`, vendorPartNo: `V3MAKER-${tag}`, name: "TEST v3 fan", lastCost: 100 } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `TEST-V3-${tag}`, vendorPartNo: `V3MAKER-${tag}`, name: "TEST v3 fan", lastCost: 100 } });
   const sup = await createSupplier({ actorCode: md.code, name: `TEST v3 Supplier ${tag}` });
   const po = await createPurchaseOrder({ actorCode: md.code, supplierId: sup.id, vatRate: 0.07, lines: [{ vendorPartNo: part.vendorPartNo!, description: "TEST v3 fan", qty: 2, unitPrice: 100 }] });
   await prisma.purchaseOrder.update({ where: { id: po.id }, data: { lines: (po.lines as { partSku?: string }[]).map((l) => ({ ...l, partSku: undefined })) as never } }); // as an old POTH: no SKU on the line
@@ -36,7 +36,7 @@ async function main() {
   check("P0-06 confirmed, it is received under that SKU", (await msg(receivePurchaseOrder({ poNo: po.no, actorCode: md.code, received: [{ lineNo: 1, qty: 2 }], confirmedLines: [1] }))) === "ok" && (await stockOnHand(part.sku)) === before + 2);
 
   // ── P0-07
-  const p2 = await prisma.part.create({ data: { sku: `TEST-V3B-${tag}`, vendorPartNo: `V3CARD-${tag}`, name: "TEST v3 memory card", lastCost: 50 } });
+  const p2 = await prisma.part.create({ data: { binLocation: "T-01", sku: `TEST-V3B-${tag}`, vendorPartNo: `V3CARD-${tag}`, name: "TEST v3 memory card", lastCost: 50 } });
   await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: p2.sku, qty: 3, unitCost: 50 }] });
   const o = await createServiceOrder({ createdByEmployeeCode: md.code, customerId: c1.id, mode: "DOMESTIC_TRADE", replacesEquipment: false, requestLines: [{ sku: part.sku, qty: 1, unit: "pcs" }] });
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: md.code, lines: [{ partSku: part.sku, description: "TEST v3 fan", qty: 1, unit: "pcs", unitPrice: 300, unitCost: 100 }] });

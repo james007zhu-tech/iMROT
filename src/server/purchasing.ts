@@ -501,7 +501,7 @@ export async function awardInquiry(input: { inquiryNo: string; supplierCode?: st
 }
 
 /** Goods arrived: one IBTH (one or more lines) against the POTH; the PO goes PARTIAL or RECEIVED. */
-export async function receivePurchaseOrder(input: { poNo: string; actorCode: string; supplierRef?: string; movedAt?: Date; received: { lineNo: number; qty: number; batch?: string }[]; newParts?: { lineNo: number; brandCode?: string; vendorPartNo: string; name: string }[]; confirmedLines?: number[]; attachments?: { name: string; url: string; kind?: string }[] }) {
+export async function receivePurchaseOrder(input: { poNo: string; actorCode: string; supplierRef?: string; movedAt?: Date; received: { lineNo: number; qty: number; batch?: string; /** 库位: where it is put (朱总 2026-12-25) */ bin?: string }[]; newParts?: { lineNo: number; brandCode?: string; vendorPartNo: string; name: string }[]; confirmedLines?: number[]; attachments?: { name: string; url: string; kind?: string }[] }) {
   await actorWith(input.actorCode, can.stock); // 到货入库: whoever runs the store — PUR, the MD, the engineers (朱总 2026-11-27)
   const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { no: input.poNo }, include: { serviceOrder: true } });
   if (po.status === "CANCELLED" || po.status === "RECEIVED") throw new Error(`PO_CLOSED:${po.no}`);
@@ -520,6 +520,16 @@ export async function receivePurchaseOrder(input: { poNo: string; actorCode: str
   // silently; lines that still have none are named.
   // 需求清单 v3 P0-06: a line that names no SKU but whose maker's number matches a part of the library is only a
   // suggestion — it goes into stock under that SKU once the person has ticked it, never silently.
+  // 朱总 2026-12-25 "在入库时也要必须填库位": looked at before any part is made — a line whose part has no place yet (or is
+  // not in the library yet) must say where the goods are put
+  const noBin: string[] = [];
+  for (const r of take) {
+    if (r.bin?.trim()) continue;
+    const l = lines.find((x) => x.lineNo === r.lineNo)!;
+    const part = (await findPart(l.partSku).catch(() => null)) ?? (await findPart(l.vendorPartNo).catch(() => null)) ?? (await findPart(input.newParts?.find((x) => x.lineNo === r.lineNo)?.vendorPartNo).catch(() => null));
+    if (!part?.binLocation) noBin.push(`#${r.lineNo}${part ? ` ${part.sku}` : ""}`);
+  }
+  if (noBin.length) throw new Error(`BIN_REQUIRED:${noBin.join("; ")}`);
   const missing: number[] = [], unconfirmed: string[] = [];
   for (const r of take) {
     const l = lines.find((x) => x.lineNo === r.lineNo)!;
@@ -534,7 +544,7 @@ export async function receivePurchaseOrder(input: { poNo: string; actorCode: str
   }
   if (missing.length) throw new Error(`PO_LINE_NO_SKU:${missing.join("、")}`);
   if (unconfirmed.length) throw new Error(`PO_LINE_SKU_UNCONFIRMED:${unconfirmed.join("、")}`);
-  const ib = await recordStockDoc({ actorCode: input.actorCode, direction: "IN", serviceOrderNo: po.serviceOrder?.no, supplierRef: input.supplierRef ?? po.supplierRef ?? undefined, costCurrency: po.currency, movedAt: input.movedAt, lines: take.map((r) => { const l = lines.find((x) => x.lineNo === r.lineNo)!; return { partSku: (l.partSku || l.vendorPartNo)!, qty: r.qty, batch: r.batch, unitCost: l.unitPrice }; }) }, { costFromPo: true });
+  const ib = await recordStockDoc({ actorCode: input.actorCode, direction: "IN", serviceOrderNo: po.serviceOrder?.no, supplierRef: input.supplierRef ?? po.supplierRef ?? undefined, costCurrency: po.currency, movedAt: input.movedAt, lines: take.map((r) => { const l = lines.find((x) => x.lineNo === r.lineNo)!; return { partSku: (l.partSku || l.vendorPartNo)!, qty: r.qty, batch: r.batch, bin: r.bin, unitCost: l.unitPrice }; }) }, { costFromPo: true });
   // the line keeps the library's SKU from now on, so the next receipt and the stock page agree on the part
   const skuOf = new Map(take.map((r, i) => [r.lineNo, ib.lines[i]?.part?.sku]));
   const updatedLines = lines.map((l) => { const r = take.find((x) => x.lineNo === l.lineNo); return r ? { ...l, partSku: skuOf.get(l.lineNo) ?? l.partSku, receivedQty: round2(l.receivedQty + r.qty) } : l; });

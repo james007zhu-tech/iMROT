@@ -21,7 +21,7 @@ async function main() {
   let n = 0;
   const mk = (role: string) => prisma.employee.create({ data: { code: `ETH16${tag.slice(-3)}${String(++n).padStart(2, "0")}`, name: `TEST es ${role}`, role: role as never, entityId: entity.id, joinedAt: new Date("2030-01-01") } });
   const eng = await mk("ENGINEER"), pur = await mk("PURCHASING"), hr = await mk("HR");
-  const part = await prisma.part.create({ data: { sku: `TEST-ES-${tag}`, vendorPartNo: `ES-${tag}`, name: "TEST es fuse", lastCost: 10 } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `TEST-ES-${tag}`, vendorPartNo: `ES-${tag}`, name: "TEST es fuse", lastCost: 10 } });
 
   console.log("页面与菜单");
   check("engineer: stock in, stock out, purchase orders in the menu; IB and OB papers", menuAllows(eng, "stockIn") && menuAllows(eng, "stockOut") && menuAllows(eng, "purchaseOrders") && docTypeAllowed(eng, "IB") && docTypeAllowed(eng, "OB"));

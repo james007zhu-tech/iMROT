@@ -31,9 +31,9 @@ async function main() {
   try {
     const c = await createCustomerAtIntake({ actorCode: eng.code, name: `Probe SelfRepair ${stamp} Co., Ltd.` });
     await prisma.customer.update({ where: { id: c.id }, data: { salesId: sales.id, taxId: `0105${stamp}9911`, branchCode: "00000" } });
-    const fan = await prisma.part.create({ data: { sku: `PRB-FAN-${stamp}`, vendorPartNo: `FAN-${stamp}`, name: "Cooling fan 24 V", lastCost: 300 } });
+    const fan = await prisma.part.create({ data: { binLocation: "T-01", sku: `PRB-FAN-${stamp}`, vendorPartNo: `FAN-${stamp}`, name: "Cooling fan 24 V", lastCost: 300 } });
     await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: fan.sku, qty: 3, unitCost: 300 }], supplierRef: "opening" });
-    const igbt = await prisma.part.create({ data: { sku: `PRB-IGBT-${stamp}`, vendorPartNo: `FF-${stamp}`, name: "IGBT module", lastCost: 1500 } }); // nothing on hand
+    const igbt = await prisma.part.create({ data: { binLocation: "T-01", sku: `PRB-IGBT-${stamp}`, vendorPartNo: `FF-${stamp}`, name: "IGBT module", lastCost: 1500 } }); // nothing on hand
     const a = await onboardAsset({ createdByEmployeeCode: eng.code, type: "VFD", serialNumber: `SR${stamp}-1`, customerId: c.id });
     const b = await onboardAsset({ createdByEmployeeCode: eng.code, type: "VFD", serialNumber: `SR${stamp}-2`, customerId: c.id });
     const ev = await receiveEquipment({ actorCode: eng.code, items: [{ assetCode: a.code, fault: "F30001" }, { assetCode: b.code, fault: "fan alarm" }] });

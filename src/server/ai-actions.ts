@@ -309,12 +309,12 @@ const TOOLS: ActionTool[] = [
       return { ok: true, summary: `${str(i.inquiryNo)} ← ${sp.code} ${sp.name}${opened ? " (new supplier file)" : ""}: ${str(i.quoteNo) ?? "quote"}, ${(i.lines as unknown[]).length} line(s), ${sq.currency} ${Number(sq.subtotal).toFixed(2)} before VAT`, href: `/purchasing/inquiries/${str(i.inquiryNo)}` };
     } },
   { name: "receive_purchase_order", tier: "confirm",
-    description: "Goods arrived on one of our purchase orders (POTH…): take them into stock (IBTH). received = [{lineNo of the POTH, qty}]; supplierRef = the supplier's delivery note / invoice number, verbatim; files = the {name, url} of that paper as attached. Only lines whose part is in the parts library; the person confirms first.",
-    input_schema: obj({ poNo: S, supplierRef: S, received: { type: "array", items: obj({ lineNo: N, qty: N }, ["lineNo", "qty"]) }, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["poNo", "received"]),
+    description: "Goods arrived on one of our purchase orders (POTH…): take them into stock (IBTH). received = [{lineNo of the POTH, qty, bin}]; bin = the place on the shelf (库位, e.g. A01) — required for a part that has no place yet (BIN_REQUIRED names them), it becomes the part's place; supplierRef = the supplier's delivery note / invoice number, verbatim; files = the {name, url} of that paper as attached. Only lines whose part is in the parts library; the person confirms first.",
+    input_schema: obj({ poNo: S, supplierRef: S, received: { type: "array", items: obj({ lineNo: N, qty: N, bin: S }, ["lineNo", "qty"]) }, files: { type: "array", items: obj({ name: S, url: S }, ["name", "url"]) } }, ["poNo", "received"]),
     summarize: (i) => `${str(i.poNo)}: receive ${(i.received as unknown[] | undefined)?.length ?? 0} line(s) into stock${str(i.supplierRef) ? ` (${str(i.supplierRef)})` : ""}`,
     run: async (i, ctx) => {
       const files = supplierFiles(i.files);
-      const r = await receivePurchaseOrder({ poNo: str(i.poNo)!, actorCode: ctx.employeeCode, supplierRef: str(i.supplierRef), received: (i.received as In[]).map((l) => ({ lineNo: Number(l.lineNo), qty: Number(l.qty) })), attachments: files.length ? files.map((f) => ({ ...f, kind: "SUPPLIER_DN" })) : undefined });
+      const r = await receivePurchaseOrder({ poNo: str(i.poNo)!, actorCode: ctx.employeeCode, supplierRef: str(i.supplierRef), received: (i.received as In[]).map((l) => ({ lineNo: Number(l.lineNo), qty: Number(l.qty), bin: str(l.bin) })), attachments: files.length ? files.map((f) => ({ ...f, kind: "SUPPLIER_DN" })) : undefined });
       return { ok: true, summary: `${r.ibthNo} · ${str(i.poNo)} ${r.status === "RECEIVED" ? "received in full" : "received in part"}`, href: `/purchasing/orders/${str(i.poNo)}` };
     } },
   // 设备进门 (朱总 2026-11-30): 建档 → ERTH → 去向. Prepared by the intake from a batch of nameplates; `answers` is what the person filled in on the card.

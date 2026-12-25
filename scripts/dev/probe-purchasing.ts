@@ -25,7 +25,7 @@ async function main() {
   const model = await prisma.model.findFirstOrThrow();
   const vfd = await onboardAsset({ createdByEmployeeCode: admin.code, type: "VFD", serialNumber: `PUR-${Date.now()}`, modelId: model.id, customerId: customer.id, origin: "TAKEOVER" });
   const sku = `MIT-QY82P-${Date.now().toString().slice(-5)}`;
-  const part = await prisma.part.create({ data: { sku, vendorPartNo: "QY82P", name: "Mitsubishi QY82P output module" } }); // nothing in stock
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku, vendorPartNo: "QY82P", name: "Mitsubishi QY82P output module" } }); // nothing in stock
 
   const o = await createServiceOrder({ createdByEmployeeCode: admin.code, customerId: customer.id, assetCodes: [vfd.code], mode: "REPAIR", kind: "REPAIR", reportedSymptom: "output module dead" });
   await createInspection({ serviceOrderNo: o.no, assetCode: vfd.code, engineerCode: admin.code, findings: "QY82P output module failed", repairPlan: "repair", needs: [{ kind: "LABOUR" as const, description: "Repair labour", qty: 1, unit: "h", unitCost: 100 }] });
@@ -61,7 +61,12 @@ async function main() {
   assert((await prisma.purchaseInquiry.findUniqueOrThrow({ where: { no: inq.no } })).status === "ORDERED", "inquiry ORDERED");
 
   console.log("4. goods arrive: IBTH against the POTH");
-  const r = await receivePurchaseOrder({ poNo: po.no, actorCode: admin.code, supplierRef: "INV-FAP-9001", received: [{ lineNo: 1, qty: 1 }] });
+  // 朱总 2026-12-25 "在入库时也要必须填库位": a part with no place yet is not received until the receipt says where it is put
+  await prisma.part.update({ where: { id: part.id }, data: { binLocation: null } });
+  const noBin = await receivePurchaseOrder({ poNo: po.no, actorCode: admin.code, supplierRef: "INV-FAP-9001", received: [{ lineNo: 1, qty: 1 }] }).then(() => "", (e) => (e as Error).message);
+  assert(noBin.startsWith("BIN_REQUIRED:") && noBin.includes("#1") && (await prisma.stockMovement.count({ where: { partId: part.id } })) === 0, "到货入库不填库位、料号也没有库位：不让入，什么都没写");
+  const r = await receivePurchaseOrder({ poNo: po.no, actorCode: admin.code, supplierRef: "INV-FAP-9001", received: [{ lineNo: 1, qty: 1, bin: " c-02 " }] });
+  assert((await prisma.part.findUniqueOrThrow({ where: { id: part.id } })).binLocation === "C-02", "入库时填的库位成了这个料号的库位（统一写法 C-02）");
   assert(parseNumber(r.ibthNo)?.prefix === "IB" && r.status === "RECEIVED", `IBTH ${r.ibthNo}, PO ${r.status}`);
   const mv = await prisma.stockMovement.findFirstOrThrow({ where: { no: r.ibthNo } });
   assert(mv.purchaseOrderId === po.id && Number(mv.unitCost) === 8200 && mv.supplierRef === "INV-FAP-9001", "IBTH line links the POTH, cost and supplier invoice");

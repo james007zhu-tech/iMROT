@@ -27,8 +27,8 @@ async function main() {
   await setRoutingRule({ actorCode: md.code, assetType: "VFD", mode: "SELF" });
   try {
     console.log("1. 料号检索：空格和符号不挡路");
-    const mod = await prisma.part.create({ data: { sku: `DAN-SKKT ${stamp}/16 E`, vendorPartNo: `SKKT ${stamp}/16 E`, name: "Thyristor module", lastCost: 4200 } });
-    const fan = await prisma.part.create({ data: { sku: `PRB-FAN-${stamp}`, vendorPartNo: `FAN-${stamp}`, name: "Cooling fan 24 V", lastCost: 300 } });
+    const mod = await prisma.part.create({ data: { binLocation: "T-01", sku: `DAN-SKKT ${stamp}/16 E`, vendorPartNo: `SKKT ${stamp}/16 E`, name: "Thyristor module", lastCost: 4200 } });
+    const fan = await prisma.part.create({ data: { binLocation: "T-01", sku: `PRB-FAN-${stamp}`, vendorPartNo: `FAN-${stamp}`, name: "Cooling fan 24 V", lastCost: 300 } });
     await recordStockDoc({ actorCode: md.code, direction: "IN", lines: [{ partSku: mod.sku, qty: 3, unitCost: 4200 }], supplierRef: "opening" });
     assert(squashPartNo("DAN-SKKT 570/16 E") === "DANSKKT57016E", "去掉空格和符号后再比");
     assert((await partIdsMatching(`SKKT${stamp}`)).includes(mod.id) && (await partIdsMatching(`skkt ${stamp}`)).includes(mod.id) && (await partIdsMatching(`SKKT-${stamp}/16E`)).includes(mod.id), `搜 SKKT${stamp} 找得到 ${mod.sku}`);

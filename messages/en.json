@@ -4413,7 +4413,9 @@
     "newPartBrandName": "New brand name",
     "orderQuoteNo": "Quote no. (QTTH)",
     "err_BRAND_NEEDS_NAME": "Please write the brand name.",
-    "newPartBin": "Bin location (optional)"
+    "newPartBin": "Bin location (optional)",
+    "binNeeded": "A receipt needs the bin location",
+    "err_BIN_REQUIRED": "A receipt needs the bin location — these have none yet: {detail}"
   },
   "role": {
     "MD": "MD Managing Director",

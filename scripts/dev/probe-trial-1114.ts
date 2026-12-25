@@ -29,7 +29,7 @@ const refused = async (fn: () => Promise<unknown>) => { try { await fn(); return
   });
   const supplier = await prisma.supplier.findFirstOrThrow({ where: { active: true, isPartner: false } });
   const oem = `6SL3210-${stamp}`;
-  const part = await prisma.part.create({ data: { sku: `SIE-${oem}`, vendorPartNo: oem, name: "SINAMICS G120 PM240-2", lastCost: 30000 } });
+  const part = await prisma.part.create({ data: { binLocation: "T-01", sku: `SIE-${oem}`, vendorPartNo: oem, name: "SINAMICS G120 PM240-2", lastCost: 30000 } });
 
   // ── 1. the maker's number finds the brand-prefixed SKU
   const r = await resolveParts([oem, ` ${oem.toLowerCase()} `, part.sku, "NO-SUCH-PART"]);

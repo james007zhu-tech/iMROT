@@ -10,8 +10,8 @@ async function main() {
   const md = await prisma.employee.findFirstOrThrow({ where: { role: "MD", active: true } });
   const tag = Date.now().toString().slice(-6);
   const sku = `MIT-E${tag}B Board`, low = `TST-${tag}sensors`;
-  await prisma.part.create({ data: { sku, vendorPartNo: `E${tag}B Board`, name: `E${tag}B Board`, unit: "pcs" } });
-  await prisma.part.create({ data: { sku: low, vendorPartNo: `${tag}sensors`, name: "small s", unit: "pcs" } });
+  await prisma.part.create({ data: { binLocation: "T-01", sku, vendorPartNo: `E${tag}B Board`, name: `E${tag}B Board`, unit: "pcs" } });
+  await prisma.part.create({ data: { binLocation: "T-01", sku: low, vendorPartNo: `${tag}sensors`, name: "small s", unit: "pcs" } });
   for (const key of [sku, sku.toLowerCase(), `MIT-E${tag}BBoard`, `E${tag}B Board`, `e${tag}b  board`]) {
     const r = await resolveParts([key]);
     assert(r.found.get(key.trim())?.sku === sku && !r.unknown.length, `"${key}" finds ${sku}`);

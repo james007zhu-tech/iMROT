@@ -30,7 +30,7 @@ async function main() {
   const plant = await prisma.plant.create({ data: { customerId: customer.id, code: "P1", name: "Plant 1" } });
   const contact = await prisma.contact.create({ data: { customerId: customer.id, plantId: plant.id, name: "Khun Probe" } });
   const model = await prisma.model.findFirstOrThrow();
-  const part = await prisma.part.upsert({ where: { sku: "PRB-FAN" }, update: {}, create: { sku: "PRB-FAN", vendorPartNo: "PRB-FAN", name: "Probe fan" } });
+  const part = await prisma.part.upsert({ where: { sku: "PRB-FAN" }, update: { binLocation: "T-01" }, create: { binLocation: "T-01", sku: "PRB-FAN", vendorPartNo: "PRB-FAN", name: "Probe fan" } });
   await recordStockDoc({ actorCode: admin.code, direction: "IN", lines: [{ partSku: part.sku, qty: 10, unitCost: 1000 }] });
   const vfd = await onboardAsset({ createdByEmployeeCode: admin.code, type: "VFD", serialNumber: `PRB-${Date.now()}`, modelId: model.id, customerId: customer.id, plantId: plant.id, origin: "TAKEOVER" });
 
