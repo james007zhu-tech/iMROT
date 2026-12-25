@@ -35,6 +35,7 @@ export default async function PortalHome() {
       <Link href="/portal/repair" className="block rounded-lg bg-blue py-4 text-center text-lg font-bold text-white">{t("reportIssue")}<span className="block text-sm font-normal opacity-90">{u("homeRepairSub")}</span></Link>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">{(["RFQ", "LIST", "PO"] as const).map((k) => <Link key={k} href={`/portal/send?k=${k}`} className="block rounded-lg border border-navy/45 bg-white px-3 py-3 text-center font-semibold text-navy">{u(`topic_${k === "LIST" ? "REPAIR_LIST" : k}`)}<span className="block text-xs font-normal text-navy/70">{u(`homeSub_${k}`)}</span></Link>)}</div>
       <ScanButton label={t("scanQr")} />
+      {assetCount > 0 && <Link href="/portal/dashboard" className="flex items-center justify-between gap-3 rounded-xl border border-blue bg-[#F2F6FE] p-4" data-dashboard-link><span className="min-w-0"><span className="block font-bold text-navy">{u("portalDashboard")}</span><span className="block truncate text-sm text-navy/70">{u("portalDashboardSub")}</span></span><span className="text-blue">→</span></Link>}
       <Link href="/portal/assets" className="flex items-center justify-between rounded-xl border bg-white p-4"><span className="font-bold text-navy">{u("portalMyAssets")}</span><span className="text-sm text-navy/70">{u("portalAssetCount", { n: assetCount })} →</span></Link>
       {open.length > 0 && (
         <section>
