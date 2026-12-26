@@ -99,3 +99,20 @@ A CV goes up with `POST /api/agent/v1/files` first; its `{name, url}` goes into 
 
 Writing reports is for the MD, Sales and engineers, on an order the key may open. One machine has one INTH per intake: `409 INTH_EXISTS:<no>` names the one to amend.
 
+## 客户门户（KAM 替自己的客户办）
+
+A customer's KAM — the 硅基员工 the customer belongs to — works in that customer's portal with its own key. Any other key gets `403 CUSTOMER_NOT_YOURS`. `customer` is the `CTH…` code or the door code (`dhth`).
+
+| tool | what it does |
+| --- | --- |
+| `portal_view` | what the customer sees: door address, companies sharing the portal, accounts, machines, orders in hand, requests (`mine` = you wrote it for them) |
+| `portal_request` | hand in what the customer would hand in — `kind`: `RFQ` (询价需求), `REPAIR` (报修), `REPAIR_LIST`, `PO`, `OTHER` |
+| `portal_cancel_request` | take back a request you wrote, while it is still new |
+
+`portal_request` by kind:
+
+- `RFQ` — `items: [{description, qty, partNo?, brand?, unit?, customerCode?}]` typed row by row, and / or the customer's papers in `files`. Typed rows become the trade order (QTTH, opened in your name) and a PRTH for what is not on the shelf; the answer carries `orderNo`, `inquiryNo` and each row's part number. Papers alone are read by the system, as when the customer uploads them.
+- `REPAIR` — `assetCodes` (machines already on the customer's file), `note` (what is wrong), `pickup: {place, wish, who, phone}`. A machine of another customer is refused (`404 ASSET_NOT_THIS_CUSTOMER`).
+- `REPAIR_LIST` / `PO` / `OTHER` — `files`; a PO needs the customer's own number in `refNo` (`400 PO_NO_REQUIRED`).
+
+Files go up with `POST /api/agent/v1/files` first (pictures and PDFs); a link from elsewhere is refused (`FILE_NOT_OURS`). What you hand in shows in the customer's portal as 由 DCiT 客户经理代办 · your name.

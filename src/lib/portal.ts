@@ -44,8 +44,10 @@ export const INVITE_DAYS = 7;
 
 /** 管理员进门 (朱总 2026-12-22): what stands on anything the MD wrote for a customer or a supplier from inside their door. */
 export const ADMIN_MARK = "由 DCiT 管理员代办";
-/** Who a portal request is from, as shown to anyone: the customer's own person, or the MD who acted for them (byStaff = "code name"). */
-export const requestFrom = (r: { byStaff?: string | null; contact?: { portalLogin?: string | null; name: string } | null }) => (r.contact ? r.contact.portalLogin ?? r.contact.name : `${ADMIN_MARK} · ${(r.byStaff ?? "").split(" ").slice(1).join(" ") || r.byStaff || "DCiT"}`);
+/** KAM 代办 (朱总 2026-12-26): a request the customer's own KAM (a 硅基员工, code ESTH…) wrote for them with its key. */
+export const KAM_MARK = "由 DCiT 客户经理代办";
+/** Who a portal request is from, as shown to anyone: the customer's own person, or the colleague who acted for them (byStaff = "code name") — the MD, or the customer's KAM. */
+export const requestFrom = (r: { byStaff?: string | null; contact?: { portalLogin?: string | null; name: string } | null }) => (r.contact ? r.contact.portalLogin ?? r.contact.name : `${/^ESTH/.test(r.byStaff ?? "") ? KAM_MARK : ADMIN_MARK} · ${(r.byStaff ?? "").split(" ").slice(1).join(" ") || r.byStaff || "DCiT"}`);
 
 /**
  * 一个域名、一家一个入口 (朱总 2026-12-22): portal.ducheng-industrial.com/<code> — dhth, thth, zcth … Customers and

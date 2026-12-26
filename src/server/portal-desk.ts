@@ -136,7 +136,7 @@ export interface ReqMachine { line: number; photo?: { name: string; url: string 
   /** from a customer's repair list: their own number for the machine, where it stands, what they say is wrong */
   customerNo?: string; location?: string; fault?: string }
 export interface Pickup { place?: string; wish?: string; who?: string; phone?: string; when?: string; by?: string }
-type Me = { id: string; customerId: string; customerIds: string[]; /** 管理员进门: the MD's employee code when he acts for the customer */ admin?: string | null };
+export type Me = { id: string; customerId: string; customerIds: string[]; /** 代办: "code name" of the colleague acting for the customer — the MD who came in by the door, or the customer's KAM working with its key (server/portal-kam) */ admin?: string | null };
 /** Who wrote a request: the customer's own person, or — the MD acting for them — nobody of theirs and his code in byStaff. */
 const author = (me: Me) => (me.admin ? { contactId: null, byStaff: me.admin } : { contactId: me.id });
 const mine = (me: Me) => (me.admin ? { byStaff: me.admin } : { contactId: me.id });
@@ -198,8 +198,9 @@ export async function submitRepairRequest(me: Me, id: string, fixes: { line: num
 }
 
 /** Papers handed in for sales (an inquiry, an order): kept, shown to sales, answered by a person. */
-export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: string; companyId?: string; topic?: string; refNo?: string; pickup?: Pickup; locale?: string }) {
-  if (!input.files.length) throw new Error("REQUEST_NO_FILE");
+export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: string; companyId?: string; topic?: string; refNo?: string; pickup?: Pickup; locale?: string;
+  /** an inquiry typed row by row instead of read from papers (a KAM acting for the customer): carried on as it stands, opened in `by`'s name */ items?: import("@/server/portal-auto").AutoLine[]; by?: { id: string; code: string } }) {
+  if (!input.files.length && !input.items?.length) throw new Error("REQUEST_NO_FILE");
   const topic = topicOf(input.topic), refNo = refNoOf(topic, input.refNo);
   // an order says whose it is by what its number begins with (212… 泰鼎立, 213… 鼎亨); otherwise the company the person chose
   const byNo = topic === "PO" ? companyOfOrderNo(refNo, await prisma.customer.findMany({ where: { id: { in: me.customerIds } }, select: { id: true, poPrefixes: true } })) : null;
@@ -210,7 +211,7 @@ export async function sendFiles(me: Me, input: { files: IntakeFile[]; note?: str
   // a list, or cannot be read, the request stays on the desk as papers.
   try {
     const auto = await import("@/server/portal-auto");
-    if (topic === "RFQ") await auto.autoItemList(r.id, input.files, input.locale);
+    if (topic === "RFQ") await (input.items?.length ? auto.carryItemList(r.id, input.items, input.by) : auto.autoItemList(r.id, input.files, input.locale));
     if (topic === "REPAIR_LIST") await auto.autoRepairList(r.id, input.files, me.customerIds, input.locale);
   } catch (e) { console.warn(`[portal] ${topic} not carried on for ${r.id}: ${(e as Error).message.slice(0, 200)}`); }
   return r.id;

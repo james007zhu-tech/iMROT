@@ -87,6 +87,20 @@ export async function autoItemList(requestId: string, files: IntakeFile[], local
     lines.push({ lineNo: lines.length + 1, customerCode: clean(l.customerCode), brand: clean(l.brand), partNo: clean(l.partNo), description, qty: Number(l.qty) > 0 ? Number(l.qty) : 1, unit: clean(l.unit) ?? "pcs", doubt: unsure || undefined });
   });
   if (!lines.length) return null;
+  return carryItemList(requestId, lines);
+}
+
+/**
+ * The rows of an item list, read from papers or typed by a KAM acting for the customer (朱总 2026-12-26), carried on:
+ * every row gets a part number, the trade order is opened (its shortages go on a PRTH), the request says so. `by` is
+ * who opens the order — the service desk for papers the system read, the KAM for rows it typed itself.
+ */
+export async function carryItemList(requestId: string, rows: AutoLine[], by?: { id: string; code: string }): Promise<{ orderNo: string; inquiryNo: string | null; lines: AutoLine[] } | null> {
+  const r = await prisma.portalRequest.findUniqueOrThrow({ where: { id: requestId }, include: { customer: { select: { id: true, salesId: true } }, contact: { select: { portalLogin: true, name: true } } } });
+  if (r.kind !== "FILES" || r.status !== "NEW" || r.orderNo) return null;
+  const d = by ?? (await desk());
+  const lines = rows.map((l, i) => ({ ...l, lineNo: i + 1 }));
+  if (!lines.length) return null;
   const made: string[] = [];
   for (const l of lines) { const p = await partFor(r.customerId, l); if (p) { l.sku = p.sku; if (p.made) { l.madeSku = true; made.push(p.sku); } } }
   const text = (l: AutoLine) => [l.description, l.brand, l.partNo && l.partNo !== l.description ? l.partNo : "", l.customerCode ? `[${l.customerCode}]` : ""].filter(Boolean).join(" ");
@@ -95,7 +109,7 @@ export async function autoItemList(requestId: string, files: IntakeFile[], local
   if (r.customer.salesId) await prisma.serviceOrder.update({ where: { no: order.no }, data: { salesId: r.customer.salesId } });
   const inq = await prisma.purchaseInquiry.findFirst({ where: { serviceOrder: { no: order.no }, kind: "PARTS" }, orderBy: { createdAt: "desc" }, select: { no: true } });
   await prisma.portalRequest.update({ where: { id: r.id }, data: { status: "IN_HAND", orderNo: order.no, inquiryNo: inq?.no ?? null, lines: lines as unknown as Prisma.InputJsonValue } });
-  await audit(d.id, "PORTAL_ITEM_LIST_AUTO", order.no, { by: "system", request: r.id, from: requestFrom(r), lines: lines.length, madeParts: made, inquiry: inq?.no ?? null, inDoubt: lines.filter((l) => l.doubt).map((l) => l.lineNo) });
+  await audit(d.id, "PORTAL_ITEM_LIST_AUTO", order.no, { by: by ? "kam" : "system", request: r.id, from: requestFrom(r), lines: lines.length, madeParts: made, inquiry: inq?.no ?? null, inDoubt: lines.filter((l) => l.doubt).map((l) => l.lineNo) });
   // everything in stock: nothing to ask a supplier — the quote can be drafted at once
   if (!inq) await draftTradeQuote(order.no).catch((e) => console.warn(`[portal] quote not drafted for ${order.no}: ${(e as Error).message.slice(0, 160)}`));
   return { orderNo: order.no, inquiryNo: inq?.no ?? null, lines };
