@@ -4496,7 +4496,8 @@
     "db_shareNote": "share of units",
     "db_powerByPlant": "Installed power by plant",
     "db_powerByPlantNote": "believable ratings only",
-    "db_noPlantShort": "None"
+    "db_noPlantShort": "None",
+    "err_PARTNER_ITEMS_OWN": "You entered this quote for the supplier — its hand-typed prices are confirmed by another purchasing colleague or the MD."
   },
   "role": {
     "MD": "MD Managing Director",

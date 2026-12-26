@@ -116,3 +116,15 @@ A customer's KAM — the 硅基员工 the customer belongs to — works in that 
 - `REPAIR_LIST` / `PO` / `OTHER` — `files`; a PO needs the customer's own number in `refNo` (`400 PO_NO_REQUIRED`).
 
 Files go up with `POST /api/agent/v1/files` first (pictures and PDFs); a link from elsewhere is refused (`FILE_NOT_OURS`). What you hand in shows in the customer's portal as 由 DCiT 客户经理代办 · your name.
+
+## 供应商门户（采购替供应商办）
+
+Our purchasing 硅基员工 works in any active supplier's portal with its own key. Any other key gets `403 PORTAL_PURCHASING_ONLY`. `supplier` is the `STH…` code or the door code (`thth`). Nothing of the customer is in these answers.
+
+| tool | what it does |
+| --- | --- |
+| `supplier_portal_view` | the supplier's home: door address, accounts, price list on file, the three columns 询价单 / 进行中订单 / 已交付订单 (count, amount, inquiries), monthly statements with their state |
+| `supplier_portal_inquiry` | one PRTH as the supplier sees it: machines, hand-over, quote and who entered it, orders with each machine's progress, and `howToQuote` |
+| `supplier_portal_quote` | enter the supplier's quote for it: `lines` (`{lineNo, price}` or `{lineNo, cannot: true}`) or, with a price list on file, `items`; `leadTimeDays` is required |
+
+A quote may be changed while the customer's quote is still our own draft (`409 PARTNER_QUOTE_FIXED` after that). Prices typed by hand wait for another colleague of purchasing or the MD — the one who entered the quote cannot confirm them (`403 PARTNER_ITEMS_OWN`). A monthly statement is signed by the supplier itself, never for it. What you enter shows as 由 DCiT 采购代办 · your name.

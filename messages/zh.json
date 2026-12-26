@@ -4496,7 +4496,8 @@
     "db_shareNote": "台数占比",
     "db_powerByPlant": "各分厂装机功率",
     "db_powerByPlantNote": "可信额定功率合计",
-    "db_noPlantShort": "未分配"
+    "db_noPlantShort": "未分配",
+    "err_PARTNER_ITEMS_OWN": "这份报价是您替供应商录入的，手填的价格要由另一位采购或总经理确认。"
   },
   "role": {
     "MD": "MD 董事总经理",

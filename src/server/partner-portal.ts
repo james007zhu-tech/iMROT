@@ -266,8 +266,10 @@ export async function submitPartnerQuote(me: Me, no: string, input: { lines: Par
 export async function confirmPartnerItems(input: { inquiryNo: string; actorCode: string }) {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
   if (!hasRole(actor, "MD", "PURCHASING")) throw new Error("NO_PERMISSION");
-  const q = await prisma.supplierQuote.findFirst({ where: { inquiry: { no: input.inquiryNo }, manualPending: true }, orderBy: { createdAt: "desc" }, select: { id: true, lines: true } });
+  const q = await prisma.supplierQuote.findFirst({ where: { inquiry: { no: input.inquiryNo }, manualPending: true }, orderBy: { createdAt: "desc" }, select: { id: true, lines: true, portalLogin: true } });
   if (!q) throw new Error(`PARTNER_ITEMS_NOTHING:${input.inquiryNo}`);
+  // 采购代办 (2026-12-26): the colleague who entered the supplier's quote for it does not also confirm its hand-typed prices — another pair of eyes does
+  if (q.portalLogin === actor.code) throw new Error("PARTNER_ITEMS_OWN");
   await prisma.supplierQuote.update({ where: { id: q.id }, data: { manualPending: false } });
   const manual = ((q.lines as { lineNo: number; items?: { choice: string; label?: string; price: number; manual: boolean }[] }[] | null) ?? []).flatMap((l) => (l.items ?? []).filter((i) => i.manual).map((i) => ({ line: l.lineNo, item: i.label ?? i.choice, price: i.price })));
   await audit(actor.id, "PARTNER_ITEMS_CONFIRMED", input.inquiryNo, { manual });
