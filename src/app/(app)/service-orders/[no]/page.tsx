@@ -40,6 +40,7 @@ import { releaseTerms, termsGuardFor } from "@/server/guardrails";
 import { holdWords } from "@/server/hold-words";
 import { loadOrder } from "./_shell";
 import { OrderChain } from "@/components/OrderChain";
+import { orderChainSlots } from "@/server/order-chain";
 import { ReplacedEquipment } from "@/components/ReplacedEquipment";
 import { setOrderSales } from "@/server/payroll";
 
@@ -123,6 +124,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
     && !order.taxInvoices.some((x) => !x.voidedAt) && !order.invoices.some((x) => !x.cancelledAt);
   if (revise && !also.includes("quote") && primary !== "quote") also.push("quote");
   if (earlyNow && seeInv && !also.includes("invoice") && primary !== "invoice") also.push("invoice");
+  // the partner page (progress, follow-ups, the check of the partner's evidence) stays one tap away — among the other things, not as a second "next"
+  if (order.mode === "PARTNER_REPAIR" && !dec && !also.includes("partner")) also.unshift("partner");
   // 成本决算 (朱总 2026-11-28): before the invoice the real cost is settled — the step says so and opens on that card
   const settleFirst = false as boolean; // 成本认可不挡开票 (朱总 2026-12-18) — was: finance recognises the cost before the invoice; // finance's step; Sales see 开票 and the page says the cost waits
   const stepLabel = (s: StepKey) => (intlOrder && s === "quote" ? u("step_pfi") : intlOrder && s === "confirm" ? u("step_confirmPfi") : intlOrder && s === "payment" ? u(shape.advanceOpen ? "step_advance" : "step_balance") : s === "buy" ? u(`step_buy_${buying ?? "QUOTE"}`) : s === "invoice" && settleFirst ? u("step_settle") : s === "invoice" && shape.taxDue ? u("step_taxAfterBill") : s === "invoice" && order.status === "ACCEPTED" && billsBeforeTax(order.mode) && !order.decline ? u("step_billFirst") : s === "accept" && order.simpleFlow ? u("step_handover") : s === "confirm" && agreeAllowed(order.mode) ? u("step_confirmOrAgree") : s === "quote" && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : u(`step_${s}`));
@@ -235,6 +238,10 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const terms = order.tradeTerms as TradeTerms | null; // 国际贸易 only
   const exportLeft = terms ? exportCloseBlockers({ incoterm: terms.incoterm, shipped: order.deliveries.some((d) => d.status === "SIGNED" && d.shipping), unpaid: order.invoices.filter((i) => !i.paidAt && !i.cancelledAt).length, attachments: atts }) : [];
 
+  // 下一步只说一次 (朱总 2026-12-28: "上面的订单流程显示下一步是 OBTH，右边又是合作维修。这不一致 … 只要上面有这个提示和链接就可以，
+  // 不要再搞一个右边的按钮"): when the chain names the next step and leads to it, the page offers no second "next" — the
+  // header button and the card on the right are for what the chain has no box for (an action with a form of its own).
+  const chainLeads = !!(await orderChainSlots(order.no))?.slots.some((x) => x.next && x.href);
   // 单据链: one component for every page that stands on an order (components/OrderChain.tsx, 朱总 2026-11-29)
   return (
     <div className="space-y-4 xl:space-y-2 min-[1700px]:max-w-[1560px]">
@@ -248,7 +255,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
           {/* a quote under the margin floor goes nowhere until the MD has decided: say so here, not after the next form is filled */}
           {noCost ? <Link href={`/service-orders/${no}/quote`} className="rounded-lg border border-[#C0392B] bg-[#FDECEC] px-3 py-2 text-sm font-semibold text-[#C0392B]" role="status">{u("quoteNoCostShort", { list: gapLines.join("、") })} →</Link> : waitsMargin ? (hasRole(me, "MD") ? <a href="#margin" className={btnBlue}>{u("nextStep")}: {u("marginDecision")}</a> : <span className="rounded-lg border border-[#C0392B] bg-[#FDECEC] px-3 py-2 text-sm font-semibold text-[#C0392B]" role="status">{u(seeCost ? "marginWaitingMd" : "priceWaitingMd")}</span>)
             : handedToFinance ? <form action={nudge} className="flex items-center gap-2"><span className="rounded-lg border border-navy/25 bg-white px-3 py-2 text-sm text-navy">✓ {u("handedToFinance")}{order.acceptance?.acceptedAt ? ` · ${localIso(order.acceptance.acceptedAt)?.slice(5, 16).replace("T", " ")}` : ""}{order.invoiceNudgedAt ? ` · ${u("nudgedAt", { time: localIso(order.invoiceNudgedAt)?.slice(5, 16).replace("T", " ") ?? "" })}` : ""}</span><button className={btnGhost}>{u("nudgeFinance")}</button></form>
-            : primary && primary !== "assign" && primary !== "contractDirect" && <Link href={hrefOf(primary)} className={btnBlue}>{u("nextStep")}: {stepLabel(primary)}</Link>}
+            : primary && primary !== "assign" && primary !== "contractDirect" && !chainLeads && <Link href={hrefOf(primary)} className={btnBlue}>{u("nextStep")}: {stepLabel(primary)}</Link>}
         </>} />
       <OrderProgress status={order.status as OrderStatus} declined={!!dec} mode={order.mode} />
       <OrderChain no={order.no} />
@@ -388,7 +395,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             </form> : <p className="text-sm">{owner ? `${owner.code} ${owner.name}` : u("salesOwnerNone", { name: (opener?.name ?? "") })}</p>}
             <p className="mt-1 text-xs text-navy/60">{u("salesOwnerHint")}</p>
           </Card>
-          {primary && !waitsMargin && !noCost && <Card title={`${u("nextStep")}: ${stepLabel(primary)}`} accent>
+          {primary && !waitsMargin && !noCost && (!chainLeads || primary === "assign" || primary === "contractDirect") && <Card title={chainLeads ? stepLabel(primary) : `${u("nextStep")}: ${stepLabel(primary)}`} accent={!chainLeads}>
             {primary === "assign" ? (
               <form action={assign} id="assign" className="space-y-2">
                 <select name="assignee" className={inputCls}>{engineers.map((e) => <option key={e.id} value={e.code}>{e.code} {e.name}</option>)}</select>
@@ -399,11 +406,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
               <form action={contractDirect}><button className={btnBlue}>{stepLabel("contractDirect")} →</button></form>
             ) : <Link href={hrefOf(primary)} className={btnBlue}>{stepLabel(primary)} →</Link>}
           </Card>}
-          {order.mode === "PARTNER_REPAIR" && <Card title={u("partnerRepair")}>
-            <p className="text-sm">{order.partnerReason}</p>
-            <p className="mt-1 text-xs text-navy/70">{u("partnerPrinciple")}</p>
-            <Link href={`/service-orders/${order.no}/partner`} className={`${btnGhost} mt-2`}>{u("step_partner")} →</Link>
-          </Card>}
+          {order.mode === "PARTNER_REPAIR" && order.partnerReason && <Card title={u("partnerRepair")}><p className="text-sm">{order.partnerReason}</p></Card>}
           {dec && decShape && <Card title={order.status === "CLOSED" ? u("declineDone") : u("declineBeforeClose")} accent={order.status !== "CLOSED"}>
             <ol className="space-y-2 text-sm">
               {decShape.returnNeeded && <li className="flex items-start gap-2"><span className={decShape.returnSigned ? "text-navy" : "text-alert-ink"}>{decShape.returnSigned ? "✓" : "○"}</span><span><b>{u("declineItemReturn")}</b><span className="block text-xs text-navy/70">{decShape.returnSigned ? u("declineItemReturnDone") : decShape.returnIssued ? u("awaitingSignature") : u("declineItemReturnHint")}</span></span></li>}
