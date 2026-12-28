@@ -998,6 +998,7 @@ model ServiceOrder {
   sales              Employee?          @relation("OrderSales", fields: [salesId], references: [id])
   erpProjectNo       String? /// 总部 ERP 项目号 (硅基员工反馈 2026-12-23, e.g. DCTG2612220389): internal — on the order page and in get_order, never printed on a customer's paper
   customerRef        String? /// customer's own order number, verbatim (e.g. XCGDD2610140001)
+  customerRfqNo      String? /// customer's own inquiry (RFQ) number, verbatim — printed on the delivery label (rule 124)
   invoiceNudgedAt    DateTime? /// Sales pressed 催财务开票: the customer is waiting for the invoice (需求清单 v4 V4-P0-05)
   invoiceEarlyAt     DateTime? /// 验收前开票 allowed on this order by the MD, with a reason (朱总 2026-12-15) — for a customer not marked 带票交付
   invoiceEarlyById   String?
@@ -1956,6 +1957,8 @@ model DeliveryNote {
   signatureUrl   String?
   attachments    Json? /// archived with the DN: our signed copy (DELIVERY) and, when the customer insists on their own form, their delivery note (CUSTOMER_DN, optional)
   remark         String?
+  customerGrNo   String? /// the customer's own goods-receipt / inbound delivery number, verbatim — printed on the delivery label (rule 124)
+  packages       Int? /// how many packages this DNTH goes out in: one label each (rule 124)
   shipping       Json? /// 国际贸易: the shipment behind this DNTH — packing per line (HS, origin, packages, kg), ports, vessel, B/L, export entry (src/lib/export.ts); prints as 34 Packing List
   createdAt      DateTime       @default(now())
 }

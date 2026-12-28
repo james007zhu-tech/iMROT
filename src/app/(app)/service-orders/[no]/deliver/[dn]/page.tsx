@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { signDelivery } from "@/server/delivery";
+import { setLabelRefs } from "@/server/delivery-label";
+import { canReadDocument } from "@/server/api-auth";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { saveUpload } from "@/lib/uploads";
@@ -33,11 +35,34 @@ export default async function DeliveryNote({ params, searchParams }: { params: P
       return { ok: dn, to: `/service-orders/${no}` };
     }, `/service-orders/${no}/deliver/${dn}`);
   }
+  // 送货面单 (rule 124): the three things a person adds are saved, then the label opens ready to print
+  async function label(f: FormData) {
+    "use server";
+    await guarded(async () => {
+      const me = await currentEmployee(); await assertOrderAccess(me, no);
+      const saved = await setLabelRefs({ no: dn, actorCode: me.code, packages: f.get("packages"), customerRfqNo: f.get("customerRfqNo") ?? "", customerGrNo: f.get("customerGrNo") ?? "" });
+      return { ok: dn, to: `/api/delivery-notes/${dn}/label?n=${saved.packages}` };
+    }, `/service-orders/${no}/deliver/${dn}`);
+  }
+  // the label is offered to who may open the delivery note as a paper — the same people the label route lets in
+  const mayLabel = await canReadDocument({ kind: "staff", employeeCode: (await currentEmployee()).code }, note.no);
   const signed = note.status === "SIGNED";
   return (
     <StepPage order={order} title={<span className="font-mono">{note.no}</span>} badge={<Tag hot={!signed}>{u(`dn_${note.status}`)}</Tag>} error={error} ok={ok}
       kind={signed ? undefined : "delivery"} uploadTitle={u("upSignedTitle")} uploadHint={u("upSignedHint")} saveLabel={signed ? "" : u("recordSignature")}
       extraActions={<a href={`/api/documents/${note.no}/render?format=pdf`} className="inline-flex min-h-10 items-center rounded-lg border border-navy/45 bg-white px-4 text-sm font-semibold">{u("printDeliveryNote")}</a>}>
+      {mayLabel && <form action={label} data-nodraft data-label-form>
+        <Card title={u("labelCard")}>
+          <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+            <Field label={u("labelPackages")}><input name="packages" type="number" min={1} max={50} defaultValue={note.packages ?? 1} className={`${inputCls} w-24`} /></Field>
+            <Field label={u("labelCustomerPo")}><input readOnly disabled value={order.customerRef ?? ""} className={`${inputCls} w-48`} /></Field>
+            <Field label={u("labelRfq")}><input name="customerRfqNo" maxLength={60} defaultValue={order.customerRfqNo ?? ""} className={`${inputCls} w-48`} /></Field>
+            <Field label={u("labelGr")}><input name="customerGrNo" maxLength={60} defaultValue={note.customerGrNo ?? ""} className={`${inputCls} w-48`} /></Field>
+            <button className="inline-flex min-h-11 items-center rounded-lg bg-navy px-4 text-sm font-semibold text-white">{u("labelPrint")}</button>
+          </div>
+          <p className="mt-1 text-xs text-navy/60">{u("labelHint")}</p>
+        </Card>
+      </form>}
       <Card title={u("deliveryContent")}>
         <p className="text-[13px] text-navy/80">{new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(note.deliverOn)} · {note.driver ? `${note.driver.code} ${note.driver.name}` : ""}{note.vehicle ? ` · ${note.vehicle}` : ""}</p>
         <Table head={[u("poLine"), u("item"), t("asset"), u("deliverNow")]}>
