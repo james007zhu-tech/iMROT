@@ -23,10 +23,35 @@ async function desk() {
   return e;
 }
 
+/**
+ * 建议报价 = 历史价格和毛利线价格，取高的 (朱总 2026-12-28: "建议报价由系统出，历史价格和33%毛利取二者的高者" — a draft that always
+ * stands exactly on the floor lets Sales work the cost back out of the price). 历史价格: what this customer last agreed to
+ * pay (a confirmed quote, same business mode, same currency) for the same machine, else for a machine of the same model —
+ * one figure a machine, its lines of that order added up.
+ */
+export async function lastAgreed(o: { id: string; customerId: string; mode: string; currency: string }, assetCodes: string[]): Promise<Map<string, { price: number; order: string }>> {
+  const out = new Map<string, { price: number; order: string }>();
+  if (!assetCodes.length) return out;
+  const mine = await prisma.asset.findMany({ where: { code: { in: assetCodes } }, select: { code: true, modelId: true } });
+  const past = await prisma.serviceOrder.findMany({
+    where: { customerId: o.customerId, mode: o.mode as never, currency: o.currency, id: { not: o.id }, quoteConfirmedAt: { not: null }, status: { notIn: ["CANCELLED", "DECLINED"] }, no: { not: { startsWith: "TEST-" } } },
+    orderBy: { quoteConfirmedAt: "desc" }, take: 60,
+    select: { no: true, lines: { select: { assetCode: true, amount: true } }, assets: { select: { asset: { select: { code: true, modelId: true } } } } },
+  });
+  const per = past.map((p) => { const sum = new Map<string, number>(); for (const l of p.lines) if (l.assetCode) sum.set(l.assetCode, (sum.get(l.assetCode) ?? 0) + Number(l.amount)); return { no: p.no, sum, model: new Map(p.assets.map((a) => [a.asset.code, a.asset.modelId])) }; });
+  for (const a of mine) {
+    const same = per.find((p) => (p.sum.get(a.code) ?? 0) > 0);
+    if (same) { out.set(a.code, { price: same.sum.get(a.code)!, order: same.no }); continue; }
+    if (!a.modelId) continue;
+    for (const p of per) { const hit = [...p.sum].find(([code, v]) => v > 0 && p.model.get(code) === a.modelId); if (hit) { out.set(a.code, { price: hit[1], order: p.no }); break; } }
+  }
+  return out;
+}
+
 type Draft = { assetCode: string; cost: number; /** what the customer's line says (价目表: the ticked items in words); default "Repair" */ en?: string; th?: string };
 /** May the system (re)draft this order's quote? Yes while nobody has priced it and it has not gone out. */
 async function draftable(orderNo: string, source: "INTH" | "PRTH") {
-  const o = await prisma.serviceOrder.findUnique({ where: { no: orderNo }, include: { _count: { select: { lines: true } }, customer: { select: { salesId: true } } } });
+  const o = await prisma.serviceOrder.findUnique({ where: { no: orderNo }, include: { _count: { select: { lines: true } }, customer: { select: { salesId: true } } } }); // (customerId, currency: for 历史价格)
   if (!o || o.mode !== (source === "INTH" ? "REPAIR" : "PARTNER_REPAIR")) return null;
   if (!BEFORE_QUOTE.includes(o.status) || o.quoteSentAt || o.lockedAt) return null;
   if (o._count.lines > 0 && o.quoteSource !== source) return null; // a person's quote stands
@@ -35,11 +60,12 @@ async function draftable(orderNo: string, source: "INTH" | "PRTH") {
 async function write(o: NonNullable<Awaited<ReturnType<typeof draftable>>>, source: "INTH" | "PRTH", drafts: Draft[], ref: string) {
   if (!drafts.length) return null;
   const d = await desk(), floor = await marginFloor(o.mode);
-  const lines = drafts.map((x) => ({ assetCode: x.assetCode, description: x.en ?? "Repair", descriptionLocal: x.th ?? "ค่าซ่อม", qty: 1, unit: "set", unitCost: x.cost, unitPrice: floorPrice(x.cost, floor) }));
+  const before = await lastAgreed(o, drafts.map((x) => x.assetCode));
+  const lines = drafts.map((x) => ({ assetCode: x.assetCode, description: x.en ?? "Repair", descriptionLocal: x.th ?? "ค่าซ่อม", qty: 1, unit: "set", unitCost: x.cost, unitPrice: Math.max(floorPrice(x.cost, floor), Math.ceil(before.get(x.assetCode)?.price ?? 0)) }));
   await setQuoteLines({ serviceOrderNo: o.no, actorCode: d.code, lines, hold: true });
   // 派给该客户的销售: the order is theirs to check and send
   await prisma.serviceOrder.update({ where: { id: o.id }, data: { quoteSource: source, ...(o.salesId ? {} : o.customer.salesId ? { salesId: o.customer.salesId } : {}) } });
-  await audit(d.id, "QUOTE_AUTO_DRAFTED", o.no, { by: "system", source, ref, floor, lines: lines.map((l) => ({ asset: l.assetCode, cost: l.unitCost, price: l.unitPrice })) });
+  await audit(d.id, "QUOTE_AUTO_DRAFTED", o.no, { by: "system", source, ref, floor, lines: lines.map((l) => ({ asset: l.assetCode, cost: l.unitCost, price: l.unitPrice, ...(before.get(l.assetCode) ? { history: before.get(l.assetCode)!.price, from: before.get(l.assetCode)!.order } : {}) })) });
   return { orderNo: o.no, total: lines.reduce((s, l) => s + l.unitPrice, 0), lines: lines.length };
 }
 

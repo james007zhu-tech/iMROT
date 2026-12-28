@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { catchUpOrder } from "@/server/slm";
 import { createInspection, standingInspection, type InspectionNeed } from "@/server/slm-docs";
@@ -15,6 +15,7 @@ import { assetBriefing, briefingText } from "@/server/briefing";
 import { NeedChips } from "@/components/NeedChips";
 import { AssetBrief } from "@/components/AssetBrief";
 import { PartDropdown } from "@/components/PartDropdown";
+import { ConclusionDraft } from "@/components/ConclusionDraft";
 
 const TESTS = ["visual", "supply", "faultLog", "functional", "extra1", "extra2"] as const;
 const NEED_ROWS = 8;
@@ -28,6 +29,7 @@ const num = (f: FormData, k: string) => { const v = str(f, k); return v === unde
 export async function InspectScreen({ subject, self: self0, home, error, ok, doc }: { subject: StepSubject & Partial<Pick<Order, "assignee" | "documents">>; self: string; home: string; error?: string; ok?: string; /** 点 INTH 编号进入表单本身 (朱总 2026-11-29): an issued INTH opened on this form */ doc?: string }) {
   const order = subject, no = subject.no;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
+  const loc = await getLocale(), lang = (loc === "th" || loc === "en" ? loc : "zh") as "zh" | "en" | "th";
   // 同一个 ERTH 只能有一个 INTH (朱总 2026-11-30): a machine that already has its issued INTH is not offered a blank form —
   // when every machine here has one, the form opens the one that stands (to be corrected); else only the others are listed
   const standing = new Map<string, string>();
@@ -134,12 +136,9 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
               </div>
             ))}
           </div>
-          <Grid>
-            <Field label={u("instrumentCal")}><input name="instruments" defaultValue={draft?.instruments ?? ""} className={inputCls} /></Field>
-            <Field label={u("attachmentRefs")}><input name="attachmentRefs" placeholder="P1–P3, M1, LOG" defaultValue={draft?.attachmentRefs ?? ""} className={inputCls} /></Field>
-            <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>
-          </Grid>
-          <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>
+          {/* 表单瘦身 (朱总 2026-12-28): 使用仪器 and 附件引用 were never filled on an issued report (0 / 23) — off the form, the data stays; what is still open is one optional line */}
+          <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>
+          <Field label={u("conclusionLimits")}><ConclusionDraft defaultValue={draft?.conclusion ?? ""} lang={lang} rows={2} className={inputCls} hint={u("conclusionAuto")} /></Field>
         </Card>
         </div>
         <Card title={<>{u("needsTitle")} <Tag>{u("internalOnly")}</Tag></>}>

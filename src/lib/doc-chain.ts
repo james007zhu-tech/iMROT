@@ -35,7 +35,7 @@ export const CHAINS: Record<BusinessMode, ChainStep[]> = {
 
 export interface ChainDoc { no: string; type: string; date?: string | null; hidden?: boolean /** this reader may not see the number: the step shows as done, nothing more (v5 P2-7) */;
   /** the paper itself, one tap from the chain (朱总 2026-12-22): the signed and stamped version when it may be sealed, else the plain PDF with the reason in words */ pdf?: { href: string; sealed: boolean; why?: string } }
-export interface ChainSlot extends ChainStep { docs: ChainDoc[]; done: boolean; next: boolean;
+export interface ChainSlot extends ChainStep { docs: ChainDoc[]; done: boolean; next: boolean; /** the step under another name for this kind of order (合作维修: 送修 · 维修中, 我方验收 · 取回, 客户验收) — a key of the chain's own words */ as?: string;
   /** empty, and the order has gone past it (a later step is done): it is not what the order waits for */ skipped?: boolean;
   /** empty, not required, and it stands between what is done and what is next: it can be done now (the chain offers the way in) */ open?: boolean; /** where the step that is still empty is done — the "next" box is a way in, not only a word (朱总 2026-12-22) */ href?: string }
 

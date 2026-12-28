@@ -238,7 +238,7 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
         <Card title={u("reportContent")}>
           <Grid>
             <Field label={t("alarmCode")}><input name="reportedAlarm" className={`${inputCls} font-semibold text-fault`} /></Field>
-            <Field label={t("impact")} required><select name="productionImpact" className={inputCls}><option value="STOPPED">{u("impactStopped")}</option><option value="DEGRADED">{u("impactDegraded")}</option><option value="NONE">{u("impactNone")}</option></select></Field>
+            <Field label={t("impact")} required><select name="productionImpact" required defaultValue="" className={inputCls}><option value="" disabled>{u("impactChoose")}</option><option value="STOPPED">{u("impactStopped")}</option><option value="DEGRADED">{u("impactDegraded")}</option><option value="NONE">{u("impactNone")}</option></select></Field>
           </Grid>
           <Field label={t("symptom")} required><textarea name="reportedSymptom" required rows={2} defaultValue={fromEr?.fault ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
           <Grid>

@@ -67,6 +67,23 @@ export async function orderChainSlots(no: string): Promise<{ no: string; slots: 
   // that is next leads to its page — for whoever may open that page.
   // 朱总 2026-12-23: the same for 合作维修 and 自修 — and the optional steps that can be done now (询价, 采购, 入库, 出库 …) are ways in too
   // outside 合作维修 the purchase goes on where it already stands: the POTH is raised from the order's inquiry, the goods are taken in on the POTH
+  // 合作维修 (朱总 2026-12-28): the boxes say what happens there — the machine is sent and under repair, we accept and take it back, the customer accepts
+  if (o.mode === "PARTNER_REPAIR") for (const x of slots) { if (x.key === "OB") x.as = "OB_P"; if (x.key === "IB") x.as = "IB_P"; if (x.key === "AC") x.as = "AC_P"; }
+  // 朱总 2026-12-28 (a POTH in force, the chain said "出库 OBTH · 下一步"): the machines went to the partner for the quote and
+  // that hand-over stands on the PRTH — it IS the sending. Once the POTH is there, the box is done by that record (the
+  // PRTH and the day it went), and what the order waits for is the partner's 完成 and our acceptance.
+  if (o.mode === "PARTNER_REPAIR") {
+    const ob = slots.find((x) => x.key === "OB"), po = slots.find((x) => x.key === "PO");
+    if (ob && !ob.docs.length && po?.done) {
+      const h = (await prisma.purchaseInquiry.findMany({ where: { serviceOrderId: o.id, kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, select: { no: true, handover: true } })).find((q) => !!q.handover);
+      if (h) {
+        const was = ob.next, at = (h.handover as { at?: string } | null)?.at;
+        ob.docs = [docTypeAllowed(me, "PR") ? { no: h.no, type: "PR", date: at ? localIso(new Date(at))?.slice(0, 10) : null } : { no: "·ho", type: "PR", hidden: true }];
+        ob.done = true; ob.next = false; ob.skipped = false; ob.open = false;
+        if (was) { const nx = slots.slice(slots.indexOf(ob) + 1).find((x) => !x.done && !x.optional); if (nx) { nx.next = true; nx.skipped = false; } }
+      }
+    }
+  }
   const lastOf = (t: string) => [...o.documents].reverse().find((d) => d.type === t)?.no;
   for (const x of slots) if ((x.next || x.open) && !x.docs.length) {
     const pr = lastOf("PR"), po = lastOf("PO");

@@ -28,6 +28,11 @@ export default async function Routing({ searchParams }: { searchParams: Promise<
     "use server";
     await guarded(async () => { const a = await currentEmployee(); await setRoutingRule({ actorCode: a.code, assetType: String(f.get("assetType") ?? ""), mode: f.get("mode") === "PARTNER" ? "PARTNER" : "SELF", supplierId: String(f.get("supplierId") ?? "") || null }); return "saved"; }, "/admin/routing");
   }
+  async function carriers(f: FormData) {
+    "use server";
+    await guarded(async () => { const a = await currentEmployee(); await (await import("@/server/pick-list")).setPickList({ key: "CARRIER", items: String(f.get("items") ?? "").split(/\r?\n/), actorCode: a.code }); return "saved"; }, "/admin/routing");
+  }
+  const carrierList = await (await import("@/server/pick-list")).pickList("CARRIER");
   async function lead(f: FormData) {
     "use server";
     await guarded(async () => { const a = await currentEmployee(); await setRepairLead({ actorCode: a.code, employeeCode: String(f.get("employeeCode") ?? ""), on: f.get("on") === "1" }); return "saved"; }, "/admin/routing");
@@ -58,6 +63,11 @@ export default async function Routing({ searchParams }: { searchParams: Promise<
           <select name="employeeCode" required aria-label={u("rtLeadTitle")} className={`${inputCls} max-w-md`}><option value="">—</option>{staff.filter((p) => !p.repairLead).map((p) => <option key={p.code} value={p.code}>{p.code} {p.nameLocal || p.name}</option>)}</select>
           <button className={btnGhost}>{u("rtLeadAdd")}</button>
         </form>
+      </Card>
+      {/* 运输方式 (朱总 2026-12-28): the list the 送修 and 取回 forms offer — the company's own data, kept here and not in the code */}
+      <Card title={u("carrierListTitle")}>
+        <p className="mb-2 text-xs text-navy/70">{u("carrierListHint")}</p>
+        <form action={carriers} data-nodraft data-carriers className="flex flex-wrap items-end gap-2"><textarea name="items" rows={Math.max(5, carrierList.length + 1)} defaultValue={carrierList.join("\n")} className={`${inputCls} max-w-md`} /><button className={btnGhost}>{c("save")}</button></form>
       </Card>
     </div>
   );

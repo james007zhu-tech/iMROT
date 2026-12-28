@@ -18,6 +18,8 @@ import { motorPartnerId, sendMotorInquiriesToPartner } from "../../src/server/sr
 import { autoPartnerStatements, disputeStatement, rewriteStatement, signStatementAsPartner, signStatementAsUs, statementOf, statementsOf, writeStatement } from "../../src/server/partner-statement";
 import { periodOf } from "../../src/lib/partner-statement";
 import { noticesFor } from "../../src/server/notify";
+// 完工数据 and 我方验收 (rule 127): invented figures
+const MEAS = { insulation: 550, rUV: 1.21, rVW: 1.2, rWU: 1.22 }, BACK = { carrier: "Van", by: "Probe Collector", at: new Date().toISOString() };
 
 const assert = (ok: unknown, what: string) => { if (!ok) throw new Error(`STATEMENT FAIL: ${what}`); console.log(`  ok  ${what}`); };
 const fails = async (f: () => Promise<unknown>) => f().then(() => "ran", (e) => (e as Error).message.split(":")[0]);
@@ -67,10 +69,10 @@ async function main() {
 
     console.log("6 · 月度对账：每台一行，双方签字");
     assert((await writeStatement(partner.id, period)) === null, "还没有完成的设备：不出对账单");
-    await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("run1")] });
-    await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", files: [vid("run2")] });
+    await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [vid("run1")] });
+    await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", measures: MEAS, files: [vid("run2")] });
     assert((await writeStatement(partner.id, period)) === null, "合作伙伴报了完成、销售还没验收：不算，不出对账单");
-    await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: sales.code });
+    await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: sales.code });
     const first = await writeStatement(partner.id, period);
     assert(!!first && first.no === `${partner.code}-${period}` && Number(first.total) === 2000 && (first.lines as unknown[]).length === 1, "验收通过一台 → 对账单一行，2000");
     assert((await writeStatement(partner.id, period)) === null, "同一个月的对账单只出一次");
@@ -83,7 +85,7 @@ async function main() {
     await disputeStatement(me, period, "second motor is finished too");
     s = (await statementOf(partner.id, period))!;
     assert(s.state === "DISPUTED" && (await fails(() => signStatementAsUs({ actorCode: md.code, supplierId: partner.id, period }))) === "STATEMENT_IS_DISPUTED" && (await noticesFor(md)).some((n) => n.kind === "statementDisputed" && n.ref === s.no), "对方有异议：我方不能签，MD 收到提醒");
-    await checkPartnerEvidence({ orderNo: no, assetCode: m2.code, ok: true, actorCode: sales.code });
+    await checkPartnerEvidence({ orderNo: no, assetCode: m2.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: sales.code });
     assert((await fails(() => rewriteStatement({ actorCode: sales.code, supplierId: partner.id, period }))) === "NO_PERMISSION", "重出对账单：MD / 财务 / 采购");
     await rewriteStatement({ actorCode: md.code, supplierId: partner.id, period });
     s = (await statementOf(partner.id, period))!;

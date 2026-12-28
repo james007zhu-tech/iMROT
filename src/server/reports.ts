@@ -56,7 +56,8 @@ const d = (x: Date | null | undefined) => (x ? localIso(x)!.slice(0, 10) : "");
 type TestRow = { test: string; criterion?: string; result?: string; recordId?: string; pass?: boolean };
 
 const KIND: Record<string, string> = { REPAIR: "Repair\nซ่อม", MAINTENANCE: "Maintenance\nบำรุงรักษา", OVERHAUL: "Overhaul\nยกเครื่อง", CONTRACT: "Contract service\nบริการตามสัญญา", PARTS_SALE: "Parts supply\nจำหน่ายอะไหล่" };
-const IMPACT: Record<string, string> = { STOPPED: "Line stopped\nไลน์ผลิตหยุด", DEGRADED: "Running degraded\nผลิตได้แต่ช้าลง", NONE: "No production impact\nไม่กระทบการผลิต" };
+// 对生产的影响 (朱总 2026-12-28): what a stop of this machine does to production — 停机就停产 / 停机就减产 / 停机不影响
+const IMPACT: Record<string, string> = { STOPPED: "Production stops when this machine stops\nเครื่องหยุด การผลิตหยุด", DEGRADED: "Output drops when this machine stops\nเครื่องหยุด กำลังผลิตลดลง", NONE: "A stop does not affect production\nเครื่องหยุด ไม่กระทบการผลิต" };
 /** Report names as the customer reads them — never template numbers ("Repair Report 09"). */
 const REPORT_NAME: Record<string, [string, string]> = { IN: ["Diagnostic report", "รายงานการตรวจสอบ"], RP: ["Repair report", "รายงานการซ่อม"], PM: ["Maintenance record", "บันทึกการบำรุงรักษา"], FS: ["Field service report", "รายงานบริการนอกสถานที่"] };
 const both = (n?: [string, string]) => (n ? `${n[0]}  ${n[1]}` : "");
@@ -201,7 +202,11 @@ async function serviceFields(doc: { no: string; issuedAt: Date; createdBy: { nam
 
   // 12 / 13: from the acceptance record
   const acc = o.acceptance;
-  const dv = (acc?.deliverables as { deliverable: string; criterion?: string; result?: string }[] | null) ?? [];
+  const dv0 = (acc?.deliverables as { deliverable: string; criterion?: string; result?: string }[] | null) ?? [];
+  // 客户验收单必须要有附件清单，例如换下来的轴承 (朱总 2026-12-28): the parts taken out, as our own acceptance of the partner's
+  // work recorded them, are listed with what is handed over — also when nobody typed them on the customer's sheet
+  const oldParts = [...new Set((await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { serviceOrderId: o.id }, checkResult: "OK" }, orderBy: { at: "asc" }, select: { checkData: true } })).flatMap((m) => ((m.checkData as { oldParts?: string[] } | null)?.oldParts ?? [])))];
+  const dv = [...dv0, ...oldParts.filter((x) => !dv0.some((d) => d.deliverable.includes(x))).map((x) => ({ deliverable: `Replaced part returned  ชิ้นส่วนเก่าที่ส่งคืน\n${x}`, criterion: "Handed over with the machine  ส่งคืนพร้อมเครื่อง", result: "" }))];
   const reports = o.documents.map((x) => `${x.no}  ${(x.type === "RP" && x.templateCode === "10" ? REPORT_NAME.FS : REPORT_NAME[x.type])?.[0] ?? ""}`.trim()); // English name only: one report per line in a narrow cell
   const shared = { ...party, ...equipment, CUSTOMER_PO: po, REPORTS: reports.join("\n") || "—", DELIVERY_NOTES: o.deliveries.map((x) => x.no).join("\n") || "—",
     L_DV_NO: dv.map((_, i) => i + 1), L_DV_ITEM: dv.map((x) => x.deliverable), L_DV_CRITERION: dv.map((x) => x.criterion ?? ""), L_DV_RESULT: dv.map((x) => x.result ?? ""),

@@ -33,6 +33,7 @@ export async function register() {
   // (the runtime test beside the import keeps this — and sharp, deep below it — out of the edge bundle)
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.PARTNER_AUTO !== "off") {
     const partner = async () => {
+      try { const out = await (await import("./server/partner-flow")).dispatchAllHandedOver(); if (out.length) console.log(`[partner] 外送 records written from the hand-over: ${out.join(", ")}`); } catch (e) { console.error("[partner] auto dispatch failed", e); }
       try { const sent = await (await import("./server/srm")).sendMotorInquiriesToPartner(); if (sent.length) console.log(`[partner] motor inquiries sent to the partner: ${sent.join(", ")}`); } catch (e) { console.error("[partner] motor inquiries failed", e); }
       try { const st = await (await import("./server/partner-statement")).autoPartnerStatements(); if (st.length) console.log(`[partner] statements written: ${st.join(", ")}`); } catch (e) { console.error("[partner] statements failed", e); }
     };

@@ -115,8 +115,10 @@ export async function partnerInquiry(me: Me, no: string) {
   if (!q) return null;
   // 价目表: the rated power on the machine's file is offered in the form (the partner checks it against the plate)
   const codes = ((q.lines as { assetCode?: string }[] | null) ?? []).map((l) => l.assetCode).filter((c): c is string => !!c);
+  // 完工数据 (朱总 2026-12-28): which figures a machine must be finished with follows its kind (a motor: windings)
+  const types: Record<string, string> = Object.fromEntries((codes.length ? await prisma.asset.findMany({ where: { code: { in: codes } }, select: { code: true, type: true } }) : []).map((a) => [a.code, a.type as string]));
   const kw = Object.fromEntries((codes.length ? await prisma.asset.findMany({ where: { code: { in: codes } }, select: { code: true, model: { select: { ratedPowerKw: true } } } }) : []).filter((a) => a.model?.ratedPowerKw != null).map((a) => [a.code, Number(a.model!.ratedPowerKw)]));
-  return { ...view(q, me), photos: await photosOf(q), kw };
+  return { ...view(q, me), photos: await photosOf(q), kw, types };
 }
 /**
  * 带着接收时的照片出去，一一对应 (朱总 2026-12-03): the photos the partner sees with each machine of an inquiry — once

@@ -8,6 +8,7 @@
  *   · every machine 完成 → the order is ready: DNTH and IVTH are written at once (我方不复测 — the partner's test
  *     report stands), the KAM arranges the one trip; 已从合作伙伴取回 is one tap and writes the 外协返回 record behind it.
  */
+import { logisticsGaps, measureGaps, type Logistics, type Measures } from "@/lib/partner-accept";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { hasRole } from "@/lib/caps";
@@ -52,7 +53,36 @@ export async function sendAfterApproval(poNo: string) {
   if (!po || po.kind !== "SUBCONTRACT" || po.status !== "DRAFT" || !po.approvedAt) return false;
   await prisma.purchaseOrder.update({ where: { id: po.id }, data: { status: "SENT" } });
   await audit((await desk()).id, "PO_SENT", po.no, { by: "system", after: "MD approval" });
+  await dispatchIfHandedOver(po.no).catch((e) => console.warn(`[partner] dispatch ${po.no}: ${(e as Error).message.slice(0, 120)}`));
   return true;
+}
+/**
+ * 订单生效就是维修中 (朱总 2026-12-28: after the POTH "下一步是 OBTH" was one more thing to press — "从 ERTH 到 ATH 到 OBTH 到
+ * PRTH 都是一键完成"). The machines went to the partner for the quote, and that hand-over stands on the PRTH (who, when,
+ * how). So once the POTH is in force the system writes each machine's 外送 record (OBTH) itself from that hand-over — no
+ * form. A machine with no hand-over on record is left for a person: the chain then says so.
+ */
+/** The same for every partner POTH in force — the hourly pass: orders that were in force before this rule, a hand-over entered late. */
+export async function dispatchAllHandedOver(): Promise<string[]> {
+  const out: string[] = [];
+  for (const po of await prisma.purchaseOrder.findMany({ where: { kind: "SUBCONTRACT", status: { in: ["SENT", "PARTIAL"] }, approvedAt: { not: null } }, select: { no: true }, take: 200 }))
+    out.push(...(await dispatchIfHandedOver(po.no).catch((e) => { console.warn(`[partner] dispatch ${po.no}: ${(e as Error).message.slice(0, 120)}`); return []; })));
+  return out;
+}
+export async function dispatchIfHandedOver(poNo: string): Promise<string[]> {
+  const po = await prisma.purchaseOrder.findUnique({ where: { no: poNo }, include: PO_PICK });
+  if (!po?.serviceOrder || po.kind !== "SUBCONTRACT" || !po.approvedAt || !["SENT", "PARTIAL"].includes(po.status)) return [];
+  const { handoverOf, dispatchToPartner } = await import("@/server/srm");
+  const d = await desk(), out: string[] = [];
+  for (const a of po.serviceOrder.assets) {
+    if (cycleOf(stagesOf(po, a.assetId)).length) continue; // already out on this POTH
+    const h = await handoverOf(po.serviceOrder.id, a.assetId);
+    if (!h || h.handover.supplierId !== po.supplierId) continue;
+    const r = await dispatchToPartner({ poNo: po.no, actorCode: d.code, assetCode: a.asset.code, accessories: h.item.accessories.map((x) => `${x.item} × ${x.qty}`).join("\n") || undefined, condition: h.item.condition, carriedBy: [h.handover.deliveredBy, h.handover.carrier].filter(Boolean).join(" · "), partnerSigned: h.handover.receivedBy, movedAt: new Date(h.handover.at) });
+    out.push(r.no);
+  }
+  if (out.length) await audit(d.id, "PARTNER_DISPATCH_AUTO", po.no, { by: "system", obth: out });
+  return out;
 }
 
 const PO_PICK = { serviceOrder: { include: { assets: { include: { asset: true } } } }, supplier: true, milestones: { orderBy: { at: "asc" as const } } };
@@ -62,13 +92,15 @@ const stagesOf = (po: { milestones: { assetId: string | null; stage: string }[] 
  * The partner's own progress line, from the portal. `inquiryNo` is the PRTH the partner knows the job by. 完成 needs
  * the test report or the video (a file, or a link). When the last machine is 完成 the order is made ready.
  */
-export async function partnerProgress(me: { login: string; name: string; supplierId: string }, inquiryNo: string, input: { assetCode: string; stage: string; note?: string; files?: Att[]; link?: string }) {
+export async function partnerProgress(me: { login: string; name: string; supplierId: string }, inquiryNo: string, input: { assetCode: string; stage: string; note?: string; files?: Att[]; link?: string; /** 完工数据 (朱总 2026-12-28) */ measures?: Measures }) {
   const inq = await prisma.purchaseInquiry.findFirst({ where: { no: inquiryNo, supplierId: me.supplierId, kind: "SUBCONTRACT" }, select: { id: true } });
   const po = inq ? await prisma.purchaseOrder.findFirst({ where: { inquiryId: inq.id, supplierId: me.supplierId, kind: "SUBCONTRACT", status: { in: ["SENT", "PARTIAL"] } }, include: PO_PICK }) : null;
   if (!po || !po.serviceOrder) throw new Error("PARTNER_NO_ORDER");
   const stage = input.stage as PartnerStageKind;
   if (!MANUAL_STAGES.includes(stage)) throw new Error("PARTNER_STAGE");
   const link = po.serviceOrder.assets.find((a) => a.asset.code === input.assetCode);
+  // the 外送 record is the system's to write (dispatchIfHandedOver): a partner reporting on a machine it holds is never stopped by a paper of ours that is missing
+  if (link && !atPartner(stagesOf(po, link.assetId)) && (await dispatchIfHandedOver(po.no)).length) return partnerProgress(me, inquiryNo, input);
   if (!link || !atPartner(stagesOf(po, link.assetId))) throw new Error("PARTNER_MACHINE");
   // 完成 already reported: nothing more until sales sends it back for new evidence (退回补拍)
   if (partnerDone(stagesOf(po, link.assetId)) && evidenceState(po.milestones, link.assetId) !== "REDO") throw new Error("PARTNER_ALREADY_DONE");
@@ -81,9 +113,12 @@ export async function partnerProgress(me: { login: string; name: string; supplie
     const blank = files.filter((f) => isMedia(f) && !f.takenAt);
     if (blank.length) throw new Error(`PARTNER_FILE_NO_TIME:${blank.map((f) => f.name).join(", ").slice(0, 80)}`);
     if (!files.some((f) => isVideo(f) && f.takenAt)) throw new Error("PARTNER_DONE_NEEDS_VIDEO");
+    // 维修完成必须要有验收报告里对应的几项数据 (朱总 2026-12-28): a motor — insulation and the resistance between the terminals; balancing that was done — its figures
+    const gaps = measureGaps(link.asset.type, input.measures, "PARTNER");
+    if (gaps.length) throw new Error(`PARTNER_DONE_NEEDS_DATA:${gaps.join(",")}`);
   }
   const d = await desk();
-  await prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage, note: [input.note?.trim(), `— ${me.name} (${me.login})`].filter(Boolean).join(" "), attachments: files.length ? (files as unknown as Prisma.InputJsonValue) : undefined, byId: d.id } });
+  await prisma.subcontractMilestone.create({ data: { purchaseOrderId: po.id, assetId: link.assetId, stage, note: [input.note?.trim(), `— ${me.name} (${me.login})`].filter(Boolean).join(" "), attachments: files.length ? (files as unknown as Prisma.InputJsonValue) : undefined, ...(stage === "COMPLETED" && input.measures && Object.keys(input.measures).length ? { data: input.measures as Prisma.InputJsonValue } : {}), byId: d.id } });
   await audit(d.id, "PARTNER_PROGRESS", po.no, { by: me.login, machine: input.assetCode, stage, files: files.length });
   // 完成 now waits for the sales person's look at the evidence (checkPartnerEvidence) — the order moves on from there
   return { poNo: po.no, stage, ready: null as Awaited<ReturnType<typeof readyIfAllDone>> };
@@ -95,11 +130,12 @@ export async function partnerProgress(me: { login: string; name: string; supplie
  * moves on (DNTH + IVTH as before) — or REDO with the reason: the partner sees it in the portal and reports 完成 again
  * with new evidence. Nothing is deleted; the verdict stands on the milestone with who and when.
  */
-export async function checkPartnerEvidence(input: { orderNo: string; assetCode: string; ok: boolean; note?: string; actorCode: string }) {
+export async function checkPartnerEvidence(input: { orderNo: string; assetCode: string; ok: boolean; note?: string; actorCode: string;
+  /** 我方验收 (朱总 2026-12-28): our own figures (they start from the partner's), how the machine came back, the parts taken out */ measures?: Measures; logistics?: Logistics; oldParts?: string[] }) {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
-  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.orderNo }, select: { id: true, no: true, salesId: true, customer: { select: { salesId: true, siliconId: true } }, assets: { select: { assetId: true, asset: { select: { code: true } } } } } });
+  const o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no: input.orderNo }, select: { id: true, no: true, salesId: true, assigneeId: true, customer: { select: { salesId: true, siliconId: true } }, assets: { select: { assetId: true, asset: { select: { code: true, type: true } } } } } });
   const owns = o.salesId === actor.id || o.customer.salesId === actor.id || o.customer.siliconId === actor.id;
-  if (!actor.active || !(hasRole(actor, "MD") || (hasRole(actor, "SALES") && owns))) throw new Error("NO_PERMISSION");
+  if (!actor.active || !(hasRole(actor, "MD") || (hasRole(actor, "SALES") && owns) || (hasRole(actor, "ENGINEER") && o.assigneeId === actor.id))) throw new Error("NO_PERMISSION");
   const link = o.assets.find((a) => a.asset.code === input.assetCode);
   if (!link) throw new Error("PARTNER_MACHINE");
   const ms = await prisma.subcontractMilestone.findMany({ where: { purchaseOrder: { serviceOrderId: o.id, kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, assetId: link.assetId }, orderBy: { at: "asc" }, include: { purchaseOrder: { select: { no: true } } } });
@@ -109,10 +145,26 @@ export async function checkPartnerEvidence(input: { orderNo: string; assetCode: 
   if (last.checkResult) throw new Error(`EVIDENCE_ALREADY_CHECKED:${last.checkResult}`);
   const note = input.note?.trim() || null;
   if (!input.ok && !note) throw new Error("EVIDENCE_REDO_NEEDS_REASON");
-  await prisma.subcontractMilestone.update({ where: { id: last.id }, data: { checkResult: input.ok ? "OK" : "REDO", checkedAt: new Date(), checkedBy: actor.code, checkNote: note } });
-  await audit(actor.id, input.ok ? "PARTNER_EVIDENCE_OK" : "PARTNER_EVIDENCE_REDO", last.purchaseOrder.no, { machine: input.assetCode, note });
+  // 我方验收: passing it is a signed record — the figures of this kind of machine, how it came back, who signs and when.
+  // The acceptor's own account is the signature (their recorded signature prints where a paper shows it).
+  const now = new Date();
+  let checkData: Prisma.InputJsonValue | undefined;
+  if (input.ok) {
+    const gaps = [...measureGaps(link.asset.type, input.measures, "US"), ...logisticsGaps(input.logistics)];
+    if (gaps.length) throw new Error(`ACCEPT_NEEDS:${gaps.join(",")}`);
+    checkData = { measures: input.measures ?? {}, logistics: input.logistics ?? {}, oldParts: input.oldParts ?? [], signedBy: actor.code, signedName: actor.name, signedAt: now.toISOString() } as Prisma.InputJsonValue;
+  }
+  await prisma.subcontractMilestone.update({ where: { id: last.id }, data: { checkResult: input.ok ? "OK" : "REDO", checkedAt: now, checkedBy: actor.code, checkNote: note, ...(checkData ? { checkData } : {}) } });
+  await audit(actor.id, input.ok ? "PARTNER_EVIDENCE_OK" : "PARTNER_EVIDENCE_REDO", last.purchaseOrder.no, { machine: input.assetCode, note, ...(input.ok ? { carrier: input.logistics?.carrier, oldParts: (input.oldParts ?? []).length } : {}) });
+  // every machine accepted → they are back with us (the 外协返回 record writes itself from the acceptance), then the customer's papers
+  let ibNo: string | null = null;
+  if (input.ok) {
+    const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { no: last.purchaseOrder.no }, include: PO_PICK });
+    const there = po.serviceOrder!.assets.filter((a) => atPartner(stagesOf(po, a.assetId)));
+    if (there.length && there.every((a) => evidenceState(po.milestones, a.assetId) === "OK")) ibNo = (await collectFromPartner({ poNo: po.no, actorCode: actor.code }).catch((e) => { console.warn(`[partner] collect ${po.no}: ${(e as Error).message.slice(0, 120)}`); return null; }))?.ibNo ?? null;
+  }
   const ready = input.ok ? await readyIfAllDone(last.purchaseOrder.no) : null;
-  return { poNo: last.purchaseOrder.no, result: input.ok ? "OK" as const : "REDO" as const, ready };
+  return { poNo: last.purchaseOrder.no, result: input.ok ? "OK" as const : "REDO" as const, ready, ibNo };
 }
 
 /**

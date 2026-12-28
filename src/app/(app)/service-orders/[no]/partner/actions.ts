@@ -1,6 +1,7 @@
 "use server";
 /** Server actions of the 合作维修 page. Own module so only the order number is bound (rule: actions never close over translators or helpers). */
 import { mediaOf } from "@/lib/media";
+import { oldPartsOf, readMeasures } from "@/lib/partner-accept";
 import { assertOrderAccess } from "@/server/scope";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
@@ -77,7 +78,7 @@ export async function handoverAction(no: string, f: FormData) {
     const items = [];
     // photos taken at the hand-over come from the media box (JSON of stored files); a plain file field still works
     for (const c of codes) items.push({ assetCode: c, photos: [...mediaOf(f.get(`ph_${c}`), "HANDOVER_PHOTO"), ...(await files(`phf_${c}`, "HANDOVER_PHOTO"))], accessories: str(f, `acc_${c}`), condition: str(f, `cond_${c}`) });
-    const r = await handOverToPartner({ no, actorCode: me.code, supplierId: String(f.get("supplierId") ?? ""), deliveredBy: String(f.get("deliveredBy") ?? ""), receivedBy: String(f.get("receivedBy") ?? ""), at: date(f, "at") ?? new Date(), place: String(f.get("place") ?? ""), note: str(f, "note"), neededBy: date(f, "neededBy"), sheet: await files("sheet", "HANDOVER_SHEET"), items });
+    const r = await handOverToPartner({ no, actorCode: me.code, supplierId: String(f.get("supplierId") ?? ""), deliveredBy: String(f.get("deliveredBy") ?? ""), receivedBy: String(f.get("receivedBy") ?? ""), at: date(f, "at") ?? new Date(), place: String(f.get("place") ?? ""), carrier: str(f, "carrier"), note: str(f, "note"), neededBy: date(f, "neededBy"), sheet: await files("sheet", "HANDOVER_SHEET"), items });
     return { ok: r.no, to: back(no) };
   }, back(no));
 }
@@ -102,7 +103,8 @@ export async function batchReturnAction(no: string, f: FormData) {
 export async function evidenceAction(no: string, f: FormData) {
   await guarded(async () => {
     const me = await currentEmployee(); await assertOrderAccess(me, no);
-    const r = await (await import("@/server/partner-flow")).checkPartnerEvidence({ orderNo: no, assetCode: String(f.get("assetCode")), ok: String(f.get("verdict")) === "OK", note: str(f, "note"), actorCode: me.code });
+    const r = await (await import("@/server/partner-flow")).checkPartnerEvidence({ orderNo: no, assetCode: String(f.get("assetCode")), ok: String(f.get("verdict")) === "OK", note: str(f, "note"), actorCode: me.code,
+      measures: readMeasures((k) => str(f, k)), logistics: { carrier: str(f, "backCarrier"), by: str(f, "backBy"), at: date(f, "backAt")?.toISOString() }, oldParts: oldPartsOf(str(f, "oldParts")) });
     return r.result;
   }, back(no));
 }

@@ -1627,6 +1627,8 @@ model SubcontractMilestone {
   checkedAt       DateTime?
   checkedBy       String? /// employee code
   checkNote       String?
+  data          Json? /// 完工数据 the partner reports with 完成 (lib/partner-accept Measures): insulation, winding resistances, balancing
+  checkData     Json? /// 我方验收 {measures, logistics:{carrier,by,at}, oldParts[], signedBy, signedName, signedAt}
   sourceDocNo     String? /// OBTH / IBTH that wrote it
   byId            String
   by              Employee      @relation("MilestoneBy", fields: [byId], references: [id])
@@ -2804,4 +2806,12 @@ model PartnerStatement {
   createdAt       DateTime  @default(now())
 
   @@unique([supplierId, period])
+}
+
+/// 下拉清单由 MD 维护 (朱总 2026-12-28: 运输方式 …) — names that belong to the company's own data, not to the code
+model PickList {
+  key       String   @id
+  items     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

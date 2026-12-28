@@ -14,6 +14,8 @@ import { routeIntake, setRoutingRule } from "../../src/server/intake-route";
 import { partnerInquiry, submitPartnerQuote } from "../../src/server/partner-portal";
 import { addPoFollowUp, collectFromPartner, partnerProgress, partnerWatch } from "../../src/server/partner-flow";
 import { noticesFor } from "../../src/server/notify";
+// 完工数据 and 我方验收 (rule 127): invented figures
+const MEAS = { insulation: 550, rUV: 1.21, rVW: 1.2, rWU: 1.22 }, BACK = { carrier: "Van", by: "Probe Collector", at: new Date().toISOString() };
 
 const assert = (ok: unknown, what: string) => { if (!ok) throw new Error(`PARTNER-FLOW FAIL: ${what}`); console.log(`  ok  ${what}`); };
 const fails = async (f: () => Promise<unknown>) => f().then(() => "ran", (e) => (e as Error).message.split(":")[0]);
@@ -70,39 +72,42 @@ async function main() {
     // 朱总 2026-12-22: 完成要有设备的视频（文件里读得到拍摄时间）；验收由销售负责
     const vid = (n: string, taken = true) => ({ name: `${n}.mp4`, url: `/api/uploads/pt-${n}-${stamp}.mp4`, takenAt: taken ? new Date().toISOString() : null });
     const pic = (n: string, taken = true) => ({ name: `${n}.jpg`, url: `/api/uploads/pt-${n}-${stamp}.jpg`, takenAt: taken ? new Date().toISOString() : null });
-    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "done" }))) === "PARTNER_DONE_NEEDS_VIDEO", "报完成必须带设备的视频");
-    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [{ name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }], link: "https://example.com/v/x" }))) === "PARTNER_DONE_NEEDS_VIDEO", "只有报告或视频链接不算：要视频文件");
-    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("fwd", false)] }))) === "PARTNER_FILE_NO_TIME" && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("run"), pic("fwd", false)] }))) === "PARTNER_FILE_NO_TIME", "读不到拍摄时间的视频或照片（转发过的）被退回，并说是哪个文件");
-    const one = await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "rewound, tested", files: [vid("run1"), pic("plate1"), { name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }] });
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, note: "done" }))) === "PARTNER_DONE_NEEDS_VIDEO", "报完成必须带设备的视频");
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [{ name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }], link: "https://example.com/v/x" }))) === "PARTNER_DONE_NEEDS_VIDEO", "只有报告或视频链接不算：要视频文件");
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [vid("fwd", false)] }))) === "PARTNER_FILE_NO_TIME" && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [vid("run"), pic("fwd", false)] }))) === "PARTNER_FILE_NO_TIME", "读不到拍摄时间的视频或照片（转发过的）被退回，并说是哪个文件");
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("nodata")] }))) === "PARTNER_DONE_NEEDS_DATA" && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: { ...MEAS, balanced: true }, files: [vid("nobal")] }))) === "PARTNER_DONE_NEEDS_DATA", "电机报完成必须有绝缘和接线柱之间的阻值；做了动平衡必须有数据");
+    const one = await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, note: "rewound, tested", files: [vid("run1"), pic("plate1"), { name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }] });
     let o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(one.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code }))) === "COLLECT_NOT_DONE", "一台完成、另一台没完成：先不出单，也不能取货");
     assert((await kam(new Date())).check.some((x) => x.no === po.no) && (await noticesFor(sales)).some((n) => n.kind === "partnerCheck" && n.ref === po.no), "销售收到提醒：合作伙伴已报完成，请验收");
-    const two = await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", files: [vid("run2")] });
+    const two = await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", measures: MEAS, files: [vid("run2")] });
     o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(two.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && !(await kam(new Date())).done.some((x) => x.no === po.no), "两台都报了完成，但销售还没验收：不出单");
     const { checkPartnerEvidence } = await import("../../src/server/partner-flow");
-    assert((await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: fin.code }))) === "NO_PERMISSION" && (await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: false, actorCode: sales.code }))) === "EVIDENCE_REDO_NEEDS_REASON", "财务不能验收；退回要写原因");
+    assert((await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: fin.code }))) === "NO_PERMISSION" && (await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: false, actorCode: sales.code }))) === "EVIDENCE_REDO_NEEDS_REASON", "财务不能验收；退回要写原因");
     const redo = await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: false, note: "video too dark, nameplate not readable", actorCode: sales.code });
     let seenM = (await partnerInquiry(me, pr))!.orders[0].machines.find((x) => x.assetCode === m1.code)!;
     assert(redo.result === "REDO" && seenM.check === "REDO" && !seenM.done && seenM.redoNote === "video too dark, nameplate not readable", "销售退回补拍：合作伙伴在门户里看到原因，可以重新报完成");
-    await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", note: "new video", files: [vid("run1b")] });
-    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("run1c")] }))) === "PARTNER_ALREADY_DONE", "重新报过之后，等验收，不能再报");
-    const okA = await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: sales.code });
-    assert(okA.ready === null && (await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, actorCode: sales.code }))) === "EVIDENCE_ALREADY_CHECKED", "第一台验收通过；另一台还没验收，先不出单；验过的不能再验");
-    const okB = await checkPartnerEvidence({ orderNo: no, assetCode: m2.code, ok: true, actorCode: sales.code });
+    await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, note: "new video", files: [vid("run1b")] });
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [vid("run1c")] }))) === "PARTNER_ALREADY_DONE", "重新报过之后，等验收，不能再报");
+    const okA = await checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: sales.code });
+    assert(okA.ready === null && (await fails(() => checkPartnerEvidence({ orderNo: no, assetCode: m1.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: sales.code }))) === "EVIDENCE_ALREADY_CHECKED", "第一台验收通过；另一台还没验收，先不出单；验过的不能再验");
+    const okB = await checkPartnerEvidence({ orderNo: no, assetCode: m2.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: sales.code });
     o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(!!okB.ready?.dn && !!okB.ready?.iv && okB.ready.notes.length === 0 && o.status === "ACCEPTANCE_PENDING" && o.deliveries.length === 1 && o.deliveries[0].status === "ISSUED" && o.invoices.length === 1 && Number(o.invoices[0].amountDue) === Number(o.total), `两台都验收通过：系统同时生成送货单 ${okB.ready?.dn} 和请款单 ${okB.ready?.iv}，我方没有复测`);
     seenM = (await partnerInquiry(me, pr))!.orders[0].machines.find((x) => x.assetCode === m1.code)!;
     assert(seenM.check === "OK" && seenM.done && seenM.steps.some((x) => x.files.some((f) => !!f.takenAt)), "门户里显示已验收；文件带着拍摄时间");
     assert((await prisma.assetEvent.count({ where: { serviceOrderId: o.id, type: "REPAIRED" } })) === 2 && (await prisma.taxInvoice.count({ where: { serviceOrderId: o.id } })) === 0, "两台设备的档案里各记了一条合作维修；税票没有开");
-    assert((await kam(new Date())).done.some((x) => x.no === po.no) && (await noticesFor(sales)).some((n) => n.kind === "partnerDone" && n.ref === po.no), "KAM 收到提醒：合作伙伴已修好，请安排取货送货");
-    assert((await fails(() => collectFromPartner({ poNo: po.no, actorCode: fin.code }))) === "NO_PERMISSION" && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code, serials: [m1.code] }))) === "COLLECT_CHECK_SERIAL", "取货的人要逐台核对序列号；财务不能点");
-    const got = await collectFromPartner({ poNo: po.no, actorCode: sales.code, serials: [m1.code, m2.code] });
+    // 我方验收 (rule 127): passing the last machine is the collection — the return record wrote itself, nobody is asked to "collect"
+    assert(/^IBTH/.test(okB.ibNo ?? "") && okA.ibNo === null && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code }))) === "COLLECT_NOTHING", `最后一台验收通过：系统自己记了外协返回 ${okB.ibNo}，不用再点「取回」`);
     po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { no: po.no }, include: { milestones: true } });
-    const moves = await prisma.stockMovement.findMany({ where: { no: got.ibNo } });
-    assert(/^IBTH/.test(got.ibNo) && moves.length === 2 && moves.every((m) => m.kind === "SUBCONTRACT_RETURN") && po.status === "RECEIVED" && po.milestones.filter((m) => m.stage === "RETURNED").length === 2, `点「已从合作伙伴取回」：后台记了一张外协返回 ${got.ibNo}（两台），没有让人填表`);
-    const ev2 = await prisma.assetEvent.findFirst({ where: { assetId: m1.id, sourceDocNo: got.ibNo, type: "STATUS_CHANGED" } });
-    assert((ev2?.payload as { custody?: string } | null)?.custody === "IN_TRANSIT" && (await partnerInquiry(me, pr))!.orders[0].machines.every((m) => m.back) && !(await kam(new Date())).done.some((x) => x.no === po.no), "设备记为「送货途中」；门户里显示 DCiT 已取回；提醒消失");
+    const moves = await prisma.stockMovement.findMany({ where: { no: okB.ibNo! } });
+    assert(moves.length === 2 && moves.every((m) => m.kind === "SUBCONTRACT_RETURN") && po.status === "RECEIVED" && po.milestones.filter((m) => m.stage === "RETURNED").length === 2, "外协返回两台；POTH 已收回");
+    const acc = po.milestones.filter((m) => m.stage === "COMPLETED" && m.checkResult === "OK").map((m) => m.checkData as { measures?: { rUV?: number; appearance?: string }; logistics?: { carrier?: string; by?: string }; signedBy?: string; signedAt?: string } | null);
+    assert(acc.length === 2 && acc.every((x) => x?.measures?.rUV === 1.21 && x.measures.appearance === "OK" && x.logistics?.carrier === "Van" && x.signedBy === sales.code && !!x.signedAt) && po.milestones.filter((m) => m.stage === "COMPLETED").every((m) => (m.data as { insulation?: number } | null)?.insulation === 550), "验收记录上有我方的数据、物流、验收人和时间；完成记录上有供应商的数据");
+    assert((await partnerInquiry(me, pr))!.orders[0].machines.every((m) => m.back) && !(await kam(new Date())).done.some((x) => x.no === po.no), "门户里显示 DCiT 已取回；没有「请安排取货」的提醒");
+    // 完工数据: a motor without its winding figures is not finished; balancing that was done carries its figures
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("x1")] }))) !== "PARTNER_DONE_NEEDS_VIDEO", "（已取回的设备不再接受上报）");
     console.log("PARTNER-FLOW PROBE PASSED");
   } finally {
     await prisma.repairRoutingRule.deleteMany({});

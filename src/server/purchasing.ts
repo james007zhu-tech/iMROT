@@ -446,6 +446,12 @@ export async function decidePurchaseOrder(input: { no: string; actorCode: string
 }
 /** Approved → sent to the supplier. */
 export async function sendPurchaseOrder(input: { no: string; actorCode: string }) {
+  const sent = await sendPurchaseOrder0(input);
+  // 合作维修: a POTH in force = 维修中 — the 外送 record writes itself from the hand-over on the PRTH (partner-flow)
+  if (sent.kind === "SUBCONTRACT") await (await import("@/server/partner-flow")).dispatchIfHandedOver(sent.no).catch((e) => console.warn(`[partner] dispatch ${sent.no}: ${(e as Error).message.slice(0, 120)}`));
+  return sent;
+}
+async function sendPurchaseOrder0(input: { no: string; actorCode: string }) {
   const actor = await actorWith(input.actorCode, can.purchase);
   const po = await prisma.purchaseOrder.findUniqueOrThrow({ where: { no: input.no } });
   if (po.status !== "DRAFT") throw new Error(`PO_NOT_DRAFT:${po.no}`);

@@ -16,6 +16,8 @@ import { collectFromPartner, partnerProgress } from "../../src/server/partner-fl
 import { devices, importCoords, mapData, periodOf, setLocation } from "../../src/server/customer-map";
 import { deviceRows } from "../../src/server/customer-map-list";
 import { metricById } from "../../src/lib/metrics";
+// 完工数据 and 我方验收 (rule 127): invented figures
+const MEAS = { insulation: 550, rUV: 1.21, rVW: 1.2, rWU: 1.22 }, BACK = { carrier: "Van", by: "Probe Collector", at: new Date().toISOString() };
 
 const assert = (ok: unknown, what: string) => { if (!ok) throw new Error(`CUSTOMER-MAP FAIL: ${what}`); console.log(`  ok  ${what}`); };
 const fails = async (f: () => Promise<unknown>) => f().then(() => "ran", (e) => (e as Error).message.split(":")[0]);
@@ -84,10 +86,9 @@ async function main() {
     assert(st.color === "orange" && st.late >= 2 && board.todo[0].state === "partner" && board.todo[0].days === 31 && board.todo.some((x) => x.assetCode === w.code && x.state === "waiting"), "31 天后：橙色；「要处理的」里在供应商处的两台排最前，报修超过 3 天还没进门的那台也在");
 
     console.log("验收 26（续）、33：维修完成 → 取回之后才算；时间段只影响「维修完成」");
-    for (const m of [m1, m2]) { await partnerProgress(pme, pr, { assetCode: m.code, stage: "COMPLETED", note: "ok", files: [{ name: "run.mp4", url: `/api/uploads/pt-r-${m.code}-${stamp}.mp4`, takenAt: new Date().toISOString() }] }); await (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: no, assetCode: m.code, ok: true, actorCode: sales.code }); }
-    assert((await prisma.deliveryNote.count({ where: { serviceOrder: { no }, status: "ISSUED" } })) === 1 && (await n()) === "1/0/2/0", "合作伙伴报完成、送货单已开出，但设备还没取回：仍然算在供应商处，不算维修完成");
-    await collectFromPartner({ poNo: po.no, actorCode: sales.code, serials: [m1.code, m2.code] });
-    assert((await n()) === "1/0/0/2", "点「已从合作伙伴取回」之后：在供应商处 0，维修完成 2");
+    for (const m of [m1, m2]) { await partnerProgress(pme, pr, { assetCode: m.code, stage: "COMPLETED", measures: MEAS, note: "ok", files: [{ name: "run.mp4", url: `/api/uploads/pt-r-${m.code}-${stamp}.mp4`, takenAt: new Date().toISOString() }] }); await (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: no, assetCode: m.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: sales.code }); }
+    // 我方验收 (rule 127): the acceptance of the last machine is the collection — the return record and the delivery note write themselves
+    assert((await prisma.deliveryNote.count({ where: { serviceOrder: { no }, status: "ISSUED" } })) === 1 && (await n()) === "1/0/0/2" && (await collectFromPartner({ poNo: po.no, actorCode: sales.code }).then(() => "", (e) => String((e as Error).message).split(":")[0])) === "COLLECT_NOTHING", "两台都验收通过：已取回，在供应商处 0，维修完成 2");
     const lastYear = periodOf("custom", `${new Date().getFullYear() - 1}-01-01`, `${new Date().getFullYear() - 1}-12-31`);
     assert((await n(undefined, { from: lastYear.from, to: lastYear.to })) === "1/0/0/0" && (await n(undefined, periodOf("month"))) === "1/0/0/2", "时间段换成去年：维修完成 0，其余不变；本月：2");
     const all = await devices(md, { customerCode: c.code });

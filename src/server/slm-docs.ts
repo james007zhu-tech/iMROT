@@ -2,6 +2,7 @@
  * Execution documents under a QTTH: INTH inspection · quote lines · RPTH/PMTH jobs · acceptance.
  * Each one appends an event to every asset it concerns and registers its number in Document.
  */
+import { draftConclusion, langOf } from "@/lib/inth-conclusion";
 import { fifoOf, systemCost } from "./fifo";
 import { assertNotSettled } from "./job-cost";
 import { draftOvertimeFromWork } from "@/server/overtime";
@@ -139,10 +140,11 @@ export async function createInspection(input: z.input<typeof InspectionInput>) {
     const data = {
       engineerId: eng.id, inspectedAt: d.inspectedAt ?? open?.inspectedAt ?? undefined,
       symptoms: v(d.symptoms), conditions: v(d.conditions), findings: v(d.findings), probableCause: v(d.probableCause),
-      recommendation: v(d.recommendation), repairPlan: v(d.repairPlan?.trim() || undefined), ...(estimatedCost != null ? { estimatedCost } : {}), tests: (open ? d.tests ?? [] : d.tests) as Prisma.InputJsonValue | undefined, instruments: v(d.instruments),
-      openIssues: v(d.openIssues), conclusion: v(d.conclusion),
+      recommendation: v(d.recommendation), repairPlan: v(d.repairPlan?.trim() || undefined), ...(estimatedCost != null ? { estimatedCost } : {}), tests: (open ? d.tests ?? [] : d.tests) as Prisma.InputJsonValue | undefined, instruments: d.instruments,
+      // 结论由系统先写好 (朱总 2026-12-28): an issued report that arrives without one gets it from what the report already says
+      openIssues: v(d.openIssues), conclusion: v(d.conclusion?.trim() || (d.draft ? undefined : draftConclusion({ findings: d.findings, cause: d.probableCause, plan: d.repairPlan?.trim() || d.recommendation, parts: (needs ?? []).filter((n) => n.kind !== "LABOUR" && n.description && Number(n.qty) > 0).map((n) => `${n.description} ×${n.qty}`) }, langOf(`${d.findings ?? ""}${d.probableCause ?? ""}`)) || undefined)),
       attachments: (d.attachments?.length ? [...((open?.attachments as unknown[] | null) ?? []), ...d.attachments] : open?.attachments ?? undefined) as Prisma.InputJsonValue | undefined,
-      location: v(d.location), attachmentRefs: v(d.attachmentRefs), draft: d.draft,
+      location: v(d.location), attachmentRefs: d.attachmentRefs, draft: d.draft,
       needs: (open ? needs ?? [] : needs) as Prisma.InputJsonValue | undefined,
     };
     const no = open?.no ?? (await allocateNumber(tx, { prefix: "IN", createdByEmployeeCode: eng.code, entityId: order?.entityId ?? asset.entityId }));

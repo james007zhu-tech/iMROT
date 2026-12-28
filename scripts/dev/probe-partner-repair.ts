@@ -22,6 +22,8 @@ import { createEmployee } from "../../src/server/opd";
 import { allocateNumber } from "../../src/lib/numbering-db";
 import { setQuoteLines, receivePurchaseOrder, dispatchToPartner, payInvoice } from "./_probe";
 import { requestPayment } from "../../src/server/pay";
+// 完工数据 and 我方验收 (rule 127): invented figures
+const MEAS = { insulation: 550, rUV: 1.21, rVW: 1.2, rWU: 1.22 }, BACK = { carrier: "Van", by: "Probe Collector", at: new Date().toISOString() };
 
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(`PARTNER FAIL: ${m}`); console.log("  ok  " + m); };
 const refused = async (fn: () => Promise<unknown>, re: RegExp, m: string) => { try { await fn(); assert(false, m); } catch (e) { assert(re.test((e as Error).message), `${m} (${(e as Error).message.split("\n")[0]})`); } };
@@ -120,15 +122,18 @@ async function main() {
   await refused(() => issueDelivery({ serviceOrderNo: o.no, actorCode: md.code, deliverOn: new Date(), delivered: all }), /RETEST_NOT_PASSED/, "no DNTH while the partner is still working on the machine");
   // 流程简化 第 6 步 (2026-12-19): the partner's 完成 makes the order ready — the DNTH and the IVTH are written at once, our own retest is no longer asked for
   // 朱总 2026-12-22 验收要销售负责: typed by the engineer it waits for the sales person's verdict; then the order is made ready
-  const fin00 = await addMilestone({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, stage: "COMPLETED", note: "test report RR-T-1" });
+  const fin00 = await addMilestone({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, stage: "COMPLETED", measures: MEAS, note: "test report RR-T-1" });
   assert(fin00.ready === null && (await prisma.deliveryNote.count({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } })) === 0, "完成 typed by the engineer waits for sales");
-  const fin0 = await (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: o.no, assetCode: motor.code, ok: true, actorCode: md.code });
+  await refused(() => returnFromPartner({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, returned: "Fan cover × 1" }), /ACCESSORIES_MISSING:Terminal box×1/, "a missing terminal box refuses a return entered by hand");
+  await refused(() => (async () => (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: o.no, assetCode: motor.code, ok: true, actorCode: md.code }))(), /ACCEPT_NEEDS:appearance,insulation,rUV,rVW,rWU,carrier,by,at/, "我方验收 needs its figures, how the machine came back, who and when");
+  const fin0 = await (await import("../../src/server/partner-flow")).checkPartnerEvidence({ orderNo: o.no, assetCode: motor.code, ok: true, measures: { ...MEAS, appearance: "OK" as const }, logistics: BACK, actorCode: md.code });
   const autoDn = await prisma.deliveryNote.findFirstOrThrow({ where: { serviceOrder: { no: o.no }, status: "ISSUED" } });
   assert(fin0.ready?.dn === autoDn.no && (await prisma.serviceOrder.findUniqueOrThrow({ where: { no: o.no } })).status === "ACCEPTANCE_PENDING", `完成 → the system wrote ${autoDn.no}; the order waits for the customer`);
 
   console.log("6. return with accessory check; a retest of our own may still be done: fail → rework → pass");
-  await refused(() => returnFromPartner({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, returned: "Fan cover × 1" }), /ACCESSORIES_MISSING:Terminal box×1/, "a missing terminal box refuses the return");
-  const back1 = await returnFromPartner({ poNo: po.no, actorCode: eng.code, assetCode: motor.code, partnerSigned: "Somchai" });
+  // 我方验收 (rule 127): passing it brought the machine back — the 外协返回 record wrote itself
+  const back1 = { no: fin0.ibNo! };
+  assert(!!fin0.ibNo, "the acceptance wrote the return record itself");
   assert((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po.id } })).status === "RECEIVED", `${back1.no} back; POTH RECEIVED`);
   const ibF = await buildFields(back1.no);
   assert(ibF.template === "29" && ibF.values.DISPATCH_NO === out1.no && (ibF.values.L_CHECK as string[]).every((x) => x === "✓"), "return note checks every accessory against the dispatch");

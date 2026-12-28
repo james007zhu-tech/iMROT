@@ -162,11 +162,11 @@ export async function createSubcontractInquiry(input: { no: string; actorCode: s
  * A handover may carry a past date: the motors already out there are entered the same way.
  */
 export type HandoverItem = { assetCode: string; assetId: string; serial: string; erNo: string; photos: AttT[]; accessories: { item: string; qty: number }[]; condition?: string };
-export type Handover = { supplierId: string; supplierName: string; deliveredBy: string; receivedBy: string; at: string; place: string; note?: string; sheet?: AttT[]; items: HandoverItem[]; returned?: { assetCode: string; ibNo: string; at: string }[] };
+export type Handover = { supplierId: string; supplierName: string; deliveredBy: string; receivedBy: string; at: string; place: string; /** 运输方式 (朱总 2026-12-28): how the machines went — one of the MD's list */ carrier?: string; note?: string; sheet?: AttT[]; items: HandoverItem[]; returned?: { assetCode: string; ibNo: string; at: string }[] };
 export const HandoverInput = z.object({
   no: z.string(), actorCode: z.string(), supplierId: z.string().min(1, "HANDOVER_NEEDS_PARTNER"),
   deliveredBy: z.string().trim().min(1, "HANDOVER_NEEDS:deliveredBy"), receivedBy: z.string().trim().min(1, "HANDOVER_NEEDS:receivedBy"),
-  at: z.coerce.date(), place: z.string().trim().min(1, "HANDOVER_NEEDS:place"), note: z.string().optional(), sheet: z.array(Att).optional(), neededBy: z.coerce.date().optional(),
+  at: z.coerce.date(), place: z.string().trim().min(1, "HANDOVER_NEEDS:place"), carrier: z.string().trim().max(40).optional(), note: z.string().optional(), sheet: z.array(Att).optional(), neededBy: z.coerce.date().optional(),
   items: z.array(z.object({ assetCode: z.string(), photos: z.array(Att), accessories: z.string().optional(), condition: z.string().optional() })).min(1, "HANDOVER_NEEDS_MACHINE"),
 });
 /** The ERTH a machine came in on (the latest), or null. */
@@ -216,7 +216,7 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
   const inq = adopt
     ? await prisma.purchaseInquiry.update({ where: { id: adopt.id }, data: { attachments: [...((adopt.attachments as AttT[] | null) ?? []), ...papers] as unknown as Prisma.InputJsonValue, ...(d.neededBy ? { neededBy: d.neededBy } : {}) } })
     : await createInquiry({ actorCode: d.actorCode, serviceOrderNo: order.no, kind: "SUBCONTRACT", neededBy: d.neededBy, note: d.note, lines, attachments: papers });
-  const handover: Handover = { supplierId: supplier.id, supplierName: supplier.name, deliveredBy: d.deliveredBy, receivedBy: d.receivedBy, at: d.at.toISOString(), place: d.place, note: d.note?.trim() || undefined, sheet: d.sheet, items };
+  const handover: Handover = { supplierId: supplier.id, supplierName: supplier.name, deliveredBy: d.deliveredBy, receivedBy: d.receivedBy, at: d.at.toISOString(), place: d.place, carrier: d.carrier || undefined, note: d.note?.trim() || undefined, sheet: d.sheet, items };
   await prisma.$transaction(async (tx) => {
     await tx.purchaseInquiry.update({ where: { id: inq.id }, data: { supplierId: supplier.id, handover: handover as unknown as Prisma.InputJsonValue } });
     for (const it of items) await tx.assetEvent.create({ data: { assetId: it.assetId, type: "STATUS_CHANGED", actorId: actor.id, serviceOrderId: order.id, sourceDocNo: inq.no, occurredAt: d.at, summary: `交给合作伙伴 ${supplier.code ?? supplier.name} · ${inq.no} · ${d.receivedBy}`, attachments: it.photos as unknown as Prisma.InputJsonValue, payload: { custody: "AT_PARTNER", inquiry: inq.no, receiving: it.erNo, supplier: supplier.code, deliveredBy: d.deliveredBy, receivedBy: d.receivedBy, place: d.place, accessories: it.accessories } as unknown as Prisma.InputJsonValue } });
@@ -225,7 +225,7 @@ export async function handOverToPartner(input: z.input<typeof HandoverInput>) {
   return { no: inq.no, machines: items.length };
 }
 /** The handover a machine went out on, for this order: the PRTH and its item. */
-async function handoverOf(orderId: string, assetId: string) {
+export async function handoverOf(orderId: string, assetId: string) {
   const inqs = await prisma.purchaseInquiry.findMany({ where: { serviceOrderId: orderId, kind: "SUBCONTRACT", status: { not: "CANCELLED" }, handover: { not: Prisma.AnyNull } }, orderBy: { createdAt: "desc" }, select: { id: true, no: true, handover: true } });
   for (const q of inqs) { const h = q.handover as unknown as Handover; const item = h.items.find((i) => i.assetId === assetId); if (item) return { inquiry: q, handover: h, item }; }
   return null;
