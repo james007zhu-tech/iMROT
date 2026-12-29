@@ -183,7 +183,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {autoPlans.length > 0 && <ul className="mb-2 space-y-1 text-xs text-navy/75">{autoPlans.map((x) => <li key={x.no}><Link href={`/doc/${x.no}`} className="font-mono text-blue underline">{x.no}</Link> · {x.asset}{seeCost && x.cost != null ? ` · ${u("estimatedCost")} ${x.cost.toFixed(2)}` : ""}{x.plan ? ` · ${x.plan}` : ""}</li>)}</ul>}
           {partner && seeHist && <p className="mb-2 text-xs text-navy/70">{u("partnerQuoteNote")}{[...partnerCosts].map(([a, c]) => ` · ${a}: ${c.toFixed(2)}`).join("")}</p>}
           <div className={`hidden gap-2 text-xs text-navy/70 xl:grid ${cols}`}><span>{t("asset")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{u("quoteCustomerDoc")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("quoteLeadDays")}</span>{seePrice && <span>{t("price")}</span>}{seeCost && <span>{u("unitCost")}</span>}{estCol && <span>{u("estCost")}</span>}</div>
-          <RevealRows initial={Math.max(lines.length, 2)} addLabel={u("addLine")}>
+          {/* 朱总 2026-12-29: 一台设备只出一行，要加再点「加一行」；每行右边的 ✕ 删掉这一行（清空的行不保存） */}
+          <RevealRows initial={Math.max(lines.length, 1)} addLabel={u("addLine")} removeLabel={(edit || items) && !order.lockedAt ? u("removeLine") : undefined}>
             {Array.from({ length: ROWS }, (_, i) => { const l = lines[i]; return (
               <div key={i} className={`grid grid-cols-2 gap-2 ${cols}`}>
                 <select name={`a${i}`} defaultValue={l?.assetCode ?? order.assets[0]?.asset.code} className={inputCls}><option value="">—</option>{order.assets.map((x) => <option key={x.assetId} value={x.asset.code}>{x.asset.code}</option>)}</select>
@@ -206,7 +207,6 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 {estCol && l && Number(l.qty) > 0 && byPrice.get(i) && <RowMinNote i={i} min={byPrice.get(i)!.min} text={u("priceHint", { n: i + 1, suggest: byPrice.get(i)!.suggest.toFixed(2), min: byPrice.get(i)!.min.toFixed(2) })} belowText={u("priceBelowMin")} initialBelow={Number(l.unitPrice ?? 0) > 0 && Number(l.unitPrice) < byPrice.get(i)!.min - 0.005} />}
                 {l?.costEst && (seeCost || estCol) && <span className="row-note"><span className="rounded bg-[#E5E9EF] px-1.5 py-0.5 text-[11px] text-navy/70">{u("estTag")}</span>{seeCost && <span className="ml-1 text-[11px] text-navy/70">{u("estByRow", { n: i + 1 })}</span>}</span>}
                 {seeCost && srcOf.get(i) && <span className="text-[11px] text-navy/70 row-note">{u("costSrc", { n: i + 1, src: srcOf.get(i)! })}</span>}
-                {l && (edit || items) && !order.lockedAt ? <label data-line-drop={i + 1} className="row-note inline-flex items-center gap-1.5 text-[11px] text-navy/70"><input type="checkbox" name={`x${i}`} value="1" className="h-3.5 w-3.5" />{u("quoteDropLine", { n: i + 1 })}</label> : null}
               </div>); })}
           </RevealRows>
           <PartDropdown formId="f" sku="s" name="d" local="l" unit="u" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }} parts={parts.map((p) => ({ sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit }))} />

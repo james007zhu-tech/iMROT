@@ -18,6 +18,7 @@ import { addContact, addCustomerFiles, addPlant, authorizeReveal, moveCustomerFi
 import { FileSlots } from "@/components/FileSlots";
 import { mediaOf } from "@/lib/media";
 import { setPortalEntry } from "@/server/portal";
+import { requestFrom } from "@/lib/portal";
 import { sameSupplier } from "@/lib/supplier";
 import { PortalAccountButton } from "@/components/PortalAccountButton";
 import { issueMonthlyStatement } from "@/server/to";
@@ -195,6 +196,13 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const erEvents = !full ? [] : await prisma.assetEvent.findMany({ where: { type: "RECEIVED_WORKSHOP", sourceDocNo: { not: null }, asset: { customerId: c.id } }, orderBy: { occurredAt: "desc" }, take: 2000, select: { sourceDocNo: true, attachments: true, occurredAt: true, serviceOrder: { select: { no: true } } } });
   const erFiles = inquiryPapers(erEvents).map((f) => { const e = erEvents.find((x) => x.sourceDocNo === f.erNo); return { name: f.name, url: f.url, kind: f.kind, orderNo: e?.serviceOrder?.no ?? null, erNo: f.erNo as string | null, by: f.by, at: f.at ? new Date(f.at) : e?.occurredAt ?? new Date() }; });
   const inquiryFiles = [...orderFiles, ...erFiles.filter((f) => !orderFiles.some((o) => o.url === f.url))].sort((a, b) => b.at.getTime() - a.at.getTime());
+  // 门户来的单子也要在客户页面上 (朱总 2026-12-29: "从客户的 portal 上传了一个订单发给了 DCiT，但是在客户的页面里看不到这个 PO"):
+  // what this company — or a company whose papers come through its accounts — sent through the portal: repairs and papers
+  // (订单、询价、清单), each with where it stands; a draft the person has not sent yet is not ours to show
+  const kinIds = mine ? (await prisma.customer.findMany({ where: { portalWithId: c.id }, select: { id: true } })).map((x) => x.id) : [];
+  const portalReqs = !mine ? [] : await prisma.portalRequest.findMany({ where: { customerId: { in: [c.id, ...kinIds] }, status: { not: "DRAFT" } }, orderBy: { at: "desc" }, take: 60,
+    select: { id: true, at: true, kind: true, topic: true, refNo: true, status: true, orderNo: true, byStaff: true, machines: true, files: true, customerId: true, customer: { select: { code: true, shortName: true, name: true } }, contact: { select: { name: true } } } });
+  const mayDeskOpen = hasRole(me0, "MD", "SALES", "ENGINEER");
   const statements = c.monthlyStatement && can.invoiceStatus(me0) ? await prisma.monthlyStatement.findMany({ where: { customerId: c.id }, orderBy: { issuedAt: "desc" }, take: 12, include: { _count: { select: { invoices: true } } } }) : [];
   const errorCode = error === "WRONG_PASSWORD" ? u("wrongPassword") : error;
   // 长期客户门户 (朱总 2026-12-02): the MD sets the door; the MD and the customer's own sales person open accounts
@@ -327,6 +335,21 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           {c.serviceOrders.map((o) => <tr key={o.id}><td><Link href={`/service-orders/${o.no}`} className="font-mono text-blue hover:underline">{o.no}</Link></td><td><OrderStatusBadge status={o.status} /></td><td className="text-fault">{o.reportedSymptom ?? ""}</td>{can.price(me0) && <td>{o.total != null ? `${o.currency} ${Number(o.total).toFixed(2)}` : ""}</td>}</tr>)}
         </Table>
       </Card>
+      {mine && portalReqs.length > 0 && <Card title={<span id="portal-requests">{u("custPortalReqs")} <Tag hot={portalReqs.some((r) => r.status === "NEW")}>{portalReqs.length}</Tag></span>}>
+        <Table head={[t("date"), u("deskWhat"), u("custReqNo"), u("custReqFrom"), t("status"), "QTTH", u("file"), ""]}>
+          {portalReqs.map((r) => { const fs = (Array.isArray(r.files) ? r.files : []) as { name: string; url: string }[], n = Array.isArray(r.machines) ? r.machines.length : 0; return (
+            <tr key={r.id} data-portal-request={r.refNo ?? r.id}>
+              <td className="whitespace-nowrap">{localIso(r.at)!.slice(0, 10)}</td>
+              <td className="font-semibold">{r.kind === "REPAIR" ? u("deskRepairN", { n }) : u(`topic_${r.topic ?? "OTHER"}`)}</td>
+              <td className="font-mono">{r.refNo ?? ""}</td>
+              <td className="text-xs">{r.customerId !== c.id ? <Link href={`/customers/${r.customer.code}`} className="block text-blue hover:underline">{r.customer.shortName || r.customer.name}</Link> : null}{r.contact?.name ?? requestFrom(r)}</td>
+              <td><Tag hot={r.status === "NEW"}>{u(`reqStatus_${r.status}`)}</Tag></td>
+              <td>{r.orderNo ? <Link href={`/service-orders/${r.orderNo}`} className="font-mono text-blue hover:underline">{r.orderNo}</Link> : ""}</td>
+              <td>{fs.map((f) => <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="block text-blue hover:underline"><Icon name="doc" /> {f.name}</a>)}</td>
+              <td>{mayDeskOpen ? <Link href={`/customer-requests/${r.id}`} className="whitespace-nowrap text-blue hover:underline">{t("open")} →</Link> : null}</td>
+            </tr>); })}
+        </Table>
+      </Card>}
       {full && <Card title={<>{u("inquiryHistory")} <Tag>{inquiryFiles.length}</Tag></>}>
         {inquiryFiles.length ? <Table head={[t("date"), "QTTH / ERTH", u("file")]}>
           {inquiryFiles.map((f) => <tr key={f.url}><td>{localIso(f.at)!.slice(0, 10)}</td><td>{f.orderNo ? <Link href={`/service-orders/${f.orderNo}`} className="font-mono text-blue hover:underline">{f.orderNo}</Link> : null}{f.erNo ? <Link href={`/doc/${f.erNo}`} className="block font-mono text-blue hover:underline">{f.erNo}</Link> : null}</td><td><a href={f.url} target="_blank" className="text-blue hover:underline"><Icon name="doc" /> {f.name}</a>{f.by ? <span className="block text-xs text-navy/60">{f.by}</span> : null}</td></tr>)}

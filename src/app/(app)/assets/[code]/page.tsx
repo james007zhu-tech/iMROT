@@ -8,6 +8,7 @@ import { LegacyDocs } from "@/components/LegacyDocs";
 import { addAssetPhotos, assetShots, confirmSerial, correctSerial, looseDocsOf, moveAssetPhoto, relinkDoc } from "@/server/asset-first";
 import { FileSlots } from "@/components/FileSlots";
 import { mediaOf } from "@/lib/media";
+import { SHOT_KINDS, sortShots } from "@/server/photo-sort";
 import { maskName } from "@/lib/mask";
 import { Card, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { reportsFor } from "@/lib/order-steps";
@@ -69,7 +70,15 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
   }
   async function addShots(f: FormData) {
     "use server";
-    await guarded(async () => { const me = await currentEmployee(); await addAssetPhotos({ assetCode: code, actorCode: me.code, kind: String(f.get("kind") ?? ""), files: mediaOf(f.get("files")) }); }, back);
+    await guarded(async () => {
+      const me = await currentEmployee(); const files = mediaOf(f.get("files")), kind = String(f.get("kind") ?? "");
+      if (kind !== "AUTO") { await addAssetPhotos({ assetCode: code, actorCode: me.code, kind, files }); return; }
+      // 自动归类 (朱总 2026-12-29): the system looks at the photos and puts each in its place; nothing is lost when it cannot look
+      if (!files.length) throw new Error("PHOTO_NEEDS_FILE");
+      const { kinds, sorted } = await sortShots(files);
+      for (const k of SHOT_KINDS) { const mine = files.filter((_, i) => kinds[i] === k); if (mine.length) await addAssetPhotos({ assetCode: code, actorCode: me.code, kind: k, files: mine }).catch((e) => { if ((e as Error).message !== "PHOTO_NEEDS_FILE") throw e; }); }
+      return sorted ? "photosSorted" : "photosNotSorted";
+    }, back);
   }
   async function moveShot(f: FormData) {
     "use server";
@@ -176,6 +185,7 @@ export default async function AssetDetail({ params, searchParams }: { params: Pr
       <FileSlots title={`${u("assetPhotos")} · ${shots.length}`} prefix="asset" files={shots}
         slots={[{ kind: "NAMEPLATE", label: u("shotNameplate"), hint: u("shotNameplateHint") }, { kind: "OVERVIEW", label: u("shotOverview"), hint: u("shotOverviewHint") }, { kind: "LOCATION", label: u("shotLocation"), hint: u("shotLocationHint") }]}
         other={{ kind: "OTHER", label: u("shotOther") }} add={mayShoot ? addShots : undefined} move={mayShoot ? moveShot : undefined}
+        auto={u("shotAuto")}
         labels={{ missing: u("slotMissing"), addTo: u("shotAddTo"), save: u("shotSave"), moveTo: u("slotMoveTo"), move: u("slotMove"), pick: u("slotPick") }} />
 
       <Section title={t("timeline")}>

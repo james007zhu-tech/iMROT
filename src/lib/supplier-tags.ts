@@ -42,6 +42,9 @@ export function canonCategory(typed: string): string {
   const k = fold(typed);
   if (!k) return "";
   const hit = CATEGORY_POOL.find((c) => fold(c.tag) === k || c.tag.split("/").some((p) => fold(p) === k) || c.also.some((a) => fold(a) === k));
+  // typed in the language of the page: the tag's own English or Thai name (or one side of "A / B") is the tag
+  const named = hit ? undefined : Object.entries(TAG_NAMES).find(([, n]) => [n.en, n.th].some((v) => fold(v) === k || v.split("/").some((p) => fold(p) === k)))?.[0];
+  if (named) return named;
   return hit ? hit.tag : typed.normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, 40);
 }
 /** Pool tags a piece of text points at — what a file's 品牌 / 产品 / 备注 say it sells, or what a PRTH line asks for. Candidates, never facts. */
@@ -86,3 +89,55 @@ export function canonRelation(typed: string): Relation | null {
   return RELATIONS.find((r) => r.toLowerCase() === k || RELATION_WORDS[r].some((w) => fold(w) === k)) ?? null;
 }
 export const cleanRelations = (xs: string[]): Relation[] => [...new Set(xs.map(canonRelation).filter((x): x is Relation => !!x))];
+
+/**
+ * 品类的名字要跟着界面语言走 (朱总 2026-12-29: "供应商页面的英文版没有翻译他们的 tag，例如整流桥，英文版还是整流桥，要完整翻译").
+ * A tag is stored once, as written in the pool (Chinese); what is shown follows the language of the page. The pool and
+ * the tags already in use are named here; a tag a person adds later is translated when it is saved and kept in the
+ * dictionary (group `supplierTag`) — until then it shows as typed.
+ */
+export const TAG_NAMES: Record<string, { en: string; th: string }> = {
+  "IGBT/功率模块": { en: "IGBT / power modules", th: "IGBT / เพาเวอร์โมดูล" },
+  "IPM": { en: "IPM", th: "IPM" },
+  "整流桥/可控硅": { en: "Rectifiers / thyristors", th: "บริดจ์เรียงกระแส / ไทริสเตอร์" },
+  "电容": { en: "Capacitors", th: "คาปาซิเตอร์" },
+  "驱动板/电路板": { en: "Driver / circuit boards", th: "บอร์ดไดรฟ์ / แผงวงจร" },
+  "PCB 打样": { en: "PCB prototyping", th: "ทำต้นแบบ PCB" },
+  "电子元器件": { en: "Electronic components", th: "ชิ้นส่วนอิเล็กทรอนิกส์" },
+  "变频器整机": { en: "Complete VFDs", th: "อินเวอร์เตอร์ทั้งเครื่อง" },
+  "伺服": { en: "Servo", th: "เซอร์โว" },
+  "PLC/HMI": { en: "PLC / HMI", th: "PLC / HMI" },
+  "传感器/编码器": { en: "Sensors / encoders", th: "เซนเซอร์ / เอ็นโค้ดเดอร์" },
+  "电机": { en: "Motors", th: "มอเตอร์" },
+  "电机维修": { en: "Motor repair", th: "ซ่อมมอเตอร์" },
+  "轴承": { en: "Bearings", th: "ตลับลูกปืน" },
+  "气动/液压": { en: "Pneumatics / hydraulics", th: "นิวเมติกส์ / ไฮดรอลิกส์" },
+  "低压电器": { en: "Low-voltage switchgear", th: "อุปกรณ์ไฟฟ้าแรงต่ำ" },
+  "电源": { en: "Power supplies", th: "เพาเวอร์ซัพพลาย" },
+  "线缆/连接器": { en: "Cables / connectors", th: "สายไฟ / คอนเนคเตอร์" },
+  "风扇/散热": { en: "Fans / cooling", th: "พัดลม / ระบายความร้อน" },
+  "标准件/五金": { en: "Fasteners / hardware", th: "สกรูน็อต / ฮาร์ดแวร์" },
+  "工具/仪表": { en: "Tools / instruments", th: "เครื่องมือ / เครื่องมือวัด" },
+  "控制柜/箱体": { en: "Control cabinets / enclosures", th: "ตู้คอนโทรล / ตู้เหล็ก" },
+  "机加工/钣金": { en: "Machining / sheet metal", th: "งานกลึง / งานโลหะแผ่น" },
+  "包装/耗材": { en: "Packaging / consumables", th: "บรรจุภัณฑ์ / วัสดุสิ้นเปลือง" },
+  "物流/运输": { en: "Logistics / transport", th: "โลจิสติกส์ / ขนส่ง" },
+  // in use on supplier files, outside the pool
+  "保温材料": { en: "Thermal insulation", th: "วัสดุฉนวนกันความร้อน" },
+  "加热管": { en: "Heating elements", th: "ฮีตเตอร์แท่ง" },
+  "实验室耗材": { en: "Lab consumables", th: "วัสดุสิ้นเปลืองห้องแล็บ" },
+  "密封件": { en: "Seals", th: "ซีล" },
+  "机器人润滑脂": { en: "Robot grease", th: "จาระบีหุ่นยนต์" },
+  "机器人维修": { en: "Robot repair", th: "ซ่อมหุ่นยนต์" },
+  "焊接耗材": { en: "Welding consumables", th: "วัสดุสิ้นเปลืองงานเชื่อม" },
+  "真空泵/气泵": { en: "Vacuum / air pumps", th: "ปั๊มสุญญากาศ / ปั๊มลม" },
+  "磁力棒": { en: "Magnetic bars", th: "แท่งแม่เหล็ก" },
+  "起重设备": { en: "Lifting equipment", th: "อุปกรณ์ยก" },
+  "软管": { en: "Hoses", th: "ท่ออ่อน / สายยาง" },
+  "铜剂/合金材料": { en: "Copper compounds / alloys", th: "สารทองแดง / โลหะผสม" },
+};
+/** The name of a tag in the language of the page: Chinese is the tag itself; `more` = names kept in the dictionary for tags added later. */
+export function tagName(tag: string, locale: string, more?: Record<string, string>): string {
+  if (locale !== "en" && locale !== "th") return tag;
+  return TAG_NAMES[tag]?.[locale] ?? more?.[tag] ?? tag;
+}

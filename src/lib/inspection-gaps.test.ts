@@ -7,6 +7,9 @@ describe("INTH missing items", () => {
     expect(g.map((x) => x.key)).toEqual(["gap_isolation", "gap_authorization", "gap_evidence", "gap_instruments"]);
     expect(g.find((x) => x.key === "gap_evidence")?.detail).toBe("功能测试");
   });
+  it("does not ask for test conditions any more", () => {
+    expect(inspectionGaps({ findings: "x", probableCause: "y", recommendation: "更换风扇；需客户确认报价", instruments: "Fluke 87V", tests: [{ test: "供电", result: "372V", recordId: "M1" }] })).toEqual([]);
+  });
   it("is empty for a complete record", () => {
     expect(inspectionGaps({ conditions: "已断电挂牌，验电无电", findings: "x", probableCause: "y", recommendation: "更换风扇；需客户确认报价", instruments: "Fluke 87V", tests: [{ test: "供电", result: "372V", recordId: "M1" }] })).toEqual([]);
   });

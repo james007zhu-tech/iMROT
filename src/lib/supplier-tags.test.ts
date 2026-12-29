@@ -33,3 +33,22 @@ describe("供货品类", () => {
     expect(mainFirst([a, b], ["IGBT/功率模块"])[0]).toBe(b);
   });
 });
+
+import { CATEGORY_POOL as POOL, TAG_NAMES, tagName, canonCategory as canon } from "./supplier-tags";
+describe("a tag's name follows the language of the page (朱总 2026-12-29)", () => {
+  it("every tag of the pool has an English and a Thai name; Chinese is the tag itself", () => {
+    for (const c of POOL) { expect(TAG_NAMES[c.tag]?.en, c.tag).toBeTruthy(); expect(TAG_NAMES[c.tag]?.th, c.tag).toBeTruthy(); }
+    expect(tagName("整流桥/可控硅", "en")).toBe("Rectifiers / thyristors");
+    expect(tagName("整流桥/可控硅", "zh")).toBe("整流桥/可控硅");
+    expect(/[\u4e00-\u9fff]/.test(Object.values(TAG_NAMES).map((n) => n.en + n.th).join(""))).toBe(false);
+  });
+  it("a tag added later shows its kept name, else as typed", () => {
+    expect(tagName("碳刷", "en", { 碳刷: "Carbon brushes" })).toBe("Carbon brushes");
+    expect(tagName("碳刷", "en")).toBe("碳刷");
+  });
+  it("typed in English or Thai, the name is the tag — never a second tag for the same thing", () => {
+    expect(canon("Rectifiers")).toBe("整流桥/可控硅");
+    expect(canon("ตลับลูกปืน")).toBe("轴承");
+    expect(canon("lifting equipment")).toBe("起重设备");
+  });
+});

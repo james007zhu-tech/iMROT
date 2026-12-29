@@ -10,6 +10,7 @@ import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { Flash } from "@/components/Flash";
 import { UploadRecognize } from "@/components/UploadRecognize";
+import { sortShots } from "@/server/photo-sort";
 import { MediaBox } from "@/components/MediaBox";
 import { mediaOf } from "@/lib/media";
 import { FormMemory } from "@/components/FormMemory";
@@ -46,6 +47,13 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
       const dup = twin && await prisma.asset.findFirst({ where: { id: twin.id }, include: { customer: { select: { name: true } }, plant: { select: { code: true } } } });
       if (dup) throw new Error(`SERIAL_EXISTS:${serial}:${dup.code}:${dup.customer?.name ?? ""}${dup.plant ? ` · ${dup.plant.code}` : ""}`);
       const atts = JSON.parse(String(form.get("attachments") || "[]")) as { name: string; url: string; kind: string }[];
+      // 自动归类 (朱总 2026-12-29 "上传几张图片后，应自动归类到设备外观和铭牌，而不是让人来分类"): several photos dropped into the
+      // box at the top are looked at once and each goes to its place — the plate, the machine itself, where it stands; one
+      // photo alone is the nameplate as before, and so is everything when the look could not be taken
+      const pics = atts.filter((a) => /\.(jpe?g|png|webp)$/i.test(a.url));
+      const looked = pics.length > 1 ? await sortShots(pics) : null;
+      if (looked?.sorted) pics.forEach((a, i) => { a.kind = looked.kinds[i]; });
+      const plate = looked?.sorted ? pics.find((a) => a.kind === "NAMEPLATE") : atts[0];
       const num = (k: string) => (form.get(k) ? Number(form.get(k)) : undefined);
       const txt = (k: string) => String(form.get(k) ?? "").trim() || undefined;
       const power = parsePower(txt("ratedPowerKw")); // "2x4" = a double-axis module, two axes of 4 kW
@@ -65,7 +73,7 @@ export default async function NewAsset({ searchParams }: { searchParams: Promise
         responsibleEmployeeId: txt("responsibleEmployeeId"),
         customerAssetNo: txt("customerAssetNo"),
         installedAt: form.get("installedAt") ? new Date(String(form.get("installedAt"))) : undefined,
-        nameplatePhoto: atts[0]?.url,
+        nameplatePhoto: plate?.url,
         configuration: { ratedPowerKw: power.kw, axes: power.axes, ratedVoltageV: num("ratedVoltageV"), ratedCurrentA: num("ratedCurrentA"), options: txt("options"), photos: [...atts, ...mediaOf(form.get("shotOverview"), "OVERVIEW"), ...mediaOf(form.get("shotLocation"), "LOCATION")] },
         operatingConditions: { loadType: txt("loadType"), hoursPerDay: num("hoursPerDay"), environment: txt("environment"), grid: txt("grid") },
       });

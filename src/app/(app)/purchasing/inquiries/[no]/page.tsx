@@ -4,7 +4,7 @@ import { choosePartner } from "@/server/intake-route";
 import { localIso } from "@/lib/dates";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { addSupplierQuote, createPurchaseOrder, selectSupplierQuote, supplierForQuote, type InquiryLine } from "@/server/purchasing";
 import { currentEmployee } from "@/server/auth";
@@ -24,6 +24,7 @@ const str = (f: FormData, k: string) => { const v = String(f.get(k) ?? "").trim(
 export default async function Inquiry({ params, searchParams }: { params: Promise<{ no: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const [{ no }, { ok, error }] = await Promise.all([params, searchParams]);
   const [t, u, ts] = await Promise.all([getTranslations("common"), getTranslations("ui"), getTranslations("inquiryStatus")]);
+  const tagLocale = await getLocale(), tagNames = await (await import("@/server/supplier-tags")).categoryNames(tagLocale), nm = (c: string) => (tagNames[c] ?? c); // 品类名跟着界面语言 (朱总 2026-12-29)
   const inq = await prisma.purchaseInquiry.findUnique({ where: { no }, include: { serviceOrder: { select: { no: true, lockedAt: true, warrantyDays: true } }, requestedBy: { select: { name: true } }, quotes: { orderBy: { createdAt: "asc" }, include: { supplier: true } }, orders: { select: { no: true, status: true } } } });
   if (!inq) notFound();
   const me = await currentEmployee();
@@ -36,7 +37,7 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
   const rec = sub ? { want: [] as string[], hits: [] } : await (await import("@/server/supplier-tags")).suppliersFor(((inq.lines as unknown as InquiryLine[]) ?? []).map((l) => [l.description, l.vendorPartNo, l.partSku].filter(Boolean).join(" ")).join(" ; "));
   const recIds = new Map(rec.hits.map((h, i) => [h.id, { i, main: h.main, match: h.match }]));
   const suppliers = [...byName].sort((a, b) => (recIds.get(a.id)?.i ?? 999) - (recIds.get(b.id)?.i ?? 999));
-  const optLabel = (x: { id: string; code: string | null; name: string }) => { const r = recIds.get(x.id); return `${r ? (r.main ? "★ " : "✓ ") : ""}${x.code} · ${x.name}${r ? ` — ${r.match.join("、")}` : ""}`; };
+  const optLabel = (x: { id: string; code: string | null; name: string }) => { const r = recIds.get(x.id); return `${r ? (r.main ? "★ " : "✓ ") : ""}${x.code} · ${x.name}${r ? ` — ${r.match.map(nm).join("、")}` : ""}`; };
   const lines = inq.lines as InquiryLine[];
   const selected = inq.quotes.find((q) => q.selected);
   const open = seeCost && (inq.status === "OPEN" || inq.status === "COMPARED");
@@ -175,10 +176,10 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         {selected && inq.serviceOrder && <p className="text-xs text-navy/70">{u("costFlowedBack", { order: inq.serviceOrder.no })}</p>}
       </Card>
 
-      {!sub && rec.want.length > 0 && inq.status !== "CANCELLED" && <Card title={<>{u("scRecTitle")} <span className="text-sm font-normal text-navy/70">{rec.want.join("、")}</span></>}>
+      {!sub && rec.want.length > 0 && inq.status !== "CANCELLED" && <Card title={<>{u("scRecTitle")} <span className="text-sm font-normal text-navy/70">{rec.want.map(nm).join("、")}</span></>}>
         {rec.hits.length ? <Table head={[u("supplier"), u("scCategories"), u("paymentTerms"), u("leadTime"), "PRTH / POTH"]}>
-          {rec.hits.slice(0, 12).map((h) => <tr key={h.id} data-rec={h.code}><td><Link href={`/suppliers/${h.code}`} className="font-semibold text-blue hover:underline">{h.name}</Link>{h.main ? <span className="ml-1 rounded bg-[#F5B700] px-1.5 py-0.5 text-[11px] font-bold text-navy">★ {u("scMain")}</span> : null}<span className="ml-1 font-mono text-xs text-navy/60">{h.code}</span></td><td className="text-xs">{h.match.join("、")}</td><td>{h.paymentTerms ?? ""}</td><td>{h.leadTimeDays != null ? `${h.leadTimeDays} d` : ""}</td><td className="tabular-nums">{h._count.quotes} / {h._count.orders}</td></tr>)}
-        </Table> : <p className="text-sm text-navy/70" data-rec-none>{u("scRecNone", { tag: rec.want.join("、") })} <Link href={`/suppliers?cat=${encodeURIComponent(rec.want[0])}`} className="text-blue hover:underline">{u("suppliers")} →</Link></p>}
+          {rec.hits.slice(0, 12).map((h) => <tr key={h.id} data-rec={h.code}><td><Link href={`/suppliers/${h.code}`} className="font-semibold text-blue hover:underline">{h.name}</Link>{h.main ? <span className="ml-1 rounded bg-[#F5B700] px-1.5 py-0.5 text-[11px] font-bold text-navy">★ {u("scMain")}</span> : null}<span className="ml-1 font-mono text-xs text-navy/60">{h.code}</span></td><td className="text-xs">{h.match.map(nm).join("、")}</td><td>{h.paymentTerms ?? ""}</td><td>{h.leadTimeDays != null ? `${h.leadTimeDays} d` : ""}</td><td className="tabular-nums">{h._count.quotes} / {h._count.orders}</td></tr>)}
+        </Table> : <p className="text-sm text-navy/70" data-rec-none>{u("scRecNone", { tag: rec.want.map(nm).join("、") })} <Link href={`/suppliers?cat=${encodeURIComponent(rec.want[0])}`} className="text-blue hover:underline">{u("suppliers")} →</Link></p>}
       </Card>}
       {open && (<>
         <FormMemory formId="q" />

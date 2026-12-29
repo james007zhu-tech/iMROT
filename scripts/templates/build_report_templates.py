@@ -62,9 +62,9 @@ def build_diagnostic():
     head(doc, "รายงานการตรวจสอบ", "DIAGNOSTIC REPORT", "检测报告", [(["Inspected on", "วันที่ตรวจ"], "[[INSPECTED_ON]]"), (["Order", "ใบงาน"], "[[JOB_NO]]"), (["Your reference", "อ้างอิงลูกค้า"], "[[CUSTOMER_REF]]"), (["Inspected at", "สถานที่ตรวจ"], "[[LOCATION]]")])
     equipment_table(doc)
     section(doc, "Findings", "ผลการตรวจสอบ")
-    together(grid2(doc, [(["Reported symptoms", "อาการที่แจ้ง"], "[[SYMPTOMS]]", ["Inspection conditions", "เงื่อนไขการตรวจ"], "[[CONDITIONS]]"),
-                         (["Findings", "ผลการตรวจ"], "[[FINDINGS]]", ["Probable cause", "สาเหตุที่เป็นไปได้"], "[[PROBABLE_CAUSE]]")]))
-    together(kv_table(doc, [(["Recommendation", "ข้อเสนอแนะ"], "[[RECOMMENDATION]]")], KV))
+    # 测试条件 is off the report (朱总 2026-12-29)
+    together(grid2(doc, [(["Reported symptoms", "อาการที่แจ้ง"], "[[SYMPTOMS]]", ["Probable cause", "สาเหตุที่เป็นไปได้"], "[[PROBABLE_CAUSE]]")]))
+    together(kv_table(doc, [(["Findings", "ผลการตรวจ"], "[[FINDINGS]]"), (["Recommendation", "ข้อเสนอแนะ"], "[[RECOMMENDATION]]")], KV))
     tests_table(doc)
     para(doc, after=3)
     together(grid2(doc, [(["Instruments", "เครื่องมือวัด"], "[[INSTRUMENTS]]", ["Photos and records", "ภาพและบันทึก"], "[[ATTACHMENTS]]"),

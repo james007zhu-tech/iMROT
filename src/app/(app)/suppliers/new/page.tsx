@@ -13,7 +13,7 @@ import { SupplierSameName } from "@/components/SupplierSameName";
 import { Card, Field, Grid, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { RELATIONS } from "@/lib/supplier-tags";
-import { categoryCounts, setSupplierCategories, suggestedFor } from "@/server/supplier-tags";
+import { categoryCounts, categoryNames, setSupplierCategories, suggestedFor } from "@/server/supplier-tags";
 
 export const dynamic = "force-dynamic";
 const PLATFORMS = ["Taobao", "Tmall", "1688", "JD", "Alibaba", "Lazada", "Shopee", "Misumi", "RS", "Amazon"];
@@ -107,7 +107,7 @@ export default async function NewSupplier({ searchParams }: { searchParams: Prom
           <div className="mt-3"><div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-relations><input type="hidden" name="hasRel" value="1" /><span className="text-xs text-navy/60">{u("scRelations")}</span>{RELATIONS.map((r) => <label key={r} className="flex min-h-9 items-center gap-1.5"><input type="checkbox" name="rel" value={r} defaultChecked={(s?.relations ?? []).includes(r)} />{u(`rel_${r}`)}</label>)}</div></div>
           <div className="mt-3"><div className="mb-1 text-sm font-semibold text-navy">{u("scTitle")}</div>
             <CategoryPicker chosen={s?.categories ?? []} main={s?.mainCategories ?? []} suggested={s ? suggestedFor(s) : []} inUse={(await categoryCounts()).tags.map((c) => c.tag)} compact
-              labels={{ main: u("scMain"), mainHint: u("scMainHint"), suggested: u("scSuggested"), add: u("scAdd"), addHint: u("scAddHint"), similar: u("scSimilar"), useNew: u("scUseNew"), more: u("scMore"), less: u("scLess") }} /></div>
+              labels={{ main: u("scMain"), mainHint: u("scMainHint"), suggested: u("scSuggested"), add: u("scAdd"), addHint: u("scAddHint"), similar: u("scSimilar"), useNew: u("scUseNew"), more: u("scMore"), less: u("scLess") }} names={await categoryNames(locale)} /></div>
         </Card>
         <Card title={t("address")}>
           <Grid cols={4}>

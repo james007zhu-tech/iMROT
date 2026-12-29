@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { logisticsGaps, measureGaps, oldPartsOf, readMeasures, windingSpread } from "./partner-accept";
+import { balancePermitted, balanceVerdict, logisticsGaps, measureGaps, oldPartsOf, readMeasures, windingSpread } from "./partner-accept";
 
 const form = (o: Record<string, string>) => (k: string) => o[k];
 describe("what a finished partner repair must say", () => {
@@ -8,9 +8,28 @@ describe("what a finished partner repair must say", () => {
     expect(measureGaps("MOTOR", readMeasures(form({ insulation: "550", rUV: "1.21", rVW: "1.20", rWU: "1.22" })), "PARTNER")).toEqual([]);
     expect(measureGaps("VFD", {}, "PARTNER")).toEqual([]);
   });
-  it("balancing that was done must carry its figures", () => {
-    expect(measureGaps("MOTOR", readMeasures(form({ insulation: "550", rUV: "1", rVW: "1", rWU: "1", balanced: "on" })), "PARTNER")).toEqual(["balance"]);
-    expect(measureGaps("MOTOR", readMeasures(form({ insulation: "550", rUV: "1", rVW: "1", rWU: "1", balanced: "on", balance: "G2.5 @1500 rpm" })), "PARTNER")).toEqual([]);
+  it("balancing that was done must carry its set of figures — one line of words no longer does", () => {
+    const motor = { insulation: "550", rUV: "1", rVW: "1", rWU: "1", balanced: "on" };
+    expect(measureGaps("MOTOR", readMeasures(form(motor)), "PARTNER")).toEqual(["balGrade", "balMass", "balRated", "balSpeed", "balP1r", "balP2r"]);
+    expect(measureGaps("MOTOR", readMeasures(form({ ...motor, balance: "G2.5 @1500 rpm" })), "PARTNER")).toEqual(["balGrade", "balMass", "balRated", "balSpeed", "balP1r", "balP2r"]);
+    const full = { ...motor, balGrade: "2.5", balMass: "12.5", balRated: "1450", balSpeed: "800", balP1i: "350", balP1r: "45", balP1a: "120", balP2r: "0" };
+    const m = readMeasures(form(full));
+    expect(measureGaps("MOTOR", m, "PARTNER")).toEqual([]);
+    expect(m.bal).toEqual({ grade: 2.5, mass: 12.5, ratedSpeed: 1450, speed: 800, p1Initial: 350, p1Residual: 45, p1Angle: 120, p2Residual: 0, planes: 2 });
+    // one correction plane: the second plane is not asked
+    expect(measureGaps("MOTOR", readMeasures(form({ ...motor, balPlanes: "1", balGrade: "6.3", balMass: "4", balRated: "2900", balSpeed: "900", balP1r: "30" })), "PARTNER")).toEqual([]);
+    // nothing is read about balancing when the box is not ticked
+    expect(readMeasures(form({ balGrade: "2.5", balMass: "12" })).bal).toBeUndefined();
+  });
+  it("what is permitted follows from G, the rotor's mass and its service speed (ISO 21940-11)", () => {
+    // U_per = 9549 · 2.5 · 12.5 / 1450 = 205.8 g·mm, half on each plane
+    expect(balancePermitted({ grade: 2.5, mass: 12.5, ratedSpeed: 1450 })).toEqual({ total: 205.8, perPlane: 102.9 });
+    expect(balancePermitted({ grade: 2.5, mass: 12.5, ratedSpeed: 1450, planes: 1 })).toEqual({ total: 205.8, perPlane: 205.8 });
+    expect(balancePermitted({ grade: 2.5 })).toBeNull();
+    const b = { grade: 2.5, mass: 12.5, ratedSpeed: 1450, speed: 800, planes: 2 as const, p1Residual: 45, p2Residual: 130 };
+    expect(balanceVerdict(b)).toEqual({ ok: false, planes: [{ plane: 1, residual: 45, permitted: 102.9, ok: true }, { plane: 2, residual: 130, permitted: 102.9, ok: false }] });
+    expect(balanceVerdict({ ...b, p2Residual: 60 })?.ok).toBe(true);
+    expect(balanceVerdict({ grade: 2.5, mass: 12.5, ratedSpeed: 1450 })).toBeNull();
   });
   it("our acceptance also looks at the outside, and a fault there needs words", () => {
     expect(measureGaps("VFD", {}, "US")).toEqual(["appearance"]);

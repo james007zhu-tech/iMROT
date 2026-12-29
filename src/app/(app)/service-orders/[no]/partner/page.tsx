@@ -17,7 +17,8 @@ import { OrderStatusBadge } from "@/components/StatusBadge";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnBlue, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { OrderBrief, loadOrder } from "../_shell";
 import { pickList } from "@/server/pick-list";
-import { needsWinding, windingSpread, type Logistics, type Measures } from "@/lib/partner-accept";
+import { balanceSummary, balanceVerdict, needsWinding, windingSpread, type Logistics, type Measures } from "@/lib/partner-accept";
+import { BalanceFields, type BalanceLabels } from "@/components/BalanceFields";
 import { batchReturnAction, dispatchAction, handoverAction, inquiryAction, unrepairedReturnAction, milestoneAction, rateAction, retestAction, returnAction, evidenceAction, reviseAction, supplierInvoiceAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,8 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
   // 运输方式 (朱总 2026-12-28): the MD's own list; until it has entries the field is typed
   const carriers = await pickList("CARRIER");
   const carrierField = (name: string, was?: string) => carriers.length ? <select name={name} required defaultValue={was && carriers.includes(was) ? was : ""} className={inputCls}><option value="" disabled>{u("carrierChoose")}</option>{carriers.map((c) => <option key={c} value={c}>{c}</option>)}</select> : <input name={name} required defaultValue={was ?? ""} className={inputCls} />;
-  const figures = (m: Measures | null | undefined) => m ? [m.appearance ? `${u("accAppearance")} ${u(m.appearance === "OK" ? "accAppearanceOk" : "accAppearanceNg")}${m.appearanceNote ? `（${m.appearanceNote}）` : ""}` : "", m.insulation ? `${u("accInsulation")} ${m.insulation}` : "", m.rUV ? `U–V ${m.rUV} Ω` : "", m.rVW ? `V–W ${m.rVW} Ω` : "", m.rWU ? `W–U ${m.rWU} Ω` : "", m.balanced ? `${u("accBalanced")}${m.balance ? `: ${m.balance}` : ""}` : ""].filter(Boolean) : [];
+  const figures = (m: Measures | null | undefined) => m ? [m.appearance ? `${u("accAppearance")} ${u(m.appearance === "OK" ? "accAppearanceOk" : "accAppearanceNg")}${m.appearanceNote ? `（${m.appearanceNote}）` : ""}` : "", m.insulation ? `${u("accInsulation")} ${m.insulation}` : "", m.rUV ? `U–V ${m.rUV} Ω` : "", m.rVW ? `V–W ${m.rVW} Ω` : "", m.rWU ? `W–U ${m.rWU} Ω` : "", m.balanced ? `${u("accBalanced")}${m.bal ? `: ${balanceSummary(m.bal)}` : m.balance ? `: ${m.balance}` : ""}` : ""].filter(Boolean) : [];
+  const balLabels = Object.fromEntries((["done", "title", "grade", "mass", "rated", "speed", "planes", "one", "two", "plane1", "plane2", "initial", "residual", "angle", "permittedNeeds", "ok", "over"] as const).map((k) => [k, u(`bal_${k}`)]).concat([["permitted", u.raw("bal_permitted") as string]])) as BalanceLabels;
   // what came in on the ERTH travels on to the partner by default
   const intake = await intakeMediaOf(prisma, order.assets.map((l) => l.assetId), order.id);
   const erAccessories = (assetId: string) => (order.events.find((e) => e.type === "RECEIVED_WORKSHOP" && e.assetId === assetId)?.payload as { accessories?: string } | null)?.accessories ?? "";
@@ -236,6 +238,7 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
                       <ul className="mt-1 space-y-0.5 text-[13px]">{files.map((a) => <li key={a.url}><a href={a.url} target="_blank" rel="noreferrer" className="text-blue hover:underline">{a.name}</a>{a.takenAt ? <span className="ml-2 text-navy/70" data-taken>{u("evTaken", { at: localIso(new Date(a.takenAt))!.slice(0, 16).replace("T", " ") })}</span> : null}</li>)}</ul>
                       {figures(theirs).length > 0 && <p className="mt-1 text-[13px]" data-partner-data><b>{u("accPartnerData")}</b>：{figures(theirs).join("；")}</p>}
                       {spread != null && <p className={`text-[13px] ${spread > 5 ? "font-semibold text-alert-ink" : "text-navy/70"}`} data-spread>{u("accSpread", { pct: spread })}</p>}
+                      {theirs?.balanced && balanceVerdict(theirs.bal)?.ok === false && <p className="text-[13px] font-semibold text-alert-ink" data-balance-over>{u("bal_overSay")}</p>}
                       {ours && <p className="mt-1 text-[13px]" data-our-check><b>{u("accTitle")}</b>：{[...figures(ours.measures), ours.logistics?.carrier ? `${u("carrier")} ${ours.logistics.carrier}` : "", ours.logistics?.by ? `${u("accBackBy")} ${ours.logistics.by}` : "", ours.logistics?.at ? localIso(new Date(ours.logistics.at))!.slice(0, 16).replace("T", " ") : "", ...(ours.oldParts ?? []).map((x) => `↩ ${x}`)].filter(Boolean).join("；")} · {u("accSigned", { who: ours.signedName ?? "", at: ours.signedAt ? localIso(new Date(ours.signedAt))!.slice(0, 16).replace("T", " ") : "" })}</p>}
                       {/* 我方验收 (朱总 2026-12-28): our own figures — they start from the partner's —, how the machine came back, who signs; passing it writes the return record and the customer's papers */}
                       {!m.checkResult && m.at >= EVIDENCE_RULE_FROM && maySales && <form action={evidenceAction.bind(null, order.no)} className="mt-2 space-y-2 rounded-lg border border-blue/40 p-2.5" data-evidence-form data-nodraft>
@@ -247,9 +250,9 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
                           {(motor || theirs?.insulation) && <label className="text-xs text-navy/70">{u("accInsulation")}<input name="insulation" inputMode="decimal" defaultValue={theirs?.insulation ?? ""} required={motor} className={inputCls} /></label>}
                           {(motor || theirs?.rUV) && <>{(["rUV", "rVW", "rWU"] as const).map((k) => <label key={k} className="text-xs text-navy/70">{u(k === "rUV" ? "accRUV" : k === "rVW" ? "accRVW" : "accRWU")}<input name={k} inputMode="decimal" defaultValue={theirs?.[k] ?? ""} required={motor} className={inputCls} /></label>)}</>}
                         </div>
+                        {/* 动平衡是一组数据 (朱总 2026-12-29): ours start from the partner's record */}
+                        <BalanceFields labels={balLabels} defaults={theirs?.bal} checked={!!theirs?.balanced} inputClass={inputCls} labelClass="text-xs text-navy/70" />
                         <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                          <label className="flex items-center gap-2 pt-4 text-xs text-navy/70"><input type="checkbox" name="balanced" defaultChecked={!!theirs?.balanced} className="h-4 w-4" />{u("accBalanced")}</label>
-                          <label className="text-xs text-navy/70">{u("accBalance")}<input name="balance" defaultValue={theirs?.balance ?? ""} className={inputCls} /></label>
                           <label className="text-xs text-navy/70">{u("carrier")}{carrierField("backCarrier")}</label>
                           <label className="text-xs text-navy/70">{u("accBackBy")}<input name="backBy" required defaultValue={meNow.nameLocal || meNow.name} className={inputCls} /></label>
                           <label className="text-xs text-navy/70">{u("accBackAt")}<input name="backAt" type="datetime-local" required defaultValue={now} className={inputCls} /></label>

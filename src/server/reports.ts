@@ -315,7 +315,7 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const i = await prisma.inspection.findUniqueOrThrow({ where: { no }, include: { engineer: true, asset: { include: assetFull } } });
       return { template: "08", values: { ...common, ...party, ...equipmentRows([i.asset], o?.plant?.name), ...testRows(i.tests as TestRow[] | null),
         INSPECTED_ON: d(i.inspectedAt), JOB_NO: o?.no ?? "—", CUSTOMER_REF: o?.customerRef ?? "—", LOCATION: PLACE[i.location ?? ""] ?? "—",
-        SYMPTOMS: i.symptoms || o?.reportedSymptom || "—", CONDITIONS: i.conditions || "—", FINDINGS: i.findings || "—", PROBABLE_CAUSE: i.probableCause || "—", RECOMMENDATION: i.recommendation || "—",
+        SYMPTOMS: i.symptoms || o?.reportedSymptom || "—", /* 测试条件 is off the form and the paper (朱总 2026-12-29); what an older report says there is printed with its findings */ FINDINGS: [i.conditions?.trim() ? `[Conditions] ${i.conditions.trim()}` : "", i.findings || "—"].filter(Boolean).join("\n"), PROBABLE_CAUSE: i.probableCause || "—", RECOMMENDATION: i.recommendation || "—",
         INSTRUMENTS: i.instruments || "—", ATTACHMENTS: lines_(i.attachmentRefs, ...((i.attachments as { name: string }[] | null) ?? []).map((x) => x.name)) || "—",
         OPEN_ISSUES: i.openIssues || NONE, CONCLUSION: i.conclusion || "—",
         ENGINEER: i.engineer.name, APPROVER: SIGN_HINT, CUSTOMER_SIGNATORY: SIGN_HINT } }; // INTH needs are internal (rule 21) — never printed

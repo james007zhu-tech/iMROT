@@ -52,7 +52,7 @@ export const RECOGNIZE: Record<RecognizeKind, RecognizeSpec> = {
    */
   inspection: { attachKind: "INSPECTION",
     fields: {
-      conditions: "test conditions: ambient, supply voltage measured, isolation / lock-out state", findings: "what was found, in order, facts only", probableCause: "most probable cause — draft it from the evidence and the context", recommendation: "recommended work and what the customer must authorise",
+      findings: "what was found, in order, facts only", probableCause: "most probable cause — draft it from the evidence and the context", recommendation: "recommended work and what the customer must authorise",
       instruments: "instruments used and their calibration, if mentioned", openIssues: "what could not be checked or is still unclear", conclusion: "conclusion and any restriction of use — draft it from the evidence",
       r_visual: "visual inspection: what was seen", p_visual: "visual inspection passed? yes or no",
       r_supply: "supply / DC link measurement with units", c_supply: "its acceptance criterion if known (e.g. 380–415 V)", p_supply: "yes or no",

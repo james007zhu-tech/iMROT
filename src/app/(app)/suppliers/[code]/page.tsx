@@ -9,8 +9,8 @@ import { Flash } from "@/components/Flash";
 import { Card, Field, Grid, PageHeader, Table, Tag, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 import { importPriceListAction, saveCategoriesAction, saveNoteAction, savePartnerAction, setPartnerLocationAction } from "./actions";
 import { CategoryPicker } from "@/components/CategoryPicker";
-import { RELATIONS } from "@/lib/supplier-tags";
-import { categoryCounts, suggestedFor } from "@/server/supplier-tags";
+import { RELATIONS, tagName } from "@/lib/supplier-tags";
+import { categoryCounts, categoryNames, suggestedFor } from "@/server/supplier-tags";
 import { LocationPicker } from "@/components/LocationPicker";
 import { currentPriceList, priceListVersions } from "@/server/price-list";
 import { oddRows } from "@/lib/price-list";
@@ -32,10 +32,16 @@ const ASSET_TYPES = ["MOTOR", "VFD", "PLC", "PANEL", "DRIVE_TRAIN", "SENSOR", "O
  * the note, the people and how to reach them, what it sells and where its shop is. Then the partner profile (合作维修 — what it repairs, payment terms), ratings, purchase orders, payables. */
 export default async function SupplierPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ ok?: string; error?: string }> }) {
   const [{ code }, { ok, error }] = await Promise.all([params, searchParams]);
-  const [t, u, tPo] = await Promise.all([getTranslations("common"), getTranslations("ui"), getTranslations("poStatus")]);
+  const [t, u, tPo, tInq] = await Promise.all([getTranslations("common"), getTranslations("ui"), getTranslations("poStatus"), getTranslations("inquiryStatus")]);
   const s = await prisma.supplier.findUnique({ where: { code }, include: { ratings: { orderBy: { createdAt: "desc" }, include: { purchaseOrder: { select: { no: true } }, by: { select: { name: true } } } }, orders: { orderBy: { createdAt: "desc" }, take: 30, include: { serviceOrder: { select: { no: true } } } }, invoices: { orderBy: { dueDate: "asc" }, include: { purchaseOrder: { select: { no: true } } } } } });
   if (!s) notFound();
+  // 询价单也要在供应商页面上 (朱总 2026-12-29 "只有PO，没有PR，这不对的，所有在询价的PR也要显示"): every PRTH this supplier is part of —
+  // named on it (合作维修), shown it in its portal (备件), or quoted on it — the ones still open first
+  const inquiries = (await prisma.purchaseInquiry.findMany({ where: { OR: [{ supplierId: s.id }, { askedSupplierId: s.id }, { quotes: { some: { supplierId: s.id } } }] }, orderBy: { createdAt: "desc" }, take: 60,
+    select: { id: true, no: true, kind: true, status: true, createdAt: true, serviceOrder: { select: { no: true } }, quotes: { where: { supplierId: s.id }, orderBy: [{ selected: "desc" }, { createdAt: "desc" }], take: 1, select: { currency: true, subtotal: true, selected: true } } } }))
+    .sort((x, y) => Number(["OPEN", "COMPARED"].includes(y.status)) - Number(["OPEN", "COMPARED"].includes(x.status)));
   const [me, locale] = await Promise.all([currentEmployee(), getLocale()]);
+  const tagNames = await categoryNames(locale), nm = (c: string) => tagName(c, locale, tagNames); // 品类名跟着界面语言 (朱总 2026-12-29)
   // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
   const asCustomer = (s.taxId ? await prisma.customer.findFirst({ where: { taxId: s.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.customer.findMany({ select: { code: true, name: true, nameLocal: true } })).find((c) => sameSupplier(s.name, c.name) || sameSupplier(s.nameLocal, c.nameLocal) || sameSupplier(s.name, c.nameLocal)) ?? null;
   const mayEdit = can.purchase(me);
@@ -72,11 +78,11 @@ export default async function SupplierPage({ params, searchParams }: { params: P
       <Card title={u("scTitle")} accent={!s.categories.length}>
         {mayEdit ? (
           <form action={saveCategoriesAction.bind(null, code)} data-nodraft className="space-y-2" id="categories">
-            <CategoryPicker chosen={s.categories} main={s.mainCategories} suggested={suggestedFor(s)} inUse={inUse} labels={pk} />
+            <CategoryPicker chosen={s.categories} main={s.mainCategories} suggested={suggestedFor(s)} inUse={inUse} labels={pk} names={tagNames} />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" data-relations><input type="hidden" name="hasRel" value="1" /><span className="text-xs text-navy/60">{u("scRelations")}</span>{RELATIONS.map((r) => <label key={r} className="flex min-h-9 items-center gap-1.5"><input type="checkbox" name="rel" value={r} defaultChecked={s.relations.includes(r)} />{u(`rel_${r}`)}</label>)}</div>
             <div className="text-right"><button className={`${btnGhost} !min-h-9 !px-3`}>{t("save")}</button></div>
           </form>
-        ) : s.categories.length || s.relations.length ? <div className="flex flex-wrap gap-1.5">{s.relations.map((r) => <span key={r} className="rounded-full bg-navy/10 px-3 py-1 text-sm">{u(`rel_${r}`)}</span>)}{s.categories.map((c) => <span key={c} className="rounded-full border border-navy/30 px-3 py-1 text-sm">{s.mainCategories.includes(c) ? <b className="text-[#D99A00]">★ </b> : null}{c}</span>)}</div> : <p className="text-sm text-navy/60">—</p>}
+        ) : s.categories.length || s.relations.length ? <div className="flex flex-wrap gap-1.5">{s.relations.map((r) => <span key={r} className="rounded-full bg-navy/10 px-3 py-1 text-sm">{u(`rel_${r}`)}</span>)}{s.categories.map((c) => <span key={c} className="rounded-full border border-navy/30 px-3 py-1 text-sm">{s.mainCategories.includes(c) ? <b className="text-[#D99A00]">★ </b> : null}{nm(c)}</span>)}</div> : <p className="text-sm text-navy/60">—</p>}
       </Card>
       <Card title={u("supNote")} accent={!!s.note}>
         {mayEdit ? (
@@ -176,6 +182,11 @@ export default async function SupplierPage({ params, searchParams }: { params: P
           {s.ratings.map((r) => <tr key={r.id}><td className="font-mono">{r.purchaseOrder?.no ?? ""}</td><td>{r.quality}</td><td>{r.onTime}</td><td>{r.price}</td><td>{r.cooperation}</td><td className="font-semibold">{ratingScore(r)}</td><td>{r.note ?? ""}</td><td>{r.by.name}</td></tr>)}
         </Table>
       </Card>}
+      <Card title={<span id="inquiries">PRTH · {inquiries.filter((q) => q.status === "OPEN" || q.status === "COMPARED").length} {u("supInqOpen")}</span>}>
+        {inquiries.length ? <Table head={["PRTH", t("type"), t("status"), "QTTH", u("supInqQuote"), t("date")]}>
+          {inquiries.map((q) => <tr key={q.id} data-inquiry={q.no}><td><Link href={`/purchasing/inquiries/${q.no}`} className="font-mono text-blue hover:underline">{q.no}</Link></td><td>{q.kind === "SUBCONTRACT" ? u("partnerRepair") : u("kindParts")}</td><td><Tag hot={q.status === "OPEN"}>{tInq(q.status)}</Tag></td><td>{q.serviceOrder ? <Link href={q.kind === "SUBCONTRACT" ? `/service-orders/${q.serviceOrder.no}/partner` : `/service-orders/${q.serviceOrder.no}`} className="font-mono text-blue hover:underline">{q.serviceOrder.no}</Link> : "—"}</td><td className="text-right">{q.quotes[0] ? <>{can.cost(me) ? `${q.quotes[0].currency} ${Number(q.quotes[0].subtotal).toFixed(2)}` : u("supInqQuoted")}{q.quotes[0].selected ? " ✓" : ""}</> : <span className="text-navy/60">{u("supInqNoQuote")}</span>}</td><td>{localIso(q.createdAt)!.slice(0, 10)}</td></tr>)}
+        </Table> : <p className="text-sm text-navy/60">{u("supInqNone")}</p>}
+      </Card>
       <Card title="POTH">
         <Table head={["POTH", t("type"), t("status"), "QTTH", t("amount"), t("date")]}>
           {s.orders.map((o) => <tr key={o.id}><td><Link href={`/purchasing/orders/${o.no}`} className="font-mono text-blue hover:underline">{o.no}</Link>{o.version > 1 ? ` v${o.version}` : ""}</td><td>{o.kind === "SUBCONTRACT" ? u("partnerRepair") : u("kindParts")}</td><td>{tPo(o.status)}</td><td>{o.serviceOrder ? <Link href={o.kind === "SUBCONTRACT" ? `/service-orders/${o.serviceOrder.no}/partner` : `/service-orders/${o.serviceOrder.no}`} className="font-mono text-blue hover:underline">{o.serviceOrder.no}</Link> : "—"}</td><td className="text-right">{o.currency} {Number(o.total).toFixed(2)}</td><td>{localIso(o.orderedAt)!.slice(0, 10)}</td></tr>)}

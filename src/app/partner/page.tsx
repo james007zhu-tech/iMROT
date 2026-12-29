@@ -7,7 +7,7 @@ import { statementsOf } from "@/server/partner-statement";
 import { partsInquiries } from "@/server/parts-desk";
 
 export const dynamic = "force-dynamic";
-const TONE: Record<string, string> = { TO_CONFIRM: "bg-[#FFF1DD] text-[#8A4B00]", TO_QUOTE: "bg-[#FFF1DD] text-[#8A4B00]", QUOTED: "bg-[#E6EFFB] text-[#0F4C9C]", ACCEPTED: "bg-navy text-white", ORDERED: "bg-navy text-white" };
+const TONE: Record<string, string> = { TO_CONFIRM: "bg-[#FFF1DD] text-[#8A4B00]", TO_QUOTE: "bg-[#FFF1DD] text-[#8A4B00]", QUOTED: "bg-[#E6EFFB] text-[#0F4C9C]", CONFIRMED: "bg-[#E3F4EA] text-[#1F7A45]", ACCEPTED: "bg-navy text-white", ORDERED: "bg-navy text-white" };
 
 /**
  * The partner's home — one page (朱总 2026-12-24: "画面极简，网页版一页布局，可以看到：询价处理，历史订单；不超过两层菜单"):

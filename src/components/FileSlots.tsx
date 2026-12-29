@@ -9,10 +9,11 @@ import { mediaKindOf } from "@/lib/media";
  * place is moved to the right one. Nothing is removed here (表单允许修改，不允许删除).
  */
 export type SlotFile = { name?: string; url: string; kind?: string };
-export function FileSlots({ title, slots, other, files, add, move, labels, prefix }: {
+export function FileSlots({ title, slots, other, files, add, move, labels, prefix, auto }: {
   title: string; slots: { kind: string; label: string; hint?: string }[]; /** the place for everything else */ other: { kind: string; label: string };
   files: SlotFile[]; /** absent = the viewer may look, not add */ add?: (f: FormData) => Promise<void>; move?: (f: FormData) => Promise<void>;
   labels: { missing: string; addTo: string; save: string; moveTo: string; move: string; pick: string }; prefix: string;
+  /** 自动归类 (朱总 2026-12-29): given, nobody chooses a place before uploading — the action is sent kind AUTO and sorts the files itself; these are the words said instead of the choice */ auto?: string;
 }) {
   const known = new Set(slots.map((s) => s.kind));
   const of = (kind: string) => files.filter((f) => (known.has(f.kind ?? "") ? f.kind === kind : kind === other.kind));
@@ -40,9 +41,9 @@ export function FileSlots({ title, slots, other, files, add, move, labels, prefi
       </div>
       {of(other.kind).length > 0 && <div className="mt-3" data-slot={other.kind}><p className="mb-1 text-xs font-semibold text-navy/70">{other.label} · {of(other.kind).length}</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">{of(other.kind).map((f) => tile(f, other.kind))}</div></div>}
       {add && <form action={add} data-nodraft className="mt-3 space-y-2 rounded-xl border border-dashed border-navy/35 p-3">
-        <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-navy">{labels.addTo}
+        {auto ? <><input type="hidden" name="kind" value="AUTO" /><p className="text-sm text-navy/80" data-auto-sort>{auto}</p></> : <label className="flex flex-wrap items-center gap-2 text-sm font-semibold text-navy">{labels.addTo}
           <select name="kind" required defaultValue={slots.find((s) => !of(s.kind).length)?.kind ?? ""} className={`${inputCls} w-auto min-w-[12rem]`}><option value="" disabled>{labels.pick}</option>{all.map((s) => <option key={s.kind} value={s.kind}>{s.label}</option>)}</select>
-        </label>
+        </label>}
         <MediaBox name="files" prefix={prefix} required />
         <button className={btnPrimary}>{labels.save}</button>
       </form>}

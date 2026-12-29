@@ -76,7 +76,17 @@ async function main() {
     assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [{ name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }], link: "https://example.com/v/x" }))) === "PARTNER_DONE_NEEDS_VIDEO", "只有报告或视频链接不算：要视频文件");
     assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [vid("fwd", false)] }))) === "PARTNER_FILE_NO_TIME" && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, files: [vid("run"), pic("fwd", false)] }))) === "PARTNER_FILE_NO_TIME", "读不到拍摄时间的视频或照片（转发过的）被退回，并说是哪个文件");
     assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", files: [vid("nodata")] }))) === "PARTNER_DONE_NEEDS_DATA" && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: { ...MEAS, balanced: true }, files: [vid("nobal")] }))) === "PARTNER_DONE_NEEDS_DATA", "电机报完成必须有绝缘和接线柱之间的阻值；做了动平衡必须有数据");
-    const one = await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: MEAS, note: "rewound, tested", files: [vid("run1"), pic("plate1"), { name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }] });
+    // 朱总 2026-12-29: 动平衡是一组数据 — 一句话不算；开始维修是一次点击，门户看得到
+    const BAL = { grade: 2.5, mass: 12.5, ratedSpeed: 1450, speed: 800, planes: 2 as const, p1Initial: 350, p1Residual: 45, p1Angle: 120, p2Residual: 60 };
+    assert((await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: { ...MEAS, balanced: true, balance: "G2.5 @1500 rpm" }, files: [vid("words")] }))) === "PARTNER_DONE_NEEDS_DATA"
+      && (await fails(() => partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: { ...MEAS, balanced: true, bal: { ...BAL, p2Residual: undefined } }, files: [vid("oneplane")] }))) === "PARTNER_DONE_NEEDS_DATA", "动平衡只写一句话不算；双面平衡缺一个面的剩余不平衡量也不算");
+    const before = (await partnerInquiry(me, pr))!.orders[0].machines.find((x) => x.assetCode === m1.code)!;
+    await partnerProgress(me, pr, { assetCode: m1.code, stage: "REPAIRING" });
+    const after = (await partnerInquiry(me, pr))!.orders[0].machines.find((x) => x.assetCode === m1.code)!;
+    assert(before.started === false && after.started === true && after.steps.some((x) => x.stage === "REPAIRING") && !after.done, "点「开始维修」：记下开始时间，门户上这台显示已开工，接着才是「完成维修」");
+    const one = await partnerProgress(me, pr, { assetCode: m1.code, stage: "COMPLETED", measures: { ...MEAS, balanced: true, bal: BAL }, note: "rewound, tested", files: [vid("run1"), pic("plate1"), { name: "test-report.pdf", url: `/api/uploads/pt-report-${stamp}.pdf` }] });
+    const kept = (await prisma.subcontractMilestone.findFirstOrThrow({ where: { purchaseOrder: { no: po.no }, stage: "COMPLETED", assetId: m1.id }, orderBy: { createdAt: "desc" } })).data as { bal?: typeof BAL };
+    assert(kept.bal?.grade === 2.5 && kept.bal.p1Residual === 45 && kept.bal.p2Residual === 60, "完成时的动平衡记录整组留在完工数据里");
     let o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(one.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code }))) === "COLLECT_NOT_DONE", "一台完成、另一台没完成：先不出单，也不能取货");
     assert((await kam(new Date())).check.some((x) => x.no === po.no) && (await noticesFor(sales)).some((n) => n.kind === "partnerCheck" && n.ref === po.no), "销售收到提醒：合作伙伴已报完成，请验收");

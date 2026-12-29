@@ -82,7 +82,10 @@ async function main() {
     const q2 = await submitPartnerQuote(me, b.pr, { lines: [], leadTimeDays: 10, items: [{ lineNo: 1, spec: { powerKw: 250, rpm: 1480, frame: "Y2-132" }, ticks: [{ choice: "rewind", typed: 110000 }, { choice: "fan" }, { choice: "end_cover_de" }] }] });
     assert(Number(q2.subtotal) === 110000 + 330 + 610 && (await prisma.supplierQuote.count({ where: { inquiry: { no: b.pr } } })) === 1, "合作伙伴改了勾选（去掉动平衡、加前端盖、重绕改 110000）：合计更新为 110940，旧的一份被替换");
     assert((await fails(() => confirmPartnerItems({ inquiryNo: b.pr, actorCode: sales.code }))) === "NO_PERMISSION", "销售不能确认手填项");
+    assert((await partnerInquiry(me, b.pr))!.state === "QUOTED", "确认之前：门户里是「已报价，等 DCiT 确认」");
     await confirmPartnerItems({ inquiryNo: b.pr, actorCode: md.code });
+    // 朱总 2026-12-29: 我方确认了，对方那边要跟着变
+    assert((await partnerInquiry(me, b.pr))!.state === "CONFIRMED" && (await partnerInquiry(me, b.pr))!.quote?.confirmed === true, "MD 确认手填项后：合作伙伴门户立刻变成「DCiT 已确认报价」");
     ob = await so(b.no);
     assert(ob.lines.length === 1 && Number(ob.lines[0].unitCost) === 110940 && ob.quoteSource === "PRTH" && !(await noticesFor(md, new Date(), { all: true })).some((n) => n.kind === "partnerItems" && n.ref === b.pr), "MD 确认后：客户报价草稿生成，成本 110940；铃铛里那条消失");
 

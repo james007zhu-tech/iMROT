@@ -12,8 +12,8 @@ const blank = (s?: string | null) => !s || !s.trim();
 
 export function inspectionGaps(i: Insp): { key: GapKey; detail?: string }[] {
   const gaps: { key: GapKey; detail?: string }[] = [];
-  if (blank(i.conditions)) gaps.push({ key: "gap_conditions" });
-  else if (!ISOLATION.test(i.conditions!)) gaps.push({ key: "gap_isolation" });
+  // 测试条件 is no longer asked (朱总 2026-12-29); an older report that has it is still told when it does not say the machine was isolated
+  if (!blank(i.conditions) && !ISOLATION.test(i.conditions!)) gaps.push({ key: "gap_isolation" });
   if (blank(i.findings)) gaps.push({ key: "gap_findings" });
   if (blank(i.probableCause)) gaps.push({ key: "gap_cause" });
   if (blank(i.recommendation)) gaps.push({ key: "gap_recommendation" });

@@ -155,16 +155,22 @@ function view(q: Row, me: Me) {
   // 流程简化 第 3 步: the quote is taken into our draft as it is entered — "accepted" only once that draft has gone on (Sales sent the customer's quote)
   const so = q.serviceOrder, still = !!so && ["RECEIVED", "ASSIGNED", "DIAGNOSING"].includes(so.status) && !so.quoteSentAt && !so.lockedAt && so.quoteSource === "PRTH";
   const taken = !!quote?.selected && !still;
-  const state = q.status === "ORDERED" ? "ORDERED" : taken ? "ACCEPTED" : quote ? "QUOTED" : h && !h.ack ? "TO_CONFIRM" : "TO_QUOTE";
+  // 我方确认了，对方那边要跟着变 (朱总 2026-12-29: "我已经在 opth 里确认了合作伙伴的报价，但是他那边还没有变"): a quote whose hand-typed prices
+  // one of ours has confirmed says so on the partner's side at once (CONFIRMED). A quote priced wholly from the list is
+  // taken by the system with nobody looking (rule 79) — that one still reads QUOTED until the customer's quote has gone
+  // out (ACCEPTED: fixed). Either may be changed by the partner until then.
+  const typed = ((quote?.lines as { items?: { manual?: boolean }[] }[] | null) ?? []).some((l) => (l.items ?? []).some((i) => i.manual));
+  const confirmed = !!quote?.selected && !quote.manualPending && typed && still;
+  const state = q.status === "ORDERED" ? "ORDERED" : taken ? "ACCEPTED" : confirmed ? "CONFIRMED" : quote ? "QUOTED" : h && !h.ack ? "TO_CONFIRM" : "TO_QUOTE";
   return {
     no: q.no, status: q.status, state, createdAt: q.createdAt, neededBy: q.neededBy, note: q.note, lines,
     handover: h ? { at: h.at, place: h.place, deliveredBy: h.deliveredBy, receivedBy: h.receivedBy, ack: h.ack ?? null, items: h.items.map((i) => ({ assetCode: i.assetCode, serial: i.serial, accessories: i.accessories, condition: i.condition })) } : null,
-    quote: quote ? { id: quote.id, selected: taken, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number; items?: { choice: string; key?: string; label?: string; price: number; manual: boolean }[]; spec?: MotorSpec; freight?: number }[], manualPending: quote.manualPending, freightName: (quote.lines as { freightName?: string }[] | null)?.find((l) => l.freightName)?.freightName ?? null, at: quote.createdAt } : null,
+    quote: quote ? { id: quote.id, selected: taken, confirmed, byPortal: quote.portalLogin, currency: quote.currency, subtotal: Number(quote.subtotal), leadTimeDays: quote.leadTimeDays, warrantyDays: quote.warrantyDays, solution: quote.solution, lines: quote.lines as unknown as { lineNo: number; unitPrice: number; items?: { choice: string; key?: string; label?: string; price: number; manual: boolean }[]; spec?: MotorSpec; freight?: number }[], manualPending: quote.manualPending, freightName: (quote.lines as { freightName?: string }[] | null)?.find((l) => l.freightName)?.freightName ?? null, at: quote.createdAt } : null,
     // 流程简化 §5.2: an order that is sent is the partner's to work on — each machine with where it stands (its own stages only)
     orders: q.orders.map((o) => ({ no: o.no, status: o.status, expectedAt: o.expectedAt, warrantyDays: o.warrantyDays, sent: o.status === "SENT" || o.status === "PARTIAL" || o.status === "RECEIVED",
       machines: (h?.items ?? []).map((it) => { const ms = o.milestones.filter((m) => m.assetId === it.assetId), c = cycleOf(ms.map((m) => m.stage)); const mine = ms.slice(ms.length - c.length);
         const check = evidenceState(o.milestones, it.assetId); // 销售验收: OK | REDO (new evidence wanted) | WAITING
-        return { assetCode: it.assetCode, serial: it.serial, here: c.length > 0 && !c.includes("RETURNED"), done: partnerDone(ms.map((m) => m.stage)) && check !== "REDO", back: c.includes("RETURNED"), check, redoNote: check === "REDO" ? mine.filter((m) => m.stage === "COMPLETED").at(-1)?.checkNote ?? null : null,
+        return { assetCode: it.assetCode, serial: it.serial, here: c.length > 0 && !c.includes("RETURNED"), /** 开始维修 was pressed in this stay (朱总 2026-12-29) */ started: mine.some((m) => m.stage === "REPAIRING"), done: partnerDone(ms.map((m) => m.stage)) && check !== "REDO", back: c.includes("RETURNED"), check, redoNote: check === "REDO" ? mine.filter((m) => m.stage === "COMPLETED").at(-1)?.checkNote ?? null : null,
           steps: mine.filter((m) => m.stage !== "SENT" && m.stage !== "RETURNED" && !m.stage.startsWith("RETEST")).map((m) => ({ stage: m.stage, at: m.at, note: (m.note ?? "").replace(/\s*— .*$/, ""), files: ((m.attachments as { name: string; url: string; takenAt?: string | null }[] | null) ?? []).map((f) => ({ name: f.name, url: f.url, takenAt: f.takenAt ?? null })) })) }; }) })),
   };
 }

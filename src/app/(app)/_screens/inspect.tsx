@@ -44,6 +44,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
     issued ? null : prisma.inspection.findFirst({ where: order.id ? { serviceOrderId: order.id, draft: true } : { serviceOrderId: null, draft: true, assetId: { in: order.assets.map((l) => l.assetId) } }, orderBy: { no: "desc" }, include: { asset: { select: { code: true } }, engineer: { select: { code: true } } } }),
   ]);
   const draft = issued ?? draft0;
+  const keptConditions = issued?.conditions ?? undefined; // 测试条件 is off the form: a correction leaves an older report's words there as they are
   // Parts for the picker: the asset models' BOM first, then the rest of the catalogue (capped) — the engineer may also type a SKU that is not in it yet.
   const modelIds = [...new Set(order.assets.map((l) => l.asset.modelId).filter((x): x is string => !!x))];
   const [bom, catalogue] = await Promise.all([
@@ -73,7 +74,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
       const needs = Array.from({ length: NEED_ROWS }, (_, i) => ({ kind: (str(f, `nk${i}`) ?? "PART") as "PART" | "LABOUR", partSku: str(f, `ns${i}`), description: str(f, `nd${i}`) ?? "", descriptionLocal: str(f, `nl${i}`), qty: num(f, `nq${i}`) ?? 0, unit: str(f, `nu${i}`) ?? "pcs", unitCost: num(f, `nc${i}`) }))
         .map((n) => ({ ...n, description: n.description || n.partSku || "" })).filter((n) => n.description && n.qty > 0);
       if (editNo) { // an issued report: what it says is corrected, its parts and hours too (machine, inspector and time stay)
-        const saved = await amendInspection({ no: editNo, actorCode: me.code, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), repairPlan: str(f, "repairPlan") ?? "", instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), attachmentRefs: str(f, "attachmentRefs"), tests, attachments: atts(f), needs });
+        const saved = await amendInspection({ no: editNo, actorCode: me.code, symptoms: str(f, "symptoms"), conditions: keptConditions, findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), repairPlan: str(f, "repairPlan") ?? "", instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), attachmentRefs: str(f, "attachmentRefs"), tests, attachments: atts(f), needs });
         // parts added before the customer has agreed go to purchasing as at the first issue; afterwards the quote and the purchase are settled by people
         // 流程简化 第 3 步: no parts inquiry before the customer agrees; a corrected estimate redrafts the quote while it is still the system's own draft
         const q = saved.drafted;
@@ -81,7 +82,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
       }
       const asDraft = f.get("draft") === "1"; // only the "save draft" button posts draft=1
       const cur = no ? await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { status: true } }) : null;
-      const i = await createInspection({ serviceOrderNo: no, assetCode: String(f.get("assetCode")), engineerCode: str(f, "engineerCode") ?? me.code, inspectedAt: str(f, "inspectedAt") ? new Date(str(f, "inspectedAt")!) : undefined, symptoms: str(f, "symptoms"), conditions: str(f, "conditions"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), repairPlan: str(f, "repairPlan"), instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), tests, attachments: atts(f), location: (str(f, "location") as "SITE" | undefined), attachmentRefs: str(f, "attachmentRefs"), needs, draft: asDraft });
+      const i = await createInspection({ serviceOrderNo: no, assetCode: String(f.get("assetCode")), engineerCode: str(f, "engineerCode") ?? me.code, inspectedAt: str(f, "inspectedAt") ? new Date(str(f, "inspectedAt")!) : undefined, symptoms: str(f, "symptoms"), findings: str(f, "findings"), probableCause: str(f, "probableCause"), recommendation: str(f, "recommendation"), repairPlan: str(f, "repairPlan"), instruments: str(f, "instruments"), openIssues: str(f, "openIssues"), conclusion: str(f, "conclusion"), tests, attachments: atts(f), location: (str(f, "location") as "SITE" | undefined), attachmentRefs: str(f, "attachmentRefs"), needs, draft: asDraft });
       if (asDraft) return { ok: i.no, to: self };
       // opened from the ATH: the system may have found the machine's open QTTH — then the order moves exactly as if the INTH had been opened from it
       const linked = i.serviceOrderId ? await prisma.serviceOrder.findUnique({ where: { id: i.serviceOrderId }, select: { no: true, status: true } }) : null;
@@ -114,7 +115,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
           {/* on a desk screen the six answers stand two abreast — three short rows instead of six long ones */}
           <div className="grid gap-y-3 xl:grid-cols-2 xl:gap-x-3 xl:gap-y-2">
           <Field label={u("reportedSymptomEditable")}><textarea name="symptoms" rows={2} defaultValue={draft?.symptoms ?? [order.reportedSymptom, order.reportedAlarm].filter(Boolean).join("\n")} className={`${inputCls} font-semibold text-fault`} /></Field>
-          <Field label={u("testConditions")} required><textarea name="conditions" required rows={2} defaultValue={draft?.conditions ?? ""} className={inputCls} /></Field>
+          {/* 测试条件 (朱总 2026-12-29 "这一栏去掉，不需要"): off the form; what an older report says there is kept as it is */}
           <Field label={u("findings")} required><textarea name="findings" required rows={3} defaultValue={draft?.findings ?? ""} className={inputCls} /></Field>
           <Field label={t("probableCause")} required><input name="probableCause" required defaultValue={draft?.probableCause ?? ""} className={inputCls} /></Field>
           <Field label={u("recommendationAuth")} required><textarea name="recommendation" required rows={2} defaultValue={draft?.recommendation ?? ""} className={inputCls} /></Field>

@@ -11,6 +11,7 @@ import { REPAIR_CHOICES, hpOf, powerKw } from "@/lib/price-list";
 import { saveUpload } from "@/lib/uploads";
 import { captureTime } from "@/lib/capture-time";
 import { needsWinding, readMeasures } from "@/lib/partner-accept";
+import { BalanceFields, type BalanceLabels } from "@/components/BalanceFields";
 import { PendingButton } from "@/components/PendingButton";
 import { errorCode } from "@/lib/errors";
 
@@ -53,8 +54,15 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
     } catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}&d=${encodeURIComponent(c.split(":").slice(1).join(":").slice(0, 80))}#work`); }
     redirect(`/partner/inquiries/${no}?ok=2#work`);
   }
-  const STAGES = ["ARRIVED", "DISASSEMBLED", "REPAIRING", "TESTING", "COMPLETED"] as const;
+  async function start(form: FormData) {
+    "use server";
+    const me = await currentPartner();
+    try { await partnerProgress(me, no, { assetCode: String(form.get("assetCode") ?? ""), stage: "REPAIRING" }); }
+    catch (err) { const c = errorCode(err); redirect(`/partner/inquiries/${no}?e=${encodeURIComponent(c.split(":")[0])}&d=${encodeURIComponent(c.split(":").slice(1).join(":").slice(0, 80))}#work`); }
+    redirect(`/partner/inquiries/${no}?ok=3#work`);
+  }
   const box = "mt-1 w-full rounded border px-3 py-2.5 text-base font-normal", lab = "block text-sm font-semibold";
+  const balLabels = Object.fromEntries((["done", "title", "grade", "mass", "rated", "speed", "planes", "one", "two", "plane1", "plane2", "initial", "residual", "angle", "permittedNeeds", "ok", "over"] as const).map((k) => [k, u(`bal_${k}`)]).concat([["permitted", u.raw("bal_permitted") as string]])) as BalanceLabels;
   const list = open ? await currentPriceList(me.supplierId) : null;
   const cur = q.quote?.currency ?? me.supplier.currency ?? "THB";
   const pt: Record<string, string> = Object.fromEntries(["cannot", "kw", "rpm", "frame", "bde", "bnde", "special", "noSpec", "notListed", "typeIt", "other", "freight", "freightNone", "freightShare", "total", "manualSay", "manualNote", "poles", "pick", "addItem", "otherItem", "done", "remove", "useOther", ...REPAIR_CHOICES.map((c) => `c_${c}`)].map((k) => [k, u(`pl_${k}`)]));
@@ -92,7 +100,7 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
       </div><div className="space-y-3">
       <section className="rounded-lg border bg-white p-3">
         <h2 className="font-semibold">{u("ptQuote")}</h2>
-        {q.quote && <p className="mt-1 text-sm text-navy/80">{u(q.quote.selected ? "ptQuoteAccepted" : q.quote.byPortal ? "ptQuoteYours" : "ptQuoteByDcit", { at: fmt(q.quote.at) })} · <b>{q.quote.currency} {money(q.quote.subtotal)}</b>{q.quote.leadTimeDays ? ` · ${u("ptDaysN", { n: q.quote.leadTimeDays })}` : ""}</p>}
+        {q.quote && <p className="mt-1 text-sm text-navy/80">{u(q.quote.selected ? "ptQuoteAccepted" : q.quote.confirmed ? "ptQuoteTaken" : q.quote.byPortal ? "ptQuoteYours" : "ptQuoteByDcit", { at: fmt(q.quote.at) })} · <b>{q.quote.currency} {money(q.quote.subtotal)}</b>{q.quote.leadTimeDays ? ` · ${u("ptDaysN", { n: q.quote.leadTimeDays })}` : ""}</p>}
         {q.quote?.manualPending && <p className="mt-1 text-sm text-[#B26A00]">{u("plWaitsConfirm")}</p>}
         {q.orders.length > 0 && <p className="mt-1 text-sm">{u("ptOrdered")} <span className="font-mono font-semibold">{q.orders.map((o) => o.no).join(", ")}</span></p>}
         {open ? (
@@ -126,14 +134,21 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
         <section key={o.no} id="work" className="rounded-lg border border-blue/50 bg-white p-3">
           <h2 className="font-semibold">{u("ptWorkTitle")} <span className="font-mono">{o.no}</span></h2>
           <p className="mt-1 text-sm">{u("ptDoneSay")}{o.expectedAt ? ` · ${u("ptNeededBy", { date: fmt(o.expectedAt).split(",")[0] })}` : ""}</p>
-          {ok === "2" && <p className="mt-2 rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] p-2 text-sm font-semibold text-[#1F8A4C]">{u("ptProgressSaved")}</p>}
-          {e && e.startsWith("PARTNER_") && <p className="mt-2 text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: d ?? "" }) : e}</p>}
+          {(ok === "2" || ok === "3") && <p className="mt-2 rounded-lg border border-[#BFE3CB] bg-[#F1FAF4] p-2 text-sm font-semibold text-[#1F8A4C]">{u(ok === "3" ? "ptStarted" : "ptProgressSaved")}</p>}
+          {e && e.startsWith("PARTNER_") && <p className="mt-2 text-sm text-alert-ink">{u.has(`err_${e}`) ? u(`err_${e}`, { detail: e === "PARTNER_DONE_NEEDS_DATA" ? (d ?? "").split(",").map((k) => (u.has(`mg_${k}`) ? u(`mg_${k}`) : k)).join("、") : d ?? "" }) : e}</p>}
           <ul className="mt-2 space-y-3">{o.machines.map((m) => (
             <li key={m.assetCode} className="rounded-lg bg-[#F4F7FB] p-2.5 text-sm">
               <div className="font-semibold"><span className="font-mono">{m.assetCode}</span> · S/N {m.serial} {m.back ? <span className="ml-1 text-[#1F8A4C]">✓ {u("ptCollected")}</span> : m.done ? <span className="ml-1 text-[#1F8A4C]" data-check={m.check ?? ""}>✓ {u(m.check === "OK" ? "ptDone" : "ptDoneWaitsCheck")}</span> : null}</div>
               {m.check === "REDO" && <p className="mt-1 rounded border border-[#E6A23C] bg-[#FFF4E5] px-2 py-1.5 text-[13px] text-[#8A4B00]" data-redo>{u("ptRedo", { reason: m.redoNote ?? "" })}</p>}
               {m.steps.length > 0 && <ol className="mt-1 space-y-1 text-[13px] text-navy/80">{m.steps.map((x, i) => <li key={i}>{fmt(x.at)} · <b>{u(`stage_${x.stage}`)}</b>{x.note ? ` · ${x.note}` : ""}{x.files.length ? <span className="ml-1"><ReportFiles bare files={x.files.filter((f) => f.url.startsWith("/api/uploads/"))} title="" via="/api/partner/files" />{x.files.filter((f) => !f.url.startsWith("/api/uploads/")).map((f) => <a key={f.url} href={f.url} className="ml-1 text-blue underline">{f.name}</a>)}</span> : null}</li>)}</ol>}
-              {m.here && !m.done && <form action={progress} className="mt-2 space-y-2">
+              {/* 开始维修 → 完成维修 (朱总 2026-12-29 "portal 里的 partner 没有点击开始维修和完成维修的地方"): two presses — the start is one tap and
+                  writes the time; the finish form (figures + video) stands once the repair has been started (or was sent back for new evidence) */}
+              {m.here && !m.done && !m.started && m.check !== "REDO" && <form action={start} className="mt-2 space-y-1.5" data-start-repair>
+                <input type="hidden" name="assetCode" value={m.assetCode} />
+                <PendingButton className="w-full rounded-lg bg-blue py-3.5 text-lg font-bold text-white" pending={u("reqSending")}>{u("ptStartGo")}</PendingButton>
+                <p className="text-xs text-navy/65">{u("ptStartSay")}</p>
+              </form>}
+              {m.here && !m.done && (m.started || m.check === "REDO") && <form action={progress} className="mt-2 space-y-2" data-finish-repair>
                 <input type="hidden" name="assetCode" value={m.assetCode} />
                 {/* 朱总 2026-12-28: the partner is not asked for progress — one thing only: the repair is finished, with the figures our acceptance needs and the video */}
                 <p className="font-semibold text-navy">{u("ptDoneTitle")}</p>
@@ -143,8 +158,8 @@ export default async function PartnerInquiryPage({ params, searchParams }: { par
                   <label className={lab}>{u("accRUV")}<input name="rUV" inputMode="decimal" required={needsWinding(q.types[m.assetCode])} className={box} /></label>
                   <label className={lab}>{u("accRVW")}<input name="rVW" inputMode="decimal" required={needsWinding(q.types[m.assetCode])} className={box} /></label>
                   <label className={lab}>{u("accRWU")}<input name="rWU" inputMode="decimal" required={needsWinding(q.types[m.assetCode])} className={box} /></label>
-                  <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" name="balanced" className="h-5 w-5" />{u("accBalanced")}</label>
-                  <label className={lab}>{u("accBalance")}<input name="balance" className={box} /></label>
+                  {/* 动平衡是一组数据 (朱总 2026-12-29): the record of the balancing machine, not one line of words */}
+                  <BalanceFields labels={balLabels} inputClass={box} labelClass={lab} />
                 </div>
                 <label className={lab}>{u("ptPhotos")}<input name="files" type="file" multiple required accept="image/*,video/*,application/pdf" className={box} /></label>
                 <label className={lab}>{u("ptProgressNote")}<input name="note" className={box} /></label>
