@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { currentPartner, signOutPartner } from "@/server/auth";
 import { partnerInquiries } from "@/server/partner-portal";
 import { statementsOf } from "@/server/partner-statement";
+import { partsInquiries } from "@/server/parts-desk";
 
 export const dynamic = "force-dynamic";
 const TONE: Record<string, string> = { TO_CONFIRM: "bg-[#FFF1DD] text-[#8A4B00]", TO_QUOTE: "bg-[#FFF1DD] text-[#8A4B00]", QUOTED: "bg-[#E6EFFB] text-[#0F4C9C]", ACCEPTED: "bg-navy text-white", ORDERED: "bg-navy text-white" };
@@ -17,6 +18,10 @@ export default async function PartnerHome() {
   const me = await currentPartner();
   const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
   const [rows, statements] = await Promise.all([partnerInquiries(me), statementsOf(me.supplierId)]);
+  // 备件供应商 (rule 129): a supplier that is only asked for parts lands on its parts page; one that also repairs gets a line to it
+  const parts = await partsInquiries(me);
+  if (parts.length && !rows.length) redirect("/partner/parts");
+  const partsDue = parts.filter((p) => p.state === "TO_QUOTE").length;
   const fmt = (d: Date) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(d);
   const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2 });
   const asking = rows.filter((r) => r.state !== "ORDERED"), orders = rows.filter((r) => r.state === "ORDERED");
@@ -48,6 +53,7 @@ export default async function PartnerHome() {
         <div className="min-w-0"><div className="font-bold">{me.supplier.name}</div><div className="text-sm text-navy/70">{me.name} <span className="ml-1 font-mono">{me.login}</span></div></div>
         <form action={out}><button className="whitespace-nowrap text-sm text-blue">{t("signOut")}</button></form>
       </div>
+      {parts.length > 0 && <Link href="/partner/parts" className="block rounded-lg border bg-white p-3 text-sm font-semibold text-navy" data-parts-link>{u("pq_homeLink", { n: parts.length, due: partsDue })} →</Link>}
       {toSign.map((s) => <Link key={s.no} href={`/partner/statements/${s.period}`} className="block rounded-lg border border-[#E8A34A] bg-[#FFFAF2] p-3 text-sm font-semibold text-[#7A4300]" data-statement-due={s.period}>{u(s.state === "DISPUTED" ? "st_dueDisputed" : "st_due", { period: s.period, n: s.lines.length, amount: `${s.currency} ${money(s.total)}` })} →</Link>)}
       {/* 朱总 2026-12-24 "要分3栏：询价单，进行中订单，已交付订单（历史订单）；每一栏头上有两个数，一个是数量，一个是金额" */}
       <div className="grid gap-4 lg:grid-cols-3 lg:items-start">

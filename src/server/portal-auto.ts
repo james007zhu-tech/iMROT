@@ -127,7 +127,7 @@ export async function draftTradeQuote(orderNo: string): Promise<number> {
   if (o.mode !== "DOMESTIC_TRADE" || o.status !== "RECEIVED" || o.lines.length || !Array.isArray(o.requestLines)) return 0;
   const d = await desk(), floor = await marginFloor(o.mode);
   const cost = new Map<string, number>();
-  for (const q of o.inquiries) { const sel = q.quotes[0]; if (!sel || sel.currency !== o.currency) continue; for (const il of q.lines as unknown as { lineNo: number; partSku?: string }[]) { const p = (sel.lines as unknown as { lineNo: number; unitPrice: number }[]).find((x) => x.lineNo === il.lineNo)?.unitPrice; if (il.partSku && p != null && p > 0) cost.set(il.partSku, p); } }
+  for (const q of o.inquiries) { const sel = q.quotes[0]; if (!sel) continue; const fx = sel.currency === o.currency ? 1 : ((await (await import("@/server/fx")).convertAmount(1_000_000, sel.currency, o.currency)) ?? 0) / 1_000_000; if (!(fx > 0)) continue; /* no rate on file: no cost, never a wrong one */ for (const il of q.lines as unknown as { lineNo: number; partSku?: string }[]) { const p = (sel.lines as unknown as { lineNo: number; unitPrice: number }[]).find((x) => x.lineNo === il.lineNo)?.unitPrice; if (il.partSku && p != null && p > 0) cost.set(il.partSku, Math.round(p * fx * 100) / 100); } }
   const lines = [];
   for (const r of o.requestLines as unknown as { sku?: string; description: string; qty: number; unit: string }[]) {
     const c = r.sku ? cost.get(r.sku) : undefined;

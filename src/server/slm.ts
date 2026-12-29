@@ -384,6 +384,8 @@ export async function confirmCustomerPo(input: { no: string; actorCode: string; 
   if (o.mode === "INTERNATIONAL_TRADE") await (await import("@/server/export")).issueProforma(o.no, input.actorCode);
   // 流程图: 客户回签 → 按 PRTH 生成 POTH (one draft PO per compared inquiry; purchasing confirms and sends it)
   const raised = await raisePurchaseOrdersForOrder(o.no, input.actorCode);
+  // 贸易 (朱总 2026-12-29, rule 132): the draft POTH stands, and for 24 hours purchasing and 芒果 look for a better qualified offer
+  if (o.mode === "DOMESTIC_TRADE" || o.mode === "INTERNATIONAL_TRADE") await (await import("@/server/parts-desk")).startCompare(o.no).catch((e) => console.warn(`[compare] not started for ${o.no}: ${(e as Error).message.slice(0, 160)}`));
   // 合作维修 (流程简化 §5.2): the POTH from the partner's quote goes to the MD at once — one tap on the phone, then it is the partner's
   if (o.mode === "PARTNER_REPAIR" && raised.length) await (await import("@/server/partner-flow")).askApprovalBySystem(raised).catch((e) => console.warn(`[po] approval not asked for ${o.no}: ${(e as Error).message.slice(0, 160)}`));
   // 自修: the RPTH of every machine is opened now — its number exists, the engineer is told, the work starts when the parts are in hand

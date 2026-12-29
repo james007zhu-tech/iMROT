@@ -42,6 +42,12 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
   const open = seeCost && (inq.status === "OPEN" || inq.status === "COMPARED");
   const qp = (q: (typeof inq.quotes)[number], lineNo: number) => (q.lines as { lineNo: number; unitPrice: number; amount: number }[]).find((l) => l.lineNo === lineNo);
 
+  // 备件询价的门户与链接 (rules 129–132)
+  const share = !sub && seeCost ? await (await import("@/server/parts-desk")).shareOf(no) : null;
+  async function askDefault() {
+    "use server";
+    await guarded(async () => { const a = await currentEmployee(); await (await import("@/server/parts-desk")).askSupplier({ inquiryNo: no, actorCode: a.code }); return "saved"; }, `/purchasing/inquiries/${no}#share`);
+  }
   async function addQuote(f: FormData) {
     "use server";
     await guarded(async () => {
@@ -97,6 +103,25 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
           {seeCost && inq.status === "COMPARED" && inq.orders.length === 0 && !inq.serviceOrder?.lockedAt ? <form action={raisePo}><button className={btnBlue}>{u("raisePo")} →</button></form> : null}
         </>} />
       {inq.serviceOrder?.no && <OrderChain no={inq.serviceOrder?.no} here={[inq.no]} />}
+      {/* 备件询价 (朱总 2026-12-29, rules 129–132): whose portal shows it, the link without a sign-in, the 24 hours of comparing */}
+      {share && inq.status !== "CANCELLED" && (
+        <Card title={u("pq_cardTitle")} className="scroll-mt-20">
+          <div id="share" className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="text-navy/70">{u("pq_askedWho")}</span>
+              {share.asked ? <b data-asked>{share.asked.code} · {share.asked.name}</b> : <span className="text-navy/70" data-asked="">{u("pq_askedNobody")}</span>}
+              {open && !share.asked && <form action={askDefault}><button className={btnGhost} data-ask-default>{u("pq_askDefault")}</button></form>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-navy/70">{u("pq_link")}</span>
+              <input readOnly value={share.link} className={`${inputCls} max-w-xl font-mono text-xs`} data-share-link />
+              <a href={share.path} target="_blank" rel="noreferrer" className={btnGhost}>{u("pq_linkOpen")}</a>
+              <a href={`${share.path}/xlsx`} className={btnGhost}>{u("pq_excel")}</a>
+            </div>
+            <p className="text-xs text-navy/60">{u("pq_linkNote")}</p>
+            {share.compareBy && inq.orders.some((o) => o.status === "DRAFT") && <div className="rounded-lg border border-[#E8B15A] bg-[#FFF7E8] p-3 text-[#7A4300]" data-compare>{u(share.compareBy.getTime() > Date.now() ? "pq_compareRunning" : "pq_compareOver", { until: localIso(share.compareBy)!.slice(0, 16).replace("T", " ") })}</div>}
+          </div>
+        </Card>)}
       {/* 待选合作伙伴 (流程简化 §2.3, 朱总 2026-12-19): written at intake with no partner known — purchasing names one, it then shows in that partner's portal */}
       {sub && !inq.supplierId && ["OPEN", "COMPARED"].includes(inq.status) && <Card title={<>{u("rtWaitTitle")} <Tag hot>{u("rtWaitTag")}</Tag></>} accent>
         <p className="text-sm text-navy/80">{u("rtWaitHint")}</p>

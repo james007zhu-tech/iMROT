@@ -6,7 +6,8 @@
 import { isMango } from "@/lib/agent";
 import { mangoActor } from "@/server/mango";
 import { assertNotSettled } from "./job-cost";
-import { fxFields, rateForNew } from "@/server/fx";
+import { convertAmount, fxFields, rateForNew } from "@/server/fx";
+import { randomBytes } from "node:crypto";
 import { actorWith } from "@/server/guard";
 import { can, hasRole } from "@/lib/caps";
 
@@ -220,6 +221,11 @@ export async function skuGaps(no: string): Promise<{ lineNo: number; description
   return needs.map((n) => { const l = o.lines.find((x) => x.description === n.description); return l && l.partId ? null : { lineNo: l?.lineNo ?? 0, description: n.description }; }).filter((x): x is { lineNo: number; description: string } => !!x);
 }
 
+/** 默认备件供应商 (朱总 2026-12-29, rule 129): the one supplier a PARTS inquiry goes to by itself — set on the supplier's file, one per entity. */
+export async function defaultPartsSupplier(entityId?: string | null) {
+  return prisma.supplier.findFirst({ where: { partsDefault: true, active: true, ...(entityId ? { OR: [{ entityId }, { entityId: null }] } : {}) }, orderBy: { createdAt: "asc" }, select: { id: true, code: true, name: true, currency: true, portalSlug: true } });
+}
+export const shareToken = () => randomBytes(18).toString("base64url");
 /** Raise a PRTH. From a service order it carries the order's parts that are not in stock; or any lines by hand. */
 export async function createInquiry(input: z.input<typeof InquiryInput>) {
   const d = InquiryInput.parse(input);
@@ -228,9 +234,11 @@ export async function createInquiry(input: z.input<typeof InquiryInput>) {
   const order = d.serviceOrderNo ? await prisma.serviceOrder.findUniqueOrThrow({ where: { no: d.serviceOrderNo }, include: { assets: true } }) : null;
   if (order) assertNotLocked(order);
   const lines: InquiryLine[] = d.lines.map((l, i) => ({ lineNo: i + 1, ...l }));
+  // 默认备件供应商 (rule 129): a PARTS inquiry is shown to it in its portal from the start; the link is the paper without a sign-in (rule 130)
+  const asked = d.kind === "PARTS" ? await defaultPartsSupplier(order?.entityId ?? actor.entityId) : null;
   return prisma.$transaction(async (tx) => {
     const no = await allocateNumber(tx, { prefix: "PR", createdByEmployeeCode: actor.code, entityId: order?.entityId ?? actor.entityId });
-    const inq = await tx.purchaseInquiry.create({ data: { no, entityId: order?.entityId ?? actor.entityId, serviceOrderId: order?.id, kind: d.kind, requestedById: actor.id, neededBy: d.neededBy, note: d.note, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined } });
+    const inq = await tx.purchaseInquiry.create({ data: { no, entityId: order?.entityId ?? actor.entityId, serviceOrderId: order?.id, kind: d.kind, requestedById: actor.id, neededBy: d.neededBy, note: d.note, lines: lines as unknown as Prisma.InputJsonValue, attachments: d.attachments as Prisma.InputJsonValue | undefined, ...(d.kind === "PARTS" ? { askedSupplierId: asked?.id, shareToken: shareToken() } : {}) } });
     await tx.document.create({ data: { no, type: "PR", entityId: inq.entityId, countryCode: no.slice(2, 4), customerId: order?.customerId, serviceOrderId: order?.id, createdById: actor.id } });
     for (const a of order?.assets ?? []) await tx.assetEvent.create({ data: { assetId: a.assetId, type: "STATUS_CHANGED", actorId: actor.id, serviceOrderId: order!.id, sourceDocNo: no, summary: `${no} · ${lines.length} lines`, payload: { inquiry: no, lines: lines.length } as Prisma.InputJsonValue } });
     return inq;
@@ -322,6 +330,9 @@ export async function selectSupplierQuote(input: { inquiryNo: string; quoteId: s
   const qLines = q.lines as { lineNo: number; unitPrice: number }[];
   // 合作维修: warranty back-to-back — the partner must cover at least what we promise; with no promise yet, theirs becomes ours
   if (inq.kind === "SUBCONTRACT" && inq.serviceOrder?.warrantyDays != null && (q.warrantyDays ?? 0) < inq.serviceOrder.warrantyDays) throw new Error(`WARRANTY_SHORT:${q.warrantyDays ?? 0}<${inq.serviceOrder.warrantyDays}`);
+  // a supplier who quotes in another currency (CNY) than the order (THB): the cost on the quote line is in the order's currency, by today's rate
+  const fx = inq.serviceOrder && inq.kind === "PARTS" && q.currency !== inq.serviceOrder.currency ? await convertAmount(1_000_000, q.currency, inq.serviceOrder.currency) : null;
+  const inOrder = (price: number) => (fx != null ? Math.round(price * (fx / 1_000_000) * 100) / 100 : price);
   const chosen = await prisma.$transaction(async (tx) => {
     await tx.supplierQuote.updateMany({ where: { inquiryId: inq.id }, data: { selected: false } });
     await tx.supplierQuote.update({ where: { id: q.id }, data: { selected: true, manualPending: false } });
@@ -340,7 +351,7 @@ export async function selectSupplierQuote(input: { inquiryNo: string; quoteId: s
         const price = qLines.find((x) => x.lineNo === il.lineNo)?.unitPrice;
         if (price == null) continue;
         const target = inq.serviceOrder.lines.find((l) => (il.partSku && l.part?.sku === il.partSku) || l.description === il.description);
-        if (target) await tx.quoteLine.update({ where: { id: target.id }, data: { unitCost: price } });
+        if (target) await tx.quoteLine.update({ where: { id: target.id }, data: { unitCost: inOrder(price) } });
       }
       await recomputeMargin(tx, inq.serviceOrder.id, actor.id, inq.no);
     }

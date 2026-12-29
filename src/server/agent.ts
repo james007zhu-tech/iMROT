@@ -161,6 +161,8 @@ export async function sweep(now = new Date()): Promise<{ approved: number; opene
   await mango();
   const { runGuardrails } = await import("@/server/guardrails");
   for (const a of await runGuardrails(now).catch((e) => { console.error("[agent] guardrails", e); return []; })) if (a.approved) totals.approved++; // receipts are written by the guardrails themselves
+  // 24 小时比价到点 (rule 132): the draft POTH nobody handed on goes to the MD as it stands
+  await (await import("@/server/parts-desk")).closeCompares(now).catch((e) => console.warn(`[agent] compares: ${(e as Error).message.slice(0, 160)}`));
   const { openSteps, forgetFlow } = await import("@/server/flow");
   forgetFlow();
   const [steps, weights, people] = await Promise.all([openSteps(now), customerWeights(now), prisma.employee.findMany({ where: { active: true, kind: "CARBON" }, select: PERSON })]);

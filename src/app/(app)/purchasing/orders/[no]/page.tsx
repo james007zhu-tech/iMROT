@@ -134,6 +134,8 @@ export default async function PurchaseOrder({ params, searchParams }: { params: 
           <div><span className="text-navy/60">PRTH / QTTH</span><br />{po.inquiry ? <Link href={`/purchasing/inquiries/${po.inquiry.no}`} className="font-mono text-blue hover:underline">{po.inquiry.no}</Link> : "—"} / {po.serviceOrder ? <Link href={`/service-orders/${po.serviceOrder.no}`} className="font-mono text-blue hover:underline">{po.serviceOrder.no}</Link> : "—"}</div>
           <div><span className="text-navy/60">{u("quoteNo")} · {u("paymentTerms")}</span><br />{po.supplierRef ?? "—"} · {po.paymentTerms ?? "—"}</div>
           <div><span className="text-navy/60">{t("date")} · {u("expectedAt")}</span><br />{localIso(po.orderedAt)!.slice(0, 10)} · {localIso(po.expectedAt)?.slice(0, 10) ?? "—"}</div>
+          {/* 运输 (rule 133): what the supplier told us in its portal */}
+          {(() => { const sh = po.shipment as { shippedAt?: string; etaAt?: string; carrier?: string; trackingNo?: string; note?: string; by?: string } | null; return sh ? <div data-po-shipment><span className="text-navy/60">{u("pq_shipTold")}</span><br />{[sh.shippedAt && `${u("pq_shippedAt")} ${sh.shippedAt}`, sh.etaAt && `${u("pq_etaAt")} ${sh.etaAt}`, sh.carrier, sh.trackingNo].filter(Boolean).join(" · ")}{sh.note ? <div className="text-navy/70">{sh.note}</div> : null}</div> : null; })()}
         </div>
       </Card>
       <Card title={u("poLines")}>

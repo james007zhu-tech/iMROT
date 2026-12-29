@@ -1364,6 +1364,8 @@ model Supplier {
   leadTimeDays Int?
   active       Boolean             @default(true)
   isPartner    Boolean             @default(false) /// 合作维修 partner (repairs machines for us), not only a parts vendor
+  /// 默认备件供应商 (朱总 2026-12-29): a PARTS inquiry is shown to this supplier in its portal by itself — one per entity; set on the supplier's file
+  partsDefault Boolean             @default(false)
   capabilities String[]            @default([]) /// asset types / trades it repairs: MOTOR, CNC, SERVO, VFD, PLC, PANEL … — drives the recommendation
   countryCode  String              @default("TH")
   paymentMode  SupplierPaymentMode @default(PER_ORDER) /// TH partners: MONTHLY (月结 15 天); others per order (decided 2026-11-08)
@@ -1431,6 +1433,13 @@ model PurchaseInquiry {
   createdAt      DateTime      @default(now())
   /// 合作维修交接 (朱总 2026-11-30): a partner-repair PRTH goes to ONE partner and carries the handover of the machines —
   /// who gave, who took, when, where, and per machine the serial number, photos and accessories (src/server/srm.ts)
+  /// 备件询价给谁看 (朱总 2026-12-29): the supplier whose portal shows this PARTS inquiry (the default parts supplier when it was raised).
+  /// Unlike `supplierId` it does not close the inquiry to other suppliers' quotes — the comparison stays open.
+  askedSupplierId String?
+  /// 免登录链接: /partner/open/<shareToken> shows the lines (no customer, no price of ours) and exports them; quoting needs the portal sign-in
+  shareToken     String?       @unique
+  /// 24 小时比价: set when the customer's PO came in — until then purchasing looks for a better qualified offer (芒果 does not search: 朱总 2026-12-29 "它专注系统")
+  compareBy      DateTime?
   supplierId     String?
   handover       Json? /// {supplierId, supplierName, deliveredBy, receivedBy, at, place, note?, sheet?, items:[{assetCode, assetId, serial, erNo, photos, accessories, condition?}], returned?:[{assetCode, ibNo, at}]}
 
@@ -1533,6 +1542,8 @@ model PurchaseOrder {
   totalCny        Decimal?            @db.Decimal(18, 2)
   supplierRef     String? /// supplier's order confirmation / invoice number, verbatim
   paymentTerms    String?
+  /// 运输 (朱总 2026-12-29): what the supplier tells us in its portal — {etaAt?, shippedAt?, carrier?, trackingNo?, note?, by, at}
+  shipment        Json?
   lines           Json /// [{lineNo, partSku?, vendorPartNo?, description, qty, unit, unitPrice, amount, receivedQty}]
   attachments     Json?
   createdById     String

@@ -40,6 +40,13 @@ export async function rateFor(currency: string, onOrBefore: Date = new Date()): 
   const r = await prisma.fxRate.findFirst({ where: { currency, rateDate: { lte: onOrBefore } }, orderBy: [{ rateDate: "desc" }, { source: "desc" }] }); // MANUAL before BOC
   return r ? { rateToCny: Number(r.rateToCny), rateDate: r.rateDate, source: r.source === "MANUAL" ? "MANUAL" : "BOC", note: r.note, setBy: r.setBy, setAt: r.source === "MANUAL" ? r.fetchedAt : null } : null;
 }
+/** An amount of one currency in another, by the rates on file today (both through CNY); null when a rate is missing. */
+export async function convertAmount(amount: number, from: string, to: string): Promise<number | null> {
+  if (from === to) return amount;
+  const [a, b] = await Promise.all([rateFor(from), rateFor(to)]);
+  if (!a || !b || !(b.rateToCny > 0)) return null;
+  return Math.round(((amount * a.rateToCny) / b.rateToCny) * 100) / 100;
+}
 /** The same, for writing a document today: when today's rate is not in yet, it is fetched first (a few seconds at most). */
 export async function rateForNew(currency: string): Promise<Rate | null> {
   if (currency === "CNY") return rateFor(currency);

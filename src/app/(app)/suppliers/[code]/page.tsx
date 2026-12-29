@@ -118,6 +118,17 @@ export default async function SupplierPage({ params, searchParams }: { params: P
             <p className="w-full text-xs text-navy/65">{u("supDoorHint")}</p>
           </form>
         )}
+        {/* 默认备件供应商 (朱总 2026-12-29, rule 129): parts inquiries go to this supplier's portal by themselves */}
+        <form action={async () => {
+          "use server";
+          const who = await currentEmployee();
+          let err = "";
+          try { await (await import("@/server/parts-desk")).setPartsDefault({ supplierCode: s.code!, actorCode: who.code, on: !s.partsDefault }); } catch (e) { err = (e as Error).message.split(":")[0]; }
+          redirect(`/suppliers/${s.code}?${err ? `error=${err}` : "ok=1"}#door`);
+        }} className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3" data-parts-default={s.partsDefault ? "on" : "off"}>
+          <span className="text-sm">{u(s.partsDefault ? "pq_defaultOn" : "pq_defaultOff")}</span>
+          <button className={btnGhost}>{u(s.partsDefault ? "pq_defaultTake" : "pq_defaultMake")}</button>
+        </form>
       </Card>}
       {s.isPartner && s.code && statements.length > 0 && <Card title={u("st_list")}>
         <ul className="divide-y divide-hair text-sm" data-statements>{statements.map((x) => <li key={x.no}><Link href={`/suppliers/${s.code}/statements/${x.period}`} className="flex items-center gap-3 py-1.5 hover:bg-[#F4F7FB]"><span className="font-mono font-semibold text-blue">{x.period}</span><span className="text-navy/70">{u("ptMachines", { n: x.lines.length })}</span><b className="ml-auto tabular-nums">{x.currency} {x.total.toLocaleString("en-US", { minimumFractionDigits: 2 })}</b><Tag>{u(`st_state_${x.state}`)}</Tag></Link></li>)}</ul>
