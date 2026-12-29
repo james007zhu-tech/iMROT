@@ -122,6 +122,33 @@ export async function sendMotorInquiriesToPartner(): Promise<string[]> {
 }
 
 /**
+ * 计划送货 (朱总 2026-12-29): when a machine is received for a partner — a motor, or any order in 合作维修 — the receiver
+ * says at once when it goes to the partner, who takes it and in which vehicle (one of the MD's list). Checked before the
+ * ERTH is written; kept on the PRTH and printed on it until the hand-over itself is recorded.
+ */
+export type DeliveryPlan = { at: string; by: string; carrier: string; plannedBy: string; plannedAt: string };
+export async function checkDeliveryPlan(v: { at?: string | null; by?: string | null; carrier?: string | null } | null | undefined, ref = ""): Promise<{ at: Date; by: string; carrier: string }> {
+  const tail = ref ? `:${ref}` : "";
+  const at = v?.at ? new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(v.at) ? v.at : `${v.at}${v.at.length === 16 ? ":00" : ""}+07:00`) : null; // the form's local time is Thailand's
+  if (!at || Number.isNaN(at.getTime())) throw new Error(`DELIVERY_PLAN_NEEDS_TIME${tail}`);
+  const by = v?.by?.trim(); if (!by) throw new Error(`DELIVERY_PLAN_NEEDS_PERSON${tail}`);
+  const carrier = v?.carrier?.trim(); const list = await (await import("@/server/pick-list")).pickList("CARRIER");
+  if (!carrier || (list.length && !list.includes(carrier))) throw new Error(`DELIVERY_PLAN_NEEDS_VEHICLE${tail}`);
+  return { at, by: by.slice(0, 80), carrier: carrier.slice(0, 40) };
+}
+/** Write the plan on the order's open partner inquiry — written now when the order has none yet. */
+export async function planDelivery(input: { orderNo: string; actorCode: string; plan: { at: Date; by: string; carrier: string }; prNo?: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  let inq = input.prNo ? await prisma.purchaseInquiry.findUnique({ where: { no: input.prNo } }) : await prisma.purchaseInquiry.findFirst({ where: { serviceOrder: { no: input.orderNo }, kind: "SUBCONTRACT", status: { in: ["OPEN", "COMPARED"] } }, orderBy: { createdAt: "desc" } });
+  if (!inq) inq = await createSubcontractInquiry({ no: input.orderNo, actorCode: actor.code });
+  if (inq.kind !== "SUBCONTRACT") throw new Error(`NOT_A_PARTNER_INQUIRY:${inq.no}`);
+  const plan: DeliveryPlan = { at: input.plan.at.toISOString(), by: input.plan.by, carrier: input.plan.carrier, plannedBy: actor.nameLocal || actor.name, plannedAt: new Date().toISOString() };
+  await prisma.purchaseInquiry.update({ where: { id: inq.id }, data: { deliveryPlan: plan as unknown as Prisma.InputJsonValue } });
+  await audit(actor.id, "DELIVERY_PLANNED", inq.no, { at: plan.at, by: plan.by, carrier: plan.carrier });
+  return inq.no;
+}
+
+/**
  * PRTH for partner work: one line per machine, carrying only what the partner needs to quote — make, model, S/N,
  * symptom and our INTH findings. No customer name, plant, PO or contact (principle: the partner never meets the customer).
  */

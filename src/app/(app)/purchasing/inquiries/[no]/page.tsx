@@ -131,6 +131,12 @@ export default async function Inquiry({ params, searchParams }: { params: Promis
         </form>}
       </Card>}
       <Flash ok={ok} error={error} />
+      {/* 送货信息 (朱总 2026-12-29: "PRTH 过去应该有送货人、车辆、送货时间"): a 合作维修 inquiry without its hand-over says so, with one tap to the form */}
+      {sub && !inq.handover && inq.status !== "CANCELLED" && inq.serviceOrder?.no && (
+        <div className="rounded-xl border border-[#E8B15A] bg-[#FFF7E8] p-4 text-sm text-[#7A4300]" data-no-handover>
+          {(() => { const p = inq.deliveryPlan as { at?: string; by?: string; carrier?: string } | null; return p?.at ? <b data-delivery-plan>{u("dpPlanned", { at: localIso(new Date(p.at))!.slice(0, 16).replace("T", " "), by: p.by ?? "", carrier: p.carrier ?? "" })}</b> : <b>{u("pq_noHandover")}</b>; })()}
+          <div className="mt-2"><Link href={`/service-orders/${inq.serviceOrder.no}/partner#handover`} className="inline-block rounded bg-navy px-4 py-2 font-semibold text-white">{u("pq_noHandoverGo")}</Link></div>
+        </div>)}
       {inq.handover && (() => { const h = inq.handover as unknown as Handover; const back = new Set((h.returned ?? []).map((b) => b.assetCode)); return (
         <Card title={u("handoverOf", { no: inq.no })}>
           <p className="text-sm"><b>{h.supplierName}</b> · {u("handoverLine", { by: h.deliveredBy, to: h.receivedBy, at: new Date(h.at).toLocaleString("sv-SE", { timeZone: "Asia/Bangkok" }).slice(0, 16), place: h.place })}</p>

@@ -460,7 +460,17 @@ async function buildFieldsRaw(no: string, templateHint?: string, opts?: RenderOp
       const sup = picked ?? inq.quotes.find((q) => q.selected)?.supplier ?? inq.quotes[0]?.supplier;
       // 合作维修: the partner never learns who the customer is — no QTTH, no customer PO, only the machines (ATH)
       const ref = inq.kind === "SUBCONTRACT" ? [...new Set(lines.map((l) => l.assetCode).filter(Boolean))].join("\n") : (o?.no ?? ""); // 询价不带客户信息: our own order number only, never the customer's PO
-      return { template: "24", values: { ...partnerSafe(common), ISSUE_DATE: d(inq.createdAt), NEEDED_BY: d(inq.neededBy) || "—", REFERENCE: ref || "—",
+      // 送货信息 (朱总 2026-12-28 22:27 "PRTH 要包括记录送货给供应商的信息 … 是谁、何时送过去" · 2026-12-29): a 合作维修 inquiry prints who took the
+      // machines to the supplier, in which vehicle and when — one item a line; blank lines to fill by hand while it is not recorded.
+      const ho = inq.kind === "SUBCONTRACT" ? (inq.handover as { deliveredBy?: string; receivedBy?: string; at?: string; place?: string; carrier?: string } | null) : null;
+      // not handed over yet: what the receiver planned on the ERTH (朱总 2026-12-29) — the time is then labelled as planned
+      const plan = inq.kind === "SUBCONTRACT" && !ho ? (inq.deliveryPlan as { at?: string; by?: string; carrier?: string } | null) : null;
+      const blank = "______________________";
+      const local = (v?: string) => (v ? new Date(v).toLocaleString("sv-SE", { timeZone: "Asia/Bangkok" }).slice(0, 16) : "");
+      const delivery = inq.kind !== "SUBCONTRACT" ? "" : [`Delivered by  ผู้ส่ง  送货人: ${ho?.deliveredBy || plan?.by || blank}`, `Vehicle  ยานพาหนะ  车辆: ${ho?.carrier || plan?.carrier || blank}`,
+        ho || !plan ? `Time  วันเวลาที่ส่ง  送货时间: ${local(ho?.at) || blank}` : `Planned time  วันเวลาที่นัดส่ง  计划送货时间: ${local(plan.at) || blank}`,
+        `Place  สถานที่ส่งมอบ  交接地点: ${ho?.place || blank}`, `Received by  ผู้รับ  接收人: ${ho?.receivedBy || blank}`].join("\n");
+      return { template: "24", values: { ...partnerSafe(common), ISSUE_DATE: d(inq.createdAt), NEEDED_BY: d(inq.neededBy) || "—", REFERENCE: ref || "—", DELIVERY_TITLE: inq.kind === "SUBCONTRACT" ? "Delivery to supplier  ส่งเครื่องให้ผู้ซ่อม  送货信息" : "", DELIVERY: delivery,
         SUPPLIER_NAME: sup?.name ?? "", SUPPLIER_ATTN: sup?.contactName ? `Attn: ${sup.contactName}` : "", SUPPLIER_EMAIL: sup?.email ?? "", SUPPLIER_PHONE: sup?.phone ?? "",
         REQUESTED_BY: inq.requestedBy.name, REQUESTER_PHONE: inq.requestedBy.phone ?? "", NOTE: inq.note ?? "", APPROVED_BY: doc.entity.signatoryName ?? "",
         L_NO: lines.map((l, i) => l.lineNo ?? i + 1), L_PART: lines.map((l) => l.vendorPartNo ?? l.partSku ?? "—"), L_DESC: lines.map((l) => l.description), L_QTY: lines.map((l) => String(Number(l.qty))), L_UNIT: lines.map((l) => l.unit ?? "pcs"), L_REMARK: lines.map((l) => l.assetCode ? `for ${l.assetCode}` : "") } };

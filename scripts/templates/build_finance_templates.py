@@ -405,6 +405,9 @@ def build_inquiry():
     lines_table(doc, [("#", "ลำดับ"), ("Part no.", "รหัสชิ้นส่วน"), ("Description", "รายละเอียด"), ("Qty", "จำนวน"), ("Unit", "หน่วย"), ("Remarks", "หมายเหตุ")], [500, 1800, 4066, 800, 800, 1900],
                 ["[[L_NO]]", "[[L_PART]]", "[[L_DESC]]", "[[L_QTY]]", "[[L_UNIT]]", "[[L_REMARK]]"], [C, None, None, R, C, None])
     para(doc, after=3)
+    # 送货信息 (朱总 2026-12-28 / 12-29): on a 合作维修 inquiry — who took the machines to the supplier, in which vehicle, when, where, who received them.
+    # Empty on a parts inquiry; blank lines to fill by hand while the hand-over is not recorded yet.
+    lines(doc, ["[[DELIVERY_TITLE]]", "[[DELIVERY]]"], 9, bold_first=True, after=6)
     lines(doc, ["Please quote: unit price excluding VAT, VAT rate, lead time, validity, payment terms and brand/origin for each line. Quote in THB unless agreed otherwise. Reply by e-mail quoting the PRTH number.",
                 "กรุณาเสนอราคาต่อหน่วยไม่รวม VAT อัตรา VAT ระยะเวลาส่งมอบ ระยะเวลายืนราคา เงื่อนไขการชำระเงิน และแหล่งผลิตของแต่ละรายการ โดยอ้างอิงเลขที่ PRTH", "[[NOTE]]"], 8, GREY, after=0)
     signature_block(doc, [("Requested by", "ผู้ขอราคา", "[[REQUESTED_BY]]"), ("Approved by", "ผู้อนุมัติ", "[[APPROVED_BY]]")])

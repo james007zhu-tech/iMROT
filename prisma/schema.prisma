@@ -1440,6 +1440,9 @@ model PurchaseInquiry {
   shareToken     String?       @unique
   /// 24 小时比价: set when the customer's PO came in — until then purchasing looks for a better qualified offer (芒果 does not search: 朱总 2026-12-29 "它专注系统")
   compareBy      DateTime?
+  /// 计划送货 (朱总 2026-12-29: "合作维修在收到的时候就要计划好送货时间 … 要求接收人填好送货信息"): {at, by, carrier, plannedBy, plannedAt} — asked on the ERTH of a machine
+  /// that goes to a partner, printed on the PRTH until the hand-over itself is recorded (`handover`)
+  deliveryPlan   Json?
   supplierId     String?
   handover       Json? /// {supplierId, supplierName, deliveredBy, receivedBy, at, place, note?, sheet?, items:[{assetCode, assetId, serial, erNo, photos, accessories, condition?}], returned?:[{assetCode, ibNo, at}]}
 

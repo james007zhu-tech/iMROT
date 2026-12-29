@@ -7,11 +7,13 @@
 import { useState } from "react";
 
 type Route = "SELF" | "PARTNER";
-export function RouteChoice({ names, def, partners, reasons, labels }: {
-  names: { mode: string; partner: string; reason: string; note: string };
+export function RouteChoice({ names, def, partners, reasons, labels, carriers, me }: {
+  names: { mode: string; partner: string; reason: string; note: string; delivAt: string; delivBy: string; delivCarrier: string };
   def: { mode: Route; partnerId: string | null; partnerName: string | null };
   partners: { id: string; name: string }[]; reasons: { v: string; l: string }[];
-  labels: { title: string; self: string; partner: string; system: string; pickPartner: string; noPartner: string; why: string; note: string; photos: string };
+  labels: { title: string; self: string; partner: string; system: string; pickPartner: string; noPartner: string; why: string; note: string; photos: string; delivTitle: string; delivAt: string; delivBy: string; delivCarrier: string; delivChoose: string };
+  /** 计划送货 (朱总 2026-12-29): asked as soon as the machine goes to a partner — the vehicles of the MD's list, who is filling the form */
+  carriers: string[]; me: string;
 }) {
   const [mode, setMode] = useState<Route>(def.mode);
   const [partner, setPartner] = useState(def.partnerId ?? "");
@@ -30,6 +32,16 @@ export function RouteChoice({ names, def, partners, reasons, labels }: {
           <option value="">{labels.noPartner}</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>}</div>
       {mode === "PARTNER" && <p className="text-xs text-[#8A5200]">{labels.photos}</p>}
+      {mode === "PARTNER" && <div data-delivery-plan className="rounded-lg border border-[#E8B15A] bg-[#FFF7E8] p-3">
+        <b className="text-sm text-[#7A4300]">{labels.delivTitle}</b>
+        <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
+          <label className="text-xs font-semibold text-navy">{labels.delivAt}<input type="datetime-local" name={names.delivAt} required className="mt-1 min-h-11 w-full rounded-md border bg-white px-2.5 py-2 text-sm font-normal" /></label>
+          <label className="text-xs font-semibold text-navy">{labels.delivBy}<input name={names.delivBy} required defaultValue={me} maxLength={80} className="mt-1 min-h-11 w-full rounded-md border bg-white px-2.5 py-2 text-sm font-normal" /></label>
+          <label className="text-xs font-semibold text-navy">{labels.delivCarrier}{carriers.length
+            ? <select name={names.delivCarrier} required defaultValue="" className="mt-1 min-h-11 w-full rounded-md border bg-white px-2.5 py-2 text-sm font-normal"><option value="" disabled>{labels.delivChoose}</option>{carriers.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            : <input name={names.delivCarrier} required maxLength={40} className="mt-1 min-h-11 w-full rounded-md border bg-white px-2.5 py-2 text-sm font-normal" />}</label>
+        </div>
+      </div>}
       {over && <div className="space-y-2">
         <select name={names.reason} required value={reason} onChange={(e) => setReason(e.target.value)} aria-label={labels.why} className="w-full rounded-md border bg-white px-2.5 py-2 text-sm">
           <option value="">{labels.why}</option>{reasons.map((r) => <option key={r.v} value={r.v}>{r.l}</option>)}

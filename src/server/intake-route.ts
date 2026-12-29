@@ -54,7 +54,7 @@ export async function setRepairLead(input: { actorCode: string; employeeCode: st
   await audit(actor.id, "REPAIR_LEAD", e.code, { on: input.on });
 }
 
-export type Choice = { mode: Route; partnerId?: string | null; reason?: string | null; note?: string | null };
+export type Choice = { mode: Route; partnerId?: string | null; reason?: string | null; note?: string | null; /** 计划送货 (朱总 2026-12-29): asked on the ERTH form when the machine goes to a partner */ delivery?: { at?: string | null; by?: string | null; carrier?: string | null } };
 export type Proposed = { code: string; type: string; mode: Route; partnerId: string | null; partnerName: string | null };
 
 /** What the table says for these machines — shown on the ERTH form before saving. */
@@ -129,6 +129,9 @@ export async function routeIntake(input: { erNo: string; actorCode: string; choi
     const codes = ps.map((p) => p.e.asset.code);
     const order = await createServiceOrder({ createdByEmployeeCode: actor.code, customerId, mode: "PARTNER_REPAIR", assetCodes: codes, reportedSymptom: fault(ps), partnerReason: ps.some((p) => p.e.asset.type === "MOTOR") ? "MOTOR" : undefined }, { routed: true });
     const pr = await createSubcontractInquiry({ no: order.no, actorCode: actor.code, supplierId: partnerId || undefined });
+    // 计划送货: what the receiver said on the ERTH goes on the PRTH (the earliest of the machines' plans); a card or a key that routes without one leaves it open
+    const plans = ps.map((p) => input.choices?.[p.e.asset.code]?.delivery).filter((d) => d?.at && d.by && d.carrier);
+    if (plans.length) { const srm = await import("@/server/srm"); const ok = (await Promise.all(plans.map((d) => srm.checkDeliveryPlan(d).catch(() => null)))).filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => a.at.getTime() - b.at.getTime())[0]; if (ok) await srm.planDelivery({ orderNo: order.no, actorCode: actor.code, plan: ok, prNo: pr.no }); }
     const partner = partnerId ? (await prisma.supplier.findUnique({ where: { id: partnerId }, select: { name: true } }))?.name ?? null : null;
     out.push({ orderNo: order.no, mode: "PARTNER_REPAIR", assets: codes, inth: [], prth: pr.no, partner, waitingPartner: !partnerId, lead: null });
   }
@@ -153,7 +156,7 @@ export async function choosePartner(input: { prNo: string; actorCode: string; su
 /** What the receiver chose on the ERTH form, read from the posted fields (`key` = the form's per-machine field name). */
 export function choicesFrom(f: FormData, codes: string[], key: (k: string, i: number) => string): Record<string, Choice> {
   const out: Record<string, Choice> = {};
-  codes.forEach((code, i) => { const m = String(f.get(key("route", i)) ?? ""); if (m === "SELF" || m === "PARTNER") out[code] = { mode: m, partnerId: String(f.get(key("routePartner", i)) ?? "") || null, reason: String(f.get(key("routeReason", i)) ?? "") || null, note: String(f.get(key("routeNote", i)) ?? "") || null }; });
+  codes.forEach((code, i) => { const m = String(f.get(key("route", i)) ?? ""); if (m === "SELF" || m === "PARTNER") out[code] = { mode: m, partnerId: String(f.get(key("routePartner", i)) ?? "") || null, reason: String(f.get(key("routeReason", i)) ?? "") || null, note: String(f.get(key("routeNote", i)) ?? "") || null, delivery: m === "PARTNER" ? { at: String(f.get(key("delivAt", i)) ?? "") || null, by: String(f.get(key("delivBy", i)) ?? "") || null, carrier: String(f.get(key("delivCarrier", i)) ?? "") || null } : undefined }; });
   return out;
 }
 
@@ -168,5 +171,7 @@ export async function checkChoices(machines: { code: string; type: string; photo
       if (c.reason === "OTHER" && !c.note?.trim()) throw new Error(`ROUTE_NEEDS_NOTE:${m.code}`);
     }
     if (mode === "PARTNER" && !m.photos) throw new Error(`ROUTE_PARTNER_NEEDS_PHOTO:${m.code}`);
+    // 朱总 2026-12-29: a machine for a partner — the receiver plans its delivery now (when, who, which vehicle)
+    if (mode === "PARTNER") await (await import("@/server/srm")).checkDeliveryPlan(c?.delivery, m.code);
   }
 }

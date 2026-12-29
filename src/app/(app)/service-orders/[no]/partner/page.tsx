@@ -41,6 +41,8 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
   const meNow = await currentEmployee();
   const maySales = !locked && (hasRole(meNow, "MD") || hasRole(meNow, "SALES"));
   const openInquiry = inquiries.find((i) => i.status === "OPEN" || i.status === "COMPARED");
+  // 计划送货 (朱总 2026-12-29): what the receiver planned on the ERTH is already in the hand-over form
+  const planned = (openInquiry?.deliveryPlan ?? null) as { at?: string; by?: string; carrier?: string } | null;
   const day = (d?: Date | null) => (d ? localIso(d)!.slice(0, 10) : "—");
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   // 运输方式 (朱总 2026-12-28): the MD's own list; until it has entries the field is typed
@@ -95,16 +97,16 @@ export default async function PartnerRepair({ params, searchParams }: { params: 
                 </form>
               </details>}
             </div>); })}
-          {(!openInquiry || !openInquiry.handover) && !locked && !pos.length && <form action={handoverAction.bind(null, order.no)} className="mt-3 space-y-3 rounded-lg border border-blue/40 p-3">
+          {(!openInquiry || !openInquiry.handover) && !locked && !pos.length && <form id="handover" action={handoverAction.bind(null, order.no)} className="mt-3 scroll-mt-20 space-y-3 rounded-lg border border-blue/40 p-3">
             <p className="font-semibold">{u("handoverTitle")}</p>
             <p className="text-xs text-navy/70">{u("handoverHint")}</p>
             {openInquiry && <p className="text-xs font-semibold text-navy">{u("handoverOnInquiry", { no: openInquiry.no })}</p>}
             <Grid>
               <Field label={u("handoverPartner")} required><select name="supplierId" required defaultValue={openInquiry?.supplierId ?? ""} className={inputCls}><option value="">—</option>{partners.map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}</select></Field>
-              <Field label={u("handoverAt")} required><input name="at" type="datetime-local" required defaultValue={now} className={inputCls} /></Field>
+              <Field label={u("handoverAt")} required><input name="at" type="datetime-local" required defaultValue={planned?.at ? localIso(new Date(planned.at))!.slice(0, 16) : now} className={inputCls} /></Field>
               <Field label={u("handoverPlace")} required><input name="place" required className={inputCls} /></Field>
-              <Field label={u("handoverBy")} required><input name="deliveredBy" required defaultValue={meNow.nameLocal || meNow.name} className={inputCls} /></Field>
-              <Field label={u("carrier")} required>{carrierField("carrier")}</Field>
+              <Field label={u("handoverBy")} required><input name="deliveredBy" required defaultValue={planned?.by || meNow.nameLocal || meNow.name} className={inputCls} /></Field>
+              <Field label={u("carrier")} required>{carrierField("carrier", planned?.carrier)}</Field>
               <Field label={u("handoverTo")} required><input name="receivedBy" required className={inputCls} /></Field>
               <Field label={u("neededBy")}><input name="neededBy" type="date" className={inputCls} /></Field>
             </Grid>

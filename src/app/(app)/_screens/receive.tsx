@@ -54,7 +54,14 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   const proposals = routing ? await proposeRoutes(subject.assets.map((l) => ({ code: l.asset.code, type: l.asset.type }))) : [];
   const partners = routing ? await prisma.supplier.findMany({ where: { isPartner: true, active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
   const unrouted = issued && routing ? evs.filter((e) => !e.serviceOrder).map((e) => e.assetId) : [];
-  const routeLabels = { title: u("rtTitle"), self: u("rtSelf"), partner: u("rtPartner"), system: u("rtSystem"), pickPartner: u("rtPickPartner"), noPartner: u("rtNoPartner"), why: u("rtWhy"), note: u("rtNote"), photos: u("rtPhotos") };
+  const routeLabels = { title: u("rtTitle"), self: u("rtSelf"), partner: u("rtPartner"), system: u("rtSystem"), pickPartner: u("rtPickPartner"), noPartner: u("rtNoPartner"), why: u("rtWhy"), note: u("rtNote"), photos: u("rtPhotos"), delivTitle: u("dpTitle"), delivAt: u("dpAt"), delivBy: u("dpBy"), delivCarrier: u("dpCarrier"), delivChoose: u("carrierChoose") };
+  // 计划送货 (朱总 2026-12-29): the vehicles of the MD's list and the receiver's own name, for the plan asked when a machine goes to a partner
+  const carriers = await (await import("@/server/pick-list")).pickList("CARRIER");
+  const meName = await (async () => { const m = await currentEmployee(); return m.nameLocal || m.name; })();
+  // an ERTH written for an order that is already in 合作维修: the same plan is asked, once, until the hand-over itself is recorded
+  const partnerPr = no && !issued ? await prisma.serviceOrder.findUnique({ where: { no }, select: { mode: true, inquiries: { where: { kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, select: { handover: true, deliveryPlan: true } } } }) : null;
+  const askPlan = partnerPr?.mode === "PARTNER_REPAIR" && !partnerPr.inquiries.some((q) => q.handover);
+  const planWas = (partnerPr?.inquiries.find((q) => q.deliveryPlan)?.deliveryPlan ?? null) as { at?: string; by?: string; carrier?: string } | null;
   const routeReasons = ROUTE_REASONS.map((v) => ({ v, l: u(`rtReason_${v}`) }));
   const state = issued ? await editState(await currentEmployee(), "ER", issued.serviceOrder) : null;
   const ro = !!issued && !state!.editable, editNo = issued?.no;
@@ -83,6 +90,8 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
       // the way each machine goes is checked before the note is written (a reason for going against the table; photos for a partner)
       const choices = !no ? choicesFrom(f, codes, key) : {};
       if (!no) await checkChoices(items.map((x) => ({ code: x.assetCode, type: order.assets.find((l) => l.asset.code === x.assetCode)!.asset.type, photos: x.attachments.length })), choices);
+      // 计划送货 (朱总 2026-12-29): an order in 合作维修 — the plan is checked before the note is written, and goes on its PRTH after
+      const orderPlan = askPlan ? await (await import("@/server/srm")).checkDeliveryPlan({ at: str(f, "orderDelivAt"), by: str(f, "orderDelivBy"), carrier: str(f, "orderDelivCarrier") }, no) : null;
       const ev = await receiveEquipment({ serviceOrderNo: no, items, actorCode: me.code, receivedAt: str(f, "receivedAt") ? new Date(str(f, "receivedAt")!) : undefined, sender: await customerPersonName(customerId, str(f, "sender")), photoRefs: str(f, "photoRefs"), handlingRestrictions: str(f, "handlingRestrictions"), attachments: stamped(atts(f), me.name) });
       if (ev.sourceDocNo) await saveErRefs({ docNo: ev.sourceDocNo, actorId: me.id, actorName: me.name, customerRequestNo: str(f, "customerRequestNo"), customerInquiryNo: str(f, "customerInquiryNo"), partNos: Object.fromEntries(items.map((x) => [x.assetCode, str(f, key("customerPartNo", codes.indexOf(x.assetCode)))])), read: readOf(f) });
       // 流程简化 第 2 步: the note is written — its machines go on by themselves (INTH for the 维修主管, PRTH for the partner)
@@ -90,6 +99,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
         const { routed } = await routeIntake({ erNo: ev.sourceDocNo, actorCode: me.code, choices });
         return { ok: [ev.sourceDocNo, ...routed.flatMap((r) => [r.orderNo, ...r.inth, r.prth].filter(Boolean))].join(" · "), to: `${self0}${self0.includes("?") ? "&" : "?"}doc=${ev.sourceDocNo}` };
       }
+      if (orderPlan && no) { const pr = await (await import("@/server/srm")).planDelivery({ orderNo: no, actorCode: me.code, plan: orderPlan }).catch((e) => { console.warn(`[delivery] plan of ${no} not written: ${(e as Error).message.slice(0, 160)}`); return null; }); if (pr) return { ok: [ev.sourceDocNo ?? "ERTH", pr].join(" · "), to: home }; }
       return { ok: ev.sourceDocNo ?? "ERTH", to: home };
     }, self);
   }
@@ -108,6 +118,14 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
             {issued && head.photoRefs && <Field label={u("photoRefs")}><input name="photoRefs" defaultValue={head.photoRefs} className={inputCls} /></Field>}
           </Grid>
         </Card>
+        {askPlan && <div data-delivery-plan className="rounded-xl border border-[#E8B15A] bg-[#FFF7E8] p-4">
+          <b className="text-sm text-[#7A4300]">{u("dpTitle")}</b>
+          <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Field label={u("dpAt")} required><input type="datetime-local" name="orderDelivAt" required defaultValue={planWas?.at ? local(new Date(planWas.at)) : undefined} className={inputCls} /></Field>
+            <Field label={u("dpBy")} required><input name="orderDelivBy" required maxLength={80} defaultValue={planWas?.by ?? meName} className={inputCls} /></Field>
+            <Field label={u("dpCarrier")} required>{carriers.length ? <select name="orderDelivCarrier" required defaultValue={planWas?.carrier && carriers.includes(planWas.carrier) ? planWas.carrier : ""} className={inputCls}><option value="" disabled>{u("carrierChoose")}</option>{carriers.map((c) => <option key={c} value={c}>{c}</option>)}</select> : <input name="orderDelivCarrier" required maxLength={40} defaultValue={planWas?.carrier ?? ""} className={inputCls} />}</Field>
+          </div>
+        </div>}
         {order.assets.map((l, i) => (
           <Card key={l.assetId} title={<span className="flex flex-wrap items-baseline gap-2"><span className="font-mono">{l.asset.code}</span><span className="text-sm font-normal text-navy/70">{l.asset.model ? `${l.asset.model.series.brand.name} ${l.asset.model.code}` : l.asset.type}</span></span>}>
             <div className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-3">
@@ -120,7 +138,7 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
             {!issued && order.assets.length > 1 && <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" name="assetCode" value={l.asset.code} defaultChecked className="h-4 w-4" />{u("receiveThis")}</label>}
             {order.assets.length === 1 && <input type="hidden" name="assetCode" value={l.asset.code} />}
             </div>
-            {routing && (!issued || unrouted.includes(l.assetId)) && (() => { const p = proposals.find((x) => x.code === l.asset.code)!; return <RouteChoice names={{ mode: key("route", i), partner: key("routePartner", i), reason: key("routeReason", i), note: key("routeNote", i) }} def={{ mode: p.mode, partnerId: p.partnerId, partnerName: p.partnerName }} partners={partners} reasons={routeReasons} labels={routeLabels} />; })()}
+            {routing && (!issued || unrouted.includes(l.assetId)) && (() => { const p = proposals.find((x) => x.code === l.asset.code)!; return <RouteChoice names={{ mode: key("route", i), partner: key("routePartner", i), reason: key("routeReason", i), note: key("routeNote", i), delivAt: key("delivAt", i), delivBy: key("delivBy", i), delivCarrier: key("delivCarrier", i) }} carriers={carriers} me={meName} def={{ mode: p.mode, partnerId: p.partnerId, partnerName: p.partnerName }} partners={partners} reasons={routeReasons} labels={routeLabels} />; })()}
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4 xl:gap-x-3 xl:gap-y-2">
             <div><Field label={`${u("erPartNo")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><RefInput name={key("customerPartNo", i)} defaultValue={(issued ? said(l.assetId).customerPartNo : null) ?? l.asset.customerPartNo ?? ""} className={inputCls} labels={refLabels} />{!issued && l.asset.customerPartNo ? <span className="text-xs text-navy/60">{u("erPartNoKnown")}</span> : null}</Field></div>
