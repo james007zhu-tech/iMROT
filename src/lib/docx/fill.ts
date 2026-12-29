@@ -107,6 +107,14 @@ export function pageOfPages(footerXml: string, textWidth: number, styleStops: nu
     return out.replace(/\s+(<\/w:t><\/w:r><w:r>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:tab\/>)/, "$1");
   });
 }
+/**
+ * 原件和副本不是同一份文件，不印页码 (朱总 2026-12-29: "税务发票的页码：original 和 copy 的不是同一个文件，所以不应该是 1/2 和 2/2，而是没有页码").
+ * A paper printed as original + copy in one file (the tax invoice, the receipt) is two papers of one page each: "1/2, 2/2"
+ * would say they are two pages of one. The footer's PAGE field is taken out, with the spaces that led to it.
+ */
+export function noPageNumber(footerXml: string): string {
+  return footerXml.replace(/<w:fldSimple w:instr="\s*PAGE\s*"\s*\/>/g, "").replace(/[ \u00a0]+(<\/w:t><\/w:r>\s*<\/w:p>)/g, "$1");
+}
 function footerGeometry(entries: { name: string; data: Buffer }[]) {
   const doc = entries.find((e) => e.name === "word/document.xml")?.data.toString("utf8") ?? "";
   const styles = entries.find((e) => e.name === "word/styles.xml")?.data.toString("utf8") ?? "";
@@ -118,7 +126,7 @@ function footerGeometry(entries: { name: string; data: Buffer }[]) {
 }
 
 /** Fill a .docx buffer. Returns the new buffer and the placeholders that had no value. */
-export function fillDocx(template: Buffer, values: FieldValues): { docx: Buffer; unfilled: string[] } {
+export function fillDocx(template: Buffer, values: FieldValues, opts?: { /** false: an original + copy file — no page number at all */ pageNumbers?: boolean }): { docx: Buffer; unfilled: string[] } {
   const entries = readZip(template);
   const unfilled = new Set<string>();
   const geo = footerGeometry(entries);
@@ -126,7 +134,7 @@ export function fillDocx(template: Buffer, values: FieldValues): { docx: Buffer;
     if (/^word\/(document|header\d*|footer\d*)\.xml$/.test(e.name)) {
       const r = fillXml(e.data.toString("utf8"), values);
       r.unfilled.forEach((k) => unfilled.add(k));
-      e.data = Buffer.from(/^word\/footer/.test(e.name) ? pageOfPages(r.xml, geo.width, geo.stops) : r.xml, "utf8");
+      e.data = Buffer.from(/^word\/footer/.test(e.name) ? (opts?.pageNumbers === false ? noPageNumber(r.xml) : pageOfPages(r.xml, geo.width, geo.stops)) : r.xml, "utf8");
     }
   }
   return { docx: writeZip(entries), unfilled: [...unfilled] };

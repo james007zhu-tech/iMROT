@@ -548,13 +548,16 @@ export function reportFileBase(no: string, template: string): string {
  * silently not converted and the PDF of an earlier render with the same file name was handed out).
  * The caller reads the files and calls cleanup(). PDF conversion: convertToPdf in ./office.
  */
+/** Templates printed as original + copy in one file. */
+const ORIGINAL_AND_COPY = new Set(["20", "22"]);
 export async function renderDocument(no: string, template?: string, opts?: RenderOpts): Promise<Rendered> {
   const { template: tpl, values } = await buildFields(no, template, opts);
   const code = template ?? tpl;
   const file = TEMPLATE_FILES[code];
   if (!file) throw new Error(`unknown template ${code}`);
   const blank = await readFile(path.join(TEMPLATES, file));
-  const { docx, unfilled } = fillDocx(opts?.art ? sealDocx(blank, opts.art) : blank, values);
+  // 原件 + 副本 in one file (20 tax invoice, 22 receipt) are two papers, not two pages of one: no page number (朱总 2026-12-29)
+  const { docx, unfilled } = fillDocx(opts?.art ? sealDocx(blank, opts.art) : blank, values, { pageNumbers: !ORIGINAL_AND_COPY.has(code) });
   await mkdir(path.join(OUT, "renders"), { recursive: true });
   const dir = await mkdtemp(path.join(OUT, "renders", `${no}-${code}-`));
   const fileBase = reportFileBase(no, code);

@@ -57,6 +57,16 @@ describe("docx fill", () => {
 describe("page numbers: bottom right, page/pages", () => {
   const dir = "templates/word";
   const names = (require("node:fs") as typeof import("node:fs")).readdirSync(dir).filter((f: string) => f.endsWith(".docx"));
+  // 朱总 2026-12-29: 原件和副本不是同一份文件 — 税务发票、收据不印页码
+  it("an original + copy file (tax invoice, receipt) carries no page number at all", () => {
+    for (const n of ["20_Tax_Invoice.docx", "22_Receipt.docx"]) {
+      const { docx } = fillDocx(readFileSync(`${dir}/${n}`), {}, { pageNumbers: false });
+      for (const f of readZip(docx).filter((e) => /^word\/footer\d*\.xml$/.test(e.name)).map((e) => e.data.toString("utf8"))) {
+        expect(f, n).not.toMatch(/PAGE/);
+        expect(f, n).toMatch(/FIN-/); // the form code of the footer stays
+      }
+    }
+  });
   it("every template comes out with PAGE/NUMPAGES after a right tab at the text edge", () => {
     expect(names.length).toBeGreaterThan(30);
     for (const n of names) {
