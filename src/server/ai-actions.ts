@@ -267,14 +267,14 @@ const TOOLS: ActionTool[] = [
     } },
   { name: "file_expense", tier: "auto",
     description: "File an expense claim (费用报销) from a receipt photo or what the person says: one receipt, one claim. category is one of TRAVEL, FUEL, TOLL, MEAL, LODGING, TOOLS, MATERIAL, COURIER, OFFICE, COMMS, ENTERTAIN, OTHER (or another active code of the expense dictionary). amount is the total paid incl. VAT; vatAmount only when the paper is a full tax invoice in the company's name. paidBy: SELF (default, reimbursed with payroll), PETTY_CASH, COMPANY. no = the QTTH order the cost belongs to, if any. file = {name, url} of the attached receipt. The manager or the MD approves it afterwards.",
-    input_schema: obj({ spentOn: { type: "string", description: "YYYY-MM-DD" }, category: S, description: S, amount: N, vatAmount: N, vendor: S, vendorTaxId: S, receiptNo: S, paidBy: { type: "string", enum: ["SELF", "PETTY_CASH", "COMPANY"] }, no: S, file: obj({ name: S, url: S }, ["name", "url"]) }, ["spentOn", "category", "description", "amount"]),
+    input_schema: obj({ spentOn: { type: "string", description: "YYYY-MM-DD" }, category: S, description: S, amount: N, vatAmount: N, vendor: S, vendorTaxId: S, receiptNo: S, paidBy: { type: "string", enum: ["SELF", "PETTY_CASH", "COMPANY"] }, no: S, customer: { type: "string", description: "CTH… code of the customer the expense was for — required for ENTERTAIN (招待)" }, file: obj({ name: S, url: S }, ["name", "url"]) }, ["spentOn", "category", "description", "amount"]),
     run: async (i, ctx) => {
       const f = i.file as { name?: string; url?: string } | undefined;
       if (f?.url && !/^\/api\/uploads\/[A-Za-z0-9._-]+$/.test(f.url)) throw new Error("file.url must be the url of a file attached in this conversation");
       const cats = (await dictItems("expenseCategory")).map((c) => c.code);
       const category = str(i.category)?.toUpperCase() ?? "";
       if (!cats.includes(category)) throw new Error(`category must be one of ${cats.join(", ")}`);
-      const c = await fileExpense({ actorCode: ctx.employeeCode, spentOn: new Date(str(i.spentOn)!), category, description: str(i.description)!, amount: num(i.amount)!, vatAmount: num(i.vatAmount), vendor: str(i.vendor), vendorTaxId: str(i.vendorTaxId), receiptNo: str(i.receiptNo), paidBy: (str(i.paidBy) ?? "SELF") as "SELF", serviceOrderNo: str(i.no), currency: "THB", receipts: f?.url ? [{ name: f.name ?? "receipt", url: f.url }] : [] });
+      const c = await fileExpense({ actorCode: ctx.employeeCode, spentOn: new Date(str(i.spentOn)!), category, description: str(i.description)!, amount: num(i.amount)!, vatAmount: num(i.vatAmount), vendor: str(i.vendor), vendorTaxId: str(i.vendorTaxId), receiptNo: str(i.receiptNo), paidBy: (str(i.paidBy) ?? "SELF") as "SELF", serviceOrderNo: str(i.no), customerCode: str(i.customer), currency: "THB", receipts: f?.url ? [{ name: f.name ?? "receipt", url: f.url }] : [] });
       return { ok: true, no: c.no ?? undefined, summary: `${c.no} · ${category} THB ${Number(c.amount).toFixed(2)} · ${localIso(c.spentOn)!.slice(0, 10)}${f?.url ? " + receipt" : " (no receipt attached)"} — waiting for approval`, href: "/finance/expenses" };
     } },
   { name: "record_training", tier: "auto",

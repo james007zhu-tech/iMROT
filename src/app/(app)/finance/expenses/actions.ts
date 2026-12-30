@@ -13,7 +13,7 @@ export async function fileAction(f: FormData) {
     const c = await fileExpense({
       actorCode: me.code, employeeCode: str(f, "employeeCode"), spentOn: new Date(String(f.get("spentOn"))), category: String(f.get("category")), description: String(f.get("description") ?? ""),
       vendor: str(f, "vendor"), vendorTaxId: str(f, "vendorTaxId"), receiptNo: str(f, "receiptNo"), currency: str(f, "currency") ?? "THB", amount: Number(f.get("amount")),
-      vatAmount: str(f, "vatAmount") ? Number(str(f, "vatAmount")) : undefined, paidBy: (str(f, "paidBy") ?? "SELF") as "SELF", serviceOrderNo: str(f, "serviceOrderNo"), receipts: atts.map(({ name, url }) => ({ name, url })),
+      vatAmount: str(f, "vatAmount") ? Number(str(f, "vatAmount")) : undefined, paidBy: (str(f, "paidBy") ?? "SELF") as "SELF", serviceOrderNo: str(f, "serviceOrderNo"), customerCode: str(f, "customerCode"), receipts: atts.map(({ name, url }) => ({ name, url })),
     });
     return { ok: `${c.no} · ${c.currency} ${Number(c.amount).toFixed(2)}`, to: BACK };
   }, `${BACK}/new`);

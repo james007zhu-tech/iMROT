@@ -4738,7 +4738,23 @@
     "custSrmNo": "Customer SRM no.",
     "custNosEdit": "Change the customer's four numbers (request / inquiry / SRM / PO)",
     "ok_custNosSet": "Customer numbers saved",
-    "err_CUSTOMER_NO_PLACEHOLDER": "\"{detail}\" is a placeholder, not a number. Leave it empty until you have the number."
+    "err_CUSTOMER_NO_PLACEHOLDER": "\"{detail}\" is a placeholder, not a number. Leave it empty until you have the number.",
+    "termAskTitle": "Ask to change the payment term (applies after the MD's approval)",
+    "termAskReason": "Reason",
+    "termAskGo": "Send the request",
+    "termAskWaiting": "{who} asks to change the payment term from {from} to {days} days; waiting for the MD. Reason: {reason}",
+    "termAskApprove": "Approve",
+    "termAskRefuse": "Refuse",
+    "ok_termAsked": "Sent — waiting for the MD",
+    "ok_termApproved": "Payment term changed",
+    "ok_termRefused": "Request returned",
+    "err_TERM_ASK_PEOPLE_ONLY": "A change of payment term is asked for by the salesperson in person, not by a bot.",
+    "err_TERM_ASK_REASON_REQUIRED": "Give the reason for the request.",
+    "err_TERM_ASK_SAME": "That is the current term already.",
+    "err_TERM_ASK_MD_ONLY": "A change of payment term needs the MD's approval.",
+    "err_TERM_ASK_NONE": "{detail} has no request waiting.",
+    "err_EXPENSE_ENTERTAIN_NEEDS_CUSTOMER": "A hospitality expense must name the customer it was for.",
+    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "Hospitality is claimed by the person who hosted; a bot cannot file it."
   },
   "role": {
     "MD": "MD Managing Director",
@@ -5002,7 +5018,8 @@
     "k_partnerCheck": "The partner reported completed — please look at the photos and video and accept: {ref} ({who})",
     "k_statementSign": "A partner's monthly statement waits for our signature: {ref} ({who})",
     "k_statementDisputed": "A partner objects to the monthly statement — check and write it again: {ref} ({who})",
-    "k_voidAsk": "Someone asks to void an order — your decision: {ref} ({who})"
+    "k_voidAsk": "Someone asks to void an order — your decision: {ref} ({who})",
+    "k_termAsk": "Sales asks to change a customer's payment term — your decision: {ref} ({who})"
   },
   "reports": {
     "searchPh": "Report no., machine, serial, customer",
@@ -5514,7 +5531,8 @@
     "pathsTitle": "Trodden paths: pages opened most in the last 14 days",
     "pathsSay": "Counted by each person's own role. Only the shape of the page is kept (numbers become :id), never content or search words. Use it to decide which menus stay and which go.",
     "pathsCount": "{opens} opens · {people} people",
-    "pathsNone": "Nothing on record yet. Counting starts with this release."
+    "pathsNone": "Nothing on record yet. Counting starts with this release.",
+    "expCustomer": "Customer (required for hospitality)"
   },
   "legacy": {
     "title": "History (old system)",

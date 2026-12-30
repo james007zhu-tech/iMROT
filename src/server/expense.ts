@@ -22,7 +22,7 @@ export const ExpenseInput = z.object({
   spentOn: z.coerce.date(), category: z.string().min(1), description: z.string().min(1),
   vendor: z.string().optional(), vendorTaxId: z.string().optional(), receiptNo: z.string().optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).default("THB"), amount: z.coerce.number().positive(), vatAmount: z.coerce.number().min(0).optional(),
-  paidBy: z.enum(PAID_BY).default("SELF"), serviceOrderNo: z.string().optional(),
+  paidBy: z.enum(PAID_BY).default("SELF"), serviceOrderNo: z.string().optional(), customerCode: z.string().optional(),
   receipts: z.array(z.object({ name: z.string(), url: z.string() })).default([]),
 });
 
@@ -37,6 +37,15 @@ export async function fileExpense(input: z.input<typeof ExpenseInput>) {
   if (d.spentOn.getTime() > Date.now() + 86_400_000) throw new Error("EXPENSE_FUTURE_DATE");
   if (d.serviceOrderNo && !(await prisma.serviceOrder.findUnique({ where: { no: d.serviceOrderNo }, select: { id: true } }))) throw new Error(`NO_ORDER:${d.serviceOrderNo}`);
   if (d.serviceOrderNo) await assertNotSettled(await prisma.serviceOrder.findUnique({ where: { no: d.serviceOrderNo }, select: { id: true, no: true } })); // 开票即结算
+  // 招待 (朱总 2026-12-30, ruling A): hospitality is claimed by the person who hosted — never by a 硅基员工 — and names the customer
+  // it was for; with an order named, the order's customer is taken when none is given
+  let customerId: string | null = null;
+  if (d.customerCode?.trim()) { const c = await prisma.customer.findUnique({ where: { code: d.customerCode.trim().toUpperCase() }, select: { id: true } }); if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${d.customerCode}`); customerId = c.id; }
+  else if (d.serviceOrderNo) customerId = (await prisma.serviceOrder.findUnique({ where: { no: d.serviceOrderNo }, select: { customerId: true } }))?.customerId ?? null;
+  if (d.category === "ENTERTAIN") {
+    if (who.kind !== "CARBON" || actor.kind !== "CARBON") throw new Error("EXPENSE_ENTERTAIN_PEOPLE_ONLY");
+    if (!customerId) throw new Error("EXPENSE_ENTERTAIN_NEEDS_CUSTOMER");
+  }
   // the same receipt twice is the usual mistake
   if (d.receiptNo) {
     const dup = await prisma.expenseClaim.findFirst({ where: { receiptNo: d.receiptNo, vendor: d.vendor ?? undefined, status: { notIn: ["REJECTED", "CANCELLED"] } }, include: { employee: { select: { code: true } } } });
@@ -45,7 +54,7 @@ export async function fileExpense(input: z.input<typeof ExpenseInput>) {
   const c = await prisma.$transaction(async (tx) => tx.expenseClaim.create({ data: {
     no: await allocateNumber(tx, { prefix: "EX", createdByEmployeeCode: actor.code, entityId: who.entityId }),
     entityId: who.entityId, employeeId: who.id, spentOn: d.spentOn, category: d.category, description: d.description, vendor: d.vendor, vendorTaxId: d.vendorTaxId, receiptNo: d.receiptNo,
-    currency: d.currency, amount: d.amount, vatAmount: d.vatAmount, paidBy: d.paidBy, serviceOrderNo: d.serviceOrderNo, receipts: d.receipts as Prisma.InputJsonValue,
+    currency: d.currency, amount: d.amount, vatAmount: d.vatAmount, paidBy: d.paidBy, serviceOrderNo: d.serviceOrderNo, customerId, receipts: d.receipts as Prisma.InputJsonValue,
   } }));
   await audit(actor.id, "EXPENSE_FILE", c.id, { for: who.code, amount: d.amount, category: d.category });
   return c;

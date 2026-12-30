@@ -22,6 +22,7 @@ export default async function NewExpense({ searchParams }: { searchParams: Promi
     all ? prisma.employee.findMany({ where: { active: true, entityId: me.entityId }, orderBy: { code: "asc" }, select: { code: true, name: true } }) : Promise.resolve([]),
     prisma.serviceOrder.findMany({ where: { status: { notIn: ["CLOSED", "CANCELLED"] } }, orderBy: { createdAt: "desc" }, take: 60, select: { no: true, customer: { select: { name: true } } } }),
   ]);
+  const customers = await prisma.customer.findMany({ where: { entityId: me.entityId }, orderBy: { name: "asc" }, take: 400, select: { code: true, name: true, shortName: true } });
   return (
     <div className="space-y-4">
       <PageHeader back={{ href: "/finance/expenses", label: t("expTitle") }} title={t("expNew")} />
@@ -44,6 +45,8 @@ export default async function NewExpense({ searchParams }: { searchParams: Promi
             <Field label={t("expReceiptNo")}><input name="receiptNo" className={`${inputCls} font-mono`} /></Field>
           </Grid>
           <Field label={t("expOrder")}><select name="serviceOrderNo" defaultValue={order ?? ""} className={inputCls}><option value="">{t("expNoOrder")}</option>{orders.map((o) => <option key={o.no} value={o.no}>{o.no} · {o.customer.name}</option>)}</select></Field>
+          {/* 招待 names the customer it was for (2026-12-30) */}
+          <Field label={t("expCustomer")}><select name="customerCode" defaultValue="" className={inputCls}><option value="">—</option>{customers.map((c) => <option key={c.code} value={c.code}>{c.shortName || c.name}</option>)}</select></Field>
           <input type="hidden" name="currency" value="THB" />
           <div className="flex justify-end"><button className={btnPrimary}>{t("expFile")}</button></div>
         </form>

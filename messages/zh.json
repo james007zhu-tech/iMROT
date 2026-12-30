@@ -4738,7 +4738,23 @@
     "custSrmNo": "客户 SRM 号",
     "custNosEdit": "改客户的四个单号（申请 / 询价 / SRM / PO）",
     "ok_custNosSet": "客户单号已保存",
-    "err_CUSTOMER_NO_PLACEHOLDER": "“{detail}”是占位内容，不是单号。没拿到号码就先空着。"
+    "err_CUSTOMER_NO_PLACEHOLDER": "“{detail}”是占位内容，不是单号。没拿到号码就先空着。",
+    "termAskTitle": "申请改账期（MD 批准后生效）",
+    "termAskReason": "原因",
+    "termAskGo": "提交申请",
+    "termAskWaiting": "{who} 申请把账期从 {from} 天改成 {days} 天，等 MD 批。原因：{reason}",
+    "termAskApprove": "同意",
+    "termAskRefuse": "不同意",
+    "ok_termAsked": "已提交，等 MD 批准",
+    "ok_termApproved": "账期已改",
+    "ok_termRefused": "已退回申请",
+    "err_TERM_ASK_PEOPLE_ONLY": "账期申请要由销售本人提出，硅基员工不能提。",
+    "err_TERM_ASK_REASON_REQUIRED": "请写明申请原因。",
+    "err_TERM_ASK_SAME": "和现在的账期一样，不用申请。",
+    "err_TERM_ASK_MD_ONLY": "账期申请要 MD 批准。",
+    "err_TERM_ASK_NONE": "{detail} 没有待批的账期申请。",
+    "err_EXPENSE_ENTERTAIN_NEEDS_CUSTOMER": "招待费要写明是哪家客户。",
+    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "招待费由招待的本人报销，硅基员工不能提交。"
   },
   "role": {
     "MD": "MD 董事总经理",
@@ -5002,7 +5018,8 @@
     "k_partnerCheck": "合作伙伴已报完成，请看照片和视频并验收：{ref}（{who}）",
     "k_statementSign": "合作伙伴月度对账单待我方签字：{ref}（{who}）",
     "k_statementDisputed": "合作伙伴对月度对账单有异议，请核对后重出：{ref}（{who}）",
-    "k_voidAsk": "有人申请作废业务单，等您批：{ref}（{who}）"
+    "k_voidAsk": "有人申请作废业务单，等您批：{ref}（{who}）",
+    "k_termAsk": "销售申请改客户账期，等您批：{ref}（{who}）"
   },
   "reports": {
     "searchPh": "报告号、设备编号、序列号、客户",
@@ -5514,7 +5531,8 @@
     "pathsTitle": "踩出来的路：最近 14 天大家常开的页面",
     "pathsSay": "按每个人自己的角色统计。只记页面的样子（单号换成 :id），不记内容和搜索词。用它来决定以后哪些菜单留、哪些减。",
     "pathsCount": "{opens} 次 · {people} 人",
-    "pathsNone": "还没有记录。从这一版上线开始记。"
+    "pathsNone": "还没有记录。从这一版上线开始记。",
+    "expCustomer": "客户（招待必填）"
   },
   "legacy": {
     "title": "历史单据（原系统）",

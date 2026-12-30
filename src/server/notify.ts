@@ -257,6 +257,10 @@ export async function noticesFor(me: { id: string; code: string; role: string },
   if (hasRole(me, "MD")) try {
     for (const v of await (await import("@/server/order-void")).voidAsksWaiting()) push("voidAsk", 0, v.no, `/service-orders/${v.no}`, v.ask.byName);
   } catch (e) { console.warn(`[void] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 账期申请 (朱总 2026-12-30, ruling E): a salesperson's ask to change a customer's payment term waits for the MD
+  if (hasRole(me, "MD")) try {
+    for (const v of await (await import("@/server/crm")).termAsksWaiting()) push("termAsk", 0, v.code, `/customers/${v.code}`, `${v.name} · ${v.ask.from} → ${v.ask.days}`);
+  } catch (e) { console.warn(`[terms] notices: ${(e as Error).message.slice(0, 200)}`); }
   // 月度对账 (朱总 2026-12-24): a partner's monthly statement waits for our signature, or the partner objects to it → the MD and finance
   if (hasRole(me, "MD", "FINANCE")) try {
     for (const st of await (await import("@/server/partner-statement")).statementsWaitingForUs()) push(st.disputedAt && !st.partnerSignedAt ? "statementDisputed" : "statementSign", 0, st.no, `/suppliers/${st.supplier.code}/statements/${st.period}`, st.supplier.name);

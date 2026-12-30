@@ -7,7 +7,7 @@ import { can, hasRole } from "@/lib/caps";
 import { actorWith } from "@/server/guard";
 import { z } from "zod";
 import { cleanBirthday } from "@/lib/notify";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { allocateNumber } from "@/lib/numbering-db";
 import { hashPassword, verifyPassword } from "@/lib/password";
@@ -132,6 +132,49 @@ export async function setCustomerTerms(input: { actorCode: string; code: string;
   const saved = await prisma.customer.update({ where: { id: c.id }, data: { paymentTermDays: days, monthlyStatement: monthly } });
   await prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_TERMS", target: c.code, detail: { changes } as Prisma.InputJsonValue } });
   return { customer: saved, changes };
+}
+/**
+ * 账期申请 (朱总 2026-12-30, ruling E: "碳基销售提出，MD批准"). A salesperson — a person, not a 硅基员工 — asks for a customer's
+ * payment term to be changed, with the reason; the MD says yes or no on the customer's page. Nothing changes until the
+ * MD's yes (which goes through `setCustomerTerms`, so it is audited like every change of terms). The MD and finance
+ * still change terms directly as before (12-22).
+ */
+export interface TermAsk { by: string; byName: string; at: string; days: number; from: number; reason: string }
+export async function askCustomerTerm(input: { actorCode: string; code: string; days: number; reason: string }): Promise<{ code: string; state: "ASKED"; days: number }> {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "SALES")) throw new Error("NO_PERMISSION");
+  if (actor.kind !== "CARBON") throw new Error("TERM_ASK_PEOPLE_ONLY");
+  const days = Number(input.days), reason = input.reason?.trim() ?? "";
+  if (!Number.isInteger(days) || days < 0 || days > 365) throw new Error("TERM_DAYS_BAD");
+  if (reason.length < 4) throw new Error("TERM_ASK_REASON_REQUIRED");
+  const c = await prisma.customer.findUnique({ where: { code: input.code } });
+  if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${input.code}`);
+  if (c.paymentTermDays === days) throw new Error("TERM_ASK_SAME");
+  const ask: TermAsk = { by: actor.code, byName: actor.name, at: new Date().toISOString(), days, from: c.paymentTermDays, reason: reason.slice(0, 500) };
+  await prisma.$transaction([
+    prisma.customer.update({ where: { id: c.id }, data: { termAsk: ask as unknown as Prisma.InputJsonValue } }),
+    prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_TERMS_ASKED", target: c.code, detail: { from: c.paymentTermDays, to: days, reason: ask.reason } as Prisma.InputJsonValue } }),
+  ]);
+  return { code: c.code, state: "ASKED", days };
+}
+export async function decideCustomerTerm(input: { actorCode: string; code: string; approve: boolean }): Promise<{ code: string; state: "APPROVED" | "REFUSED"; days: number }> {
+  const md = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(md, "MD")) throw new Error("TERM_ASK_MD_ONLY");
+  const c = await prisma.customer.findUnique({ where: { code: input.code } });
+  if (!c) throw new Error(`CUSTOMER_NOT_FOUND:${input.code}`);
+  const ask = c.termAsk as TermAsk | null;
+  if (!ask) throw new Error(`TERM_ASK_NONE:${c.code}`);
+  if (input.approve) await setCustomerTerms({ actorCode: md.code, code: c.code, paymentTermDays: ask.days });
+  await prisma.$transaction([
+    prisma.customer.update({ where: { id: c.id }, data: { termAsk: Prisma.DbNull } }),
+    prisma.auditLog.create({ data: { actorId: md.id, action: input.approve ? "CUSTOMER_TERMS_ASK_APPROVED" : "CUSTOMER_TERMS_ASK_REFUSED", target: c.code, detail: { askedBy: ask.by, from: ask.from, to: ask.days, reason: ask.reason } as Prisma.InputJsonValue } }),
+  ]);
+  return { code: c.code, state: input.approve ? "APPROVED" : "REFUSED", days: input.approve ? ask.days : c.paymentTermDays };
+}
+/** Customers whose change of terms waits for the MD. */
+export async function termAsksWaiting(): Promise<{ code: string; name: string; ask: TermAsk }[]> {
+  const rows = await prisma.customer.findMany({ where: { NOT: { termAsk: { equals: Prisma.DbNull } } }, select: { code: true, name: true, shortName: true, termAsk: true }, take: 50 });
+  return rows.filter((r) => r.termAsk).map((r) => ({ code: r.code, name: r.shortName || r.name, ask: r.termAsk as unknown as TermAsk }));
 }
 /** 新增工厂 / 厂区 to a customer: the next free code (P1, P2 …) when none is given; the same name twice is refused. Same people as updateCustomer. */
 export async function addPlantFor(input: { actorCode: string; code: string; name: string; plantCode?: string; address?: string; accessNotes?: string }) {

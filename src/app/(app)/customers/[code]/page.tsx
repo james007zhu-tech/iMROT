@@ -26,6 +26,7 @@ import { guarded } from "@/lib/action-result";
 import { maskEmail, maskLogin, maskName, maskPhone } from "@/lib/mask";
 import { Flash } from "@/components/Flash";
 import { CustomerFlowCard } from "@/components/CustomerFlowCard";
+import { More } from "@/components/More";
 import { businessClosureOn } from "@/lib/closure";
 import { AssetStatusBadge, OrderStatusBadge } from "@/components/StatusBadge";
 import { Card, Field, Grid, PageHeader, Table, Tag, Value, btnGhost, inputCls, btnBlue } from "@/components/ui";
@@ -61,6 +62,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   // with us — people, terms, papers, machines — only for who works with this customer (MD, finance, its Sales, the engineers of its orders)
   const mine = (await prisma.customer.count({ where: { AND: [{ id: c.id }, await ownCustomers(me0)] } })) > 0;
   const full = mayMoney && mine, mayEdit = mayEdit0 && mine;
+  const termAsk = c.termAsk as { byName: string; from: number; days: number; reason: string } | null;
   // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
   const asSupplier = (c.taxId ? await prisma.supplier.findUnique({ where: { taxId: c.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.supplier.findMany({ select: { code: true, name: true, nameLocal: true } })).find((x) => sameSupplier(c.name, x.name) || sameSupplier(c.nameLocal, x.nameLocal) || sameSupplier(c.nameLocal, x.name)) ?? null;
   const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
@@ -88,6 +90,14 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   async function setTerms(f: FormData) {
     "use server";
     await guarded(async () => { const me = await currentEmployee(); const { setCustomerTerms } = await import("@/server/crm"); await setCustomerTerms({ actorCode: me.code, code, paymentTermDays: Number(f.get("days")), monthlyStatement: f.get("monthly") === "on" }); }, `/customers/${code}`);
+  }
+  async function askTerm(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const { askCustomerTerm } = await import("@/server/crm"); await askCustomerTerm({ actorCode: me.code, code, days: Number(f.get("days")), reason: String(f.get("reason") ?? "") }); return "termAsked"; }, `/customers/${code}`);
+  }
+  async function decideTerm(f: FormData) {
+    "use server";
+    await guarded(async () => { const me = await currentEmployee(); const { decideCustomerTerm } = await import("@/server/crm"); const r = await decideCustomerTerm({ actorCode: me.code, code, approve: f.get("go") === "yes" }); return r.state === "APPROVED" ? "termApproved" : "termRefused"; }, `/customers/${code}`);
   }
   async function portalEntry(f: FormData) {
     "use server";
@@ -254,6 +264,18 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           {full && <Field label={t("termDays")}>{hasRole(me0, "MD", "FINANCE")
             ? <form action={setTerms} data-nodraft data-terms className="flex flex-wrap items-center gap-2"><input name="days" type="number" min={0} max={365} step={1} required defaultValue={c.paymentTermDays} className={`${inputCls} w-24`} /><span className="text-sm text-navy/70">{c.defaultCurrency}</span><label className="flex items-center gap-1.5 text-sm text-navy"><input type="checkbox" name="monthly" defaultChecked={c.monthlyStatement} className="h-4 w-4" />{u("monthlyCustomer")}</label><button className={btnGhost}>{t("save")}</button><span className="basis-full text-xs text-navy/60">{u("termsHint")}</span></form>
             : <Value>{c.paymentTermDays} · {c.defaultCurrency}{c.monthlyStatement ? ` · ${u("monthlyCustomer")}` : ""}</Value>}</Field>}
+          {/* 账期申请 (2026-12-30, ruling E): a salesperson (a person) asks, the MD decides */}
+          {full && termAsk && <div data-term-ask className="rounded-lg border border-alarm/50 bg-white px-3 py-2 text-sm sm:col-span-2">
+            <p>{u("termAskWaiting", { who: termAsk.byName, from: termAsk.from, days: termAsk.days, reason: termAsk.reason })}</p>
+            {hasRole(me0, "MD") && <form action={decideTerm} data-nodraft className="mt-2 flex gap-2"><button name="go" value="yes" data-term-approve className={btnBlue}>{u("termAskApprove")}</button><button name="go" value="no" className={btnGhost}>{u("termAskRefuse")}</button></form>}
+          </div>}
+          {full && !termAsk && hasRole(me0, "SALES") && !hasRole(me0, "MD", "FINANCE") && me0.kind === "CARBON" && <div className="sm:col-span-2"><More label={u("termAskTitle")}>
+            <form action={askTerm} data-nodraft data-term-ask-form className="flex flex-wrap items-end gap-2">
+              <Field label={t("termDays")}><input name="days" type="number" min={0} max={365} step={1} required className={`${inputCls} w-24`} /></Field>
+              <div className="min-w-0 flex-1"><Field label={u("termAskReason")}><input name="reason" required className={inputCls} /></Field></div>
+              <button className={btnGhost}>{u("termAskGo")}</button>
+            </form>
+          </More></div>}
           <Field label={u("legalEntity")}><Value>{c.entity.code}</Value></Field>
           <Field label={t("phone")}>{mayEdit ? <input form="company-form" name="phone" defaultValue={c.phone ?? ""} inputMode="tel" className={inputCls} /> : <Value>{c.phone ?? "—"}</Value>}</Field>
           <Field label={u("shortNameLabel")}>{mayEdit ? <form action={setShort} data-nodraft className="flex gap-2"><input name="shortName" defaultValue={c.shortName ?? ""} placeholder={shortName(c.name) || c.code} maxLength={24} className={`${inputCls} font-mono`} /><button className={btnGhost}>{t("save")}</button></form> : <Value><span className="font-mono">{c.shortName || shortName(c.name) || c.code}</span></Value>}<span className="mt-1 block text-xs text-navy/60">{u("shortNameHint", { example: `QTTH…_${c.shortName || shortName(c.name) || c.code}_G120C.pdf` })}</span></Field>
