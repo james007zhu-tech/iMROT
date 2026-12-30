@@ -1,3 +1,4 @@
+import { More } from "@/components/More";
 import { Icon } from "@/components/Icon";
 import { PartDropdown } from "@/components/PartDropdown";
 import Link from "next/link";
@@ -236,28 +237,31 @@ export default async function NewOrder({ searchParams }: { searchParams: Promise
           </div>
         </Card>
         <Card title={u("reportContent")}>
-          <Grid>
-            <Field label={t("alarmCode")}><input name="reportedAlarm" className={`${inputCls} font-semibold text-fault`} /></Field>
-            <Field label={t("impact")} required><select name="productionImpact" required defaultValue="" className={inputCls}><option value="" disabled>{u("impactChoose")}</option><option value="STOPPED">{u("impactStopped")}</option><option value="DEGRADED">{u("impactDegraded")}</option><option value="NONE">{u("impactNone")}</option></select></Field>
-          </Grid>
+          {/* 表单清理 (2026-12-30): what the job needs is the fault, how hard it hits production, who reported it and when; the alarm code (on 8 of 101 orders), the customer's own number and its papers are one tap away */}
           <Field label={t("symptom")} required><textarea name="reportedSymptom" required rows={2} defaultValue={fromEr?.fault ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
           <Grid>
-            <Field label={u("customerRefVerbatim")}><input name="customerRef" className={`${inputCls} font-mono`} /></Field>
+            <Field label={t("impact")} required><select name="productionImpact" required defaultValue="" className={inputCls}><option value="" disabled>{u("impactChoose")}</option><option value="STOPPED">{u("impactStopped")}</option><option value="DEGRADED">{u("impactDegraded")}</option><option value="NONE">{u("impactNone")}</option></select></Field>
             <Field label={u("reportedBy")}><ScopedSelect name="reportedById" follow="pickCustomer" add className={inputCls} defaultValue={erContact?.id ?? (fromEr?.sender ? `new:${fromEr.sender}` : "")} options={[...contacts.map((c) => ({ value: c.id, scope: c.customerId, label: staffContact(c), wide: `${staffContact(c)} · ${c.customer.name}` })), ...(fromEr?.sender && !erContact && pre?.customerId ? [{ value: `new:${fromEr.sender}`, scope: pre.customerId, label: fromEr.sender }] : [])]} /></Field>
             <Field label={t("reportedAt")}><input name="reportedAt" type="datetime-local" defaultValue={fromEr?.at ?? now} className={inputCls} /></Field>
           </Grid>
-          <Field label={u("poAttachments")}><input name="poFiles" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
+          <More label={u("moreFields", { n: 3 })} className="mt-3 xl:mt-2"><Grid>
+            <Field label={t("alarmCode")}><input name="reportedAlarm" className={`${inputCls} font-semibold text-fault`} /></Field>
+            <Field label={u("customerRefVerbatim")}><input name="customerRef" className={`${inputCls} font-mono`} /></Field>
+            <Field label={u("poAttachments")}><input name="poFiles" type="file" multiple accept="image/*,application/pdf" className={inputCls} /></Field>
+          </Grid></More>
         </Card>
         </>)}
         {/* 贸易业务均不需要派工 (朱总 2026-11-30 11:18: "下面的派工按钮和人员对应都可以去掉"): a trade order has no engineer to send —
             no 保存并派工, no 负责人 block. The other modes keep theirs. */}
         {!trade && <>
         <Card title={u(noAsset ? "orderOwner" : "dispatch")}>
-          <Grid>
+          <Grid cols={2}>
             <Field label={t("assignee")}><select name="assigneeCode" className={inputCls}><option value="">—</option>{engineers.map((e) => <option key={e.id} value={e.code}>{e.code} {e.name}</option>)}</select></Field>
+          </Grid>
+          <More label={u("moreFields", { n: noAsset ? 1 : 2 })} className="mt-3 xl:mt-2"><Grid cols={2}>
             {!noAsset && <Field label={u("plannedVisit")}><input name="plannedAt" type="datetime-local" className={inputCls} /></Field>}
             <Field label={u("internalNote")}><input name="internalNote" className={inputCls} /></Field>
-          </Grid>
+          </Grid></More>
         </Card>
         </>}
       </form>

@@ -40,6 +40,8 @@ import { releaseTerms, termsGuardFor } from "@/server/guardrails";
 import { holdWords } from "@/server/hold-words";
 import { loadOrder } from "./_shell";
 import { OrderChain } from "@/components/OrderChain";
+import { FlowStrip } from "@/components/FlowStrip";
+import { orderFlow } from "@/server/flow";
 import { orderChainSlots } from "@/server/order-chain";
 import { ReplacedEquipment } from "@/components/ReplacedEquipment";
 import { setOrderSales } from "@/server/payroll";
@@ -64,6 +66,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const jobs = order.repairJobs;
   // 客户拒绝报价 (2026-11-09): what is still open before the order may close
   const dec = order.decline;
+  const ownFlow = await orderFlow(order.no).catch(() => null);
   const decFees = (dec?.fees as DeclineFee[] | null) ?? [];
   const decShape = dec ? {
     status: order.status, feeDue: feeTotal(decFees) > 0, invoiced: order.taxInvoices.some((x) => !x.voidedAt),
@@ -257,7 +260,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
             : handedToFinance ? <form action={nudge} className="flex items-center gap-2"><span className="rounded-lg border border-navy/25 bg-white px-3 py-2 text-sm text-navy">✓ {u("handedToFinance")}{order.acceptance?.acceptedAt ? ` · ${localIso(order.acceptance.acceptedAt)?.slice(5, 16).replace("T", " ")}` : ""}{order.invoiceNudgedAt ? ` · ${u("nudgedAt", { time: localIso(order.invoiceNudgedAt)?.slice(5, 16).replace("T", " ") ?? "" })}` : ""}</span><button className={btnGhost}>{u("nudgeFinance")}</button></form>
             : primary && primary !== "assign" && primary !== "contractDirect" && !chainLeads && <Link href={hrefOf(primary)} className={btnBlue}>{u("nextStep")}: {stepLabel(primary)}</Link>}
         </>} />
-      <OrderProgress status={order.status as OrderStatus} declined={!!dec} mode={order.mode} />
+      {/* 按客户定流程 (2026-12-30): a customer with its own flow sees its own road here; everyone else the status bar */}
+      {ownFlow && ownFlow.from !== "standard" && !dec ? <FlowStrip flow={ownFlow} /> : <OrderProgress status={order.status as OrderStatus} declined={!!dec} mode={order.mode} />}
       <OrderChain no={order.no} />
       <Flash ok={ok === "quoteNeedsMd" || ok === "quoteNoCost" ? undefined : ok} error={error} />
       {modeSt && <RepairModeBox st={modeSt} floors={floors} variant="banner" />}

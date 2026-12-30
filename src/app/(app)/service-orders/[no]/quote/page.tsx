@@ -16,6 +16,7 @@ import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { QuoteSum } from "@/components/QuoteSum";
 import { RevealRows } from "@/components/RevealRows";
+import { onOwnFlows } from "@/server/flow";
 import { Alert, Card, Field, btnGhost, inputCls } from "@/components/ui";
 import { marginFloor, modeRules } from "@/server/modes";
 import { RepairModeBox } from "@/components/RepairModeBox";
@@ -96,11 +97,15 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const pfOwed = pfDoc ? (await prisma.invoice.count({ where: { no: pfDoc.no, cancelledAt: null } })) > 0 : false; // the customer agreed: the PFTH is owed and stays as it is
   const termsOpen = intl && ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"].includes(order.status);
   if (pfOwed) edit = false;
+  // a repair line written without a quantity is one job (the quantity column is folded on a repair quotation, 2026-12-30)
+  const repairQuote = order.mode === "REPAIR" || order.mode === "PARTNER_REPAIR";
+  // … and on an order with one machine a line with no machine named is that machine's (its column is folded too)
+  const onlyAsset = repairQuote && order.assets.length === 1 ? order.assets[0].asset.code : undefined;
   async function save(f: FormData) {
     "use server";
     await guarded(async () => {
       const me = await currentEmployee(); await assertOrderAccess(me, no);
-      const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`), partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? 0, unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`), leadDays: num(f, `t${i}`) != null ? Math.round(num(f, `t${i}`)!) : null, customerDocNo: str(f, `r${i}`) ?? null, drop: f.get(`x${i}`) === "1" }))
+      const rows = Array.from({ length: ROWS }, (_, i) => ({ assetCode: str(f, `a${i}`) ?? onlyAsset, partSku: str(f, `s${i}`), description: str(f, `d${i}`) ?? "", descriptionLocal: str(f, `l${i}`), qty: num(f, `q${i}`) ?? (repairQuote && str(f, `d${i}`) ? 1 : 0), unit: str(f, `u${i}`) ?? "pcs", unitPrice: num(f, `p${i}`) ?? 0, unitCost: num(f, `c${i}`), leadDays: num(f, `t${i}`) != null ? Math.round(num(f, `t${i}`)!) : null, customerDocNo: str(f, `r${i}`) ?? null, drop: f.get(`x${i}`) === "1" }))
         .filter((r) => !r.drop).map(({ drop: _drop, ...r }) => r).filter((l) => l.description && l.qty > 0); // 删行 (朱总 2026-12-23 "开放报价单行删除"): a ticked line is left out of the set that is saved
       if (!rows.length) throw new Error("QUOTE_NEEDS_LINE");
       const cur0 = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, select: { mode: true, documents: { where: { type: "PF", voidedAt: null }, select: { no: true } } } });
@@ -157,6 +162,16 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const below = seeCost ? belowMinLines(lines.map((l) => ({ qty: Number(l.qty), unitPrice: Number(l.unitPrice ?? 0), unitCost: l.unitCost != null ? Number(l.unitCost) : l.costRef != null ? Number(l.costRef) : null })), floor) : [];
   const estCol = edit && !seeCost && !partnerMode; // Sales: its own estimate, only where the system has no cost (朱总 2026-11-18)
   const cols = seeCost || estCol ? "md:grid-cols-4 xl:grid-cols-[120px_140px_2fr_2fr_168px_64px_60px_76px_100px_100px]" : seePrice ? "md:grid-cols-4 xl:grid-cols-[120px_140px_2fr_2fr_168px_64px_60px_76px_100px]" : "md:grid-cols-3 xl:grid-cols-[120px_140px_2fr_2fr_168px_64px_60px_76px]";
+  // 表单清理 (2026-12-30, PRD「按客户定流程」): a repair quotation is written as 维修内容 · 工期 · 单价 — the machine (when the
+  // order has one), the part number, the Thai wording, quantity and unit are folded behind 「显示全部列」 and come up by
+  // themselves when a line already uses one of them. The customer's own document number stands for a customer with its
+  // own flow (a KA writes it on every line); for everyone else it folds too. Trade and project quotations are untouched.
+  const slim = order.mode === "REPAIR" || order.mode === "PARTNER_REPAIR";
+  const ka = slim ? await onOwnFlows(order.customerId) : false;
+  const showAsset = order.assets.length > 1, showDoc = ka || theirNo.size > 0 || lines.some((l) => !!l.customerDocNo);
+  const allCols = slim && lines.some((l) => !!l.partSku || !!l.partId || !!l.descriptionLocal || Number(l.qty) !== 1 || (l.unit ?? "pcs") !== "pcs");
+  const slimCols = [showAsset ? "120px" : null, "minmax(0,3fr)", showDoc ? "168px" : null, "96px", seePrice ? "120px" : null, seeCost || estCol ? "120px" : null].filter(Boolean).join(" ");
+  const fold = (on: boolean) => (slim && on ? " q-fold" : "");
   return (
     <StepPage order={order} title={intl ? <>{u("pfTitle")} {pfDoc ? <span className="font-mono">{pfDoc.no}</span> : null}{terms?.pfRev ? <span className="ml-2 text-base font-semibold text-navy/70">Rev. {terms.pfRev}</span> : null}</> : edit && ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? u("step_requote") : !edit && !items ? <>{u("step_quote")} <span className="font-mono">{order.no}</span></> : u("step_quote")}
       extraActions={pfDoc && seePrice ? <a href={`/api/documents/${pfDoc.no}/render?format=pdf`} className={btnGhost}>{u("pfPdf")}</a> : undefined} notice={intl ? (pfOwed ? u("pfOwedNote", { no: pfDoc!.no }) : pfDoc ? u("pfOfferNote", { no: pfDoc.no }) : edit ? u("pfNewNote") : undefined) : undefined} ok={ok === "quoteItemsSaved" ? u("quoteItemsSaved") : ok === "priceHintSent" ? u("priceHintSent") : ok} error={error} kind={edit || items ? "quote" : undefined} uploadTitle={u("upQuoteTitle")} uploadHint={u("upQuoteHint")} lineFields={{ description: "d", qty: "q", unit: "u", unitPrice: "c" }} saveLabel={edit ? (intl ? u(pfDoc ? "pfSaveAgain" : "pfSave") : ["IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED"].includes(order.status) ? t("save") : u("saveQuote")) : items ? u("saveQuoteItems") : ""}>
@@ -182,19 +197,21 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {order.quoteSource && !order.quoteSentAt && <p className="mb-2 rounded-lg border border-[#E0A93B] bg-[#FFF6DC] px-3 py-2 text-sm text-[#8A5200]">{u(order.quoteSource === "PRTH" ? "autoQuotePartner" : "autoQuoteInth", { pct: Math.round(floor * 100) })}</p>}
           {autoPlans.length > 0 && <ul className="mb-2 space-y-1 text-xs text-navy/75">{autoPlans.map((x) => <li key={x.no}><Link href={`/doc/${x.no}`} className="font-mono text-blue underline">{x.no}</Link> · {x.asset}{seeCost && x.cost != null ? ` · ${u("estimatedCost")} ${x.cost.toFixed(2)}` : ""}{x.plan ? ` · ${x.plan}` : ""}</li>)}</ul>}
           {partner && seeHist && <p className="mb-2 text-xs text-navy/70">{u("partnerQuoteNote")}{[...partnerCosts].map(([a, c]) => ` · ${a}: ${c.toFixed(2)}`).join("")}</p>}
-          <div className={`hidden gap-2 text-xs text-navy/70 xl:grid ${cols}`}><span>{t("asset")}</span><span>{u("partSku")}</span><span>{u("descEn")}</span><span>{u("descTh")}</span><span>{u("quoteCustomerDoc")}</span><span>{t("qty")}</span><span>{u("uom")}</span><span>{u("quoteLeadDays")}</span>{seePrice && <span>{t("price")}</span>}{seeCost && <span>{u("unitCost")}</span>}{estCol && <span>{u("estCost")}</span>}</div>
+          <div className={slim ? "q-slim" : undefined} style={slim ? ({ "--q-slim": slimCols } as React.CSSProperties) : undefined}>
+          {slim && <label data-all-cols className="mb-2 flex w-fit cursor-pointer items-center gap-2 text-xs text-navy/70"><input type="checkbox" className="q-all h-4 w-4" defaultChecked={allCols} />{u("quoteAllCols")}</label>}
+          <div className={`hidden gap-2 text-xs text-navy/70 xl:grid q-row ${cols}`}><span className={fold(!showAsset).trim() || undefined}>{t("asset")}</span><span className={fold(true).trim() || undefined}>{u("partSku")}</span><span>{u("descEn")}</span><span className={fold(true).trim() || undefined}>{u("descTh")}</span><span className={fold(!showDoc).trim() || undefined}>{u("quoteCustomerDoc")}</span><span className={fold(true).trim() || undefined}>{t("qty")}</span><span className={fold(true).trim() || undefined}>{u("uom")}</span><span>{u("quoteLeadDays")}</span>{seePrice && <span>{t("price")}</span>}{seeCost && <span>{u("unitCost")}</span>}{estCol && <span>{u("estCost")}</span>}</div>
           {/* 朱总 2026-12-29: 一台设备只出一行，要加再点「加一行」；每行右边的 ✕ 删掉这一行（清空的行不保存） */}
           <RevealRows initial={Math.max(lines.length, 1)} addLabel={u("addLine")} removeLabel={(edit || items) && !order.lockedAt ? u("removeLine") : undefined}>
             {Array.from({ length: ROWS }, (_, i) => { const l = lines[i]; return (
-              <div key={i} className={`grid grid-cols-2 gap-2 ${cols}`}>
-                <select name={`a${i}`} defaultValue={l?.assetCode ?? order.assets[0]?.asset.code} className={inputCls}><option value="">—</option>{order.assets.map((x) => <option key={x.assetId} value={x.asset.code}>{x.asset.code}</option>)}</select>
-                <input name={`s${i}`} list="parts" placeholder={u("partSku")} defaultValue={l?.partSku ?? parts.find((p) => p.id === l?.partId)?.sku ?? ""} className={inputCls} />
+              <div key={i} className={`grid grid-cols-2 gap-2 q-row ${cols}`}>
+                <select name={`a${i}`} defaultValue={l?.assetCode ?? order.assets[0]?.asset.code} className={`${inputCls}${fold(!showAsset)}`}><option value="">—</option>{order.assets.map((x) => <option key={x.assetId} value={x.asset.code}>{x.asset.code}</option>)}</select>
+                <input name={`s${i}`} list="parts" placeholder={u("partSku")} defaultValue={l?.partSku ?? parts.find((p) => p.id === l?.partId)?.sku ?? ""} className={`${inputCls}${fold(true)}`} />
                 <input name={`d${i}`} defaultValue={l?.description ?? ""} placeholder={u("descEn")} className={inputCls} />
-                <input name={`l${i}`} defaultValue={l?.descriptionLocal ?? ""} className={inputCls} placeholder="ภาษาไทย" />
+                <input name={`l${i}`} defaultValue={l?.descriptionLocal ?? ""} className={`${inputCls}${fold(true)}`} placeholder="ภาษาไทย" />
                 {/* 客户单据编号 (鼎亨 2026-12-12): the customer's own number for this line — what they gave with the machine in the portal is filled in for them to see */}
-                <input name={`r${i}`} maxLength={80} placeholder={u("quoteCustomerDoc")} title={u("quoteCustomerDocHint")} defaultValue={l?.customerDocNo ?? (l?.assetCode ? theirNo.get(l.assetCode) : undefined) ?? ""} className={`${inputCls} font-mono`} />
-                <input name={`q${i}`} type="number" step="0.001" placeholder={t("qty")} defaultValue={l ? Number(l.qty) : ""} className={inputCls} />
-                <input name={`u${i}`} defaultValue={l?.unit ?? "pcs"} className={inputCls} />
+                <input name={`r${i}`} maxLength={80} placeholder={u("quoteCustomerDoc")} title={u("quoteCustomerDocHint")} defaultValue={l?.customerDocNo ?? (l?.assetCode ? theirNo.get(l.assetCode) : undefined) ?? ""} className={`${inputCls} font-mono${fold(!showDoc)}`} />
+                <input name={`q${i}`} type="number" step="0.001" placeholder={t("qty")} defaultValue={l ? Number(l.qty) : slim ? 1 : ""} className={`${inputCls}${fold(true)}`} />
+                <input name={`u${i}`} defaultValue={l?.unit ?? "pcs"} className={`${inputCls}${fold(true)}`} />
                 {/* 工期（天）(朱总 2026-12-12): what the customer reads on the quotation in place of the SKU */}
                 <input name={`t${i}`} type="number" step="1" min="0" max="999" inputMode="numeric" placeholder={leadHint != null ? u("quoteLeadFrom", { n: leadHint }) : u("quoteLeadDays")} title={u("quoteLeadDaysHint")} defaultValue={l?.leadDays ?? ""} className={inputCls} />
                 {seePrice && <input name={`p${i}`} type="number" step="0.01" placeholder={t("price")} readOnly={!edit} defaultValue={l?.unitPrice != null ? Number(l.unitPrice) : ""} className={`${inputCls} ${edit ? "" : "bg-[#F1F4F8] text-navy/70"}`} />}
@@ -209,6 +226,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 {seeCost && srcOf.get(i) && <span className="text-[11px] text-navy/70 row-note">{u("costSrc", { n: i + 1, src: srcOf.get(i)! })}</span>}
               </div>); })}
           </RevealRows>
+          </div>
           <PartDropdown formId="f" sku="s" name="d" local="l" unit="u" labels={{ none: u("partNotListed"), onHand: u("briefOnHand"), own: u("partOfModel") }} parts={parts.map((p) => ({ sku: p.sku, vendorPartNo: p.vendorPartNo, name: p.name, nameLocal: p.nameLocal, unit: p.unit }))} />
           {intl && terms && seePrice && (() => {
             const need = INCOTERM_CHARGES[terms.incoterm] ?? [];

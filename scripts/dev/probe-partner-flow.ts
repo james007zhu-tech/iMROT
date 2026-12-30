@@ -89,7 +89,7 @@ async function main() {
     assert(kept.bal?.grade === 2.5 && kept.bal.p1Residual === 45 && kept.bal.p2Residual === 60, "完成时的动平衡记录整组留在完工数据里");
     let o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(one.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && (await fails(() => collectFromPartner({ poNo: po.no, actorCode: sales.code }))) === "COLLECT_NOT_DONE", "一台完成、另一台没完成：先不出单，也不能取货");
-    assert((await kam(new Date())).check.some((x) => x.no === po.no) && (await noticesFor(sales)).some((n) => n.kind === "partnerCheck" && n.ref === po.no), "销售收到提醒：合作伙伴已报完成，请验收");
+    assert((await kam(new Date())).check.some((x) => x.no === po.no) && (await noticesFor(sales, new Date(), { all: true })).some((n) => n.kind === "partnerCheck" && n.ref === po.no), "销售收到提醒：合作伙伴已报完成，请验收");
     const two = await partnerProgress(me, pr, { assetCode: m2.code, stage: "COMPLETED", measures: MEAS, files: [vid("run2")] });
     o = await prisma.serviceOrder.findUniqueOrThrow({ where: { no }, include: { deliveries: true, invoices: true } });
     assert(two.ready === null && o.status === "IN_PROGRESS" && o.deliveries.length === 0 && !(await kam(new Date())).done.some((x) => x.no === po.no), "两台都报了完成，但销售还没验收：不出单");

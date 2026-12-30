@@ -9,6 +9,7 @@ import { RevealRows } from "@/components/RevealRows";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { inspectionGaps } from "@/lib/inspection-gaps";
+import { More } from "@/components/More";
 import { Alert, Card, Field, Grid, Tag, btnGhost, inputCls } from "@/components/ui";
 import { StepPage, atts, str, type Order, type StepSubject } from "../service-orders/[no]/_shell";
 import { assetBriefing, briefingText } from "@/server/briefing";
@@ -123,7 +124,9 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
           </div>
         </Card>
         </div>
-        <Card title={u("evidence")}>
+        {/* 表单清理 (2026-12-30, PRD「按客户定流程」): the test table, what is still open and the conclusion are filled on few reports (5 / 23, 5 / 23, 8 / 23) — folded, one tap away; the conclusion is written by the system when it is left empty */}
+        <More label={u("moreInspect")} open={dTests.some((x) => !!x.result || !!x.recordId || x.pass != null) || !!draft?.openIssues || !!draft?.conclusion} className="bg-white !px-4 !py-3">
+          <h2 className="mb-2 text-[15px] font-bold text-navy">{u("evidence")}</h2>
           {/* one card per test on a phone (a five-column table left the pass box unreadable); a row on a desk */}
           <div className="hidden grid-cols-[1.1fr_1.1fr_1.6fr_1fr_120px] gap-2 text-xs text-navy/70 md:grid"><span>{u("testItem")}</span><span>{t("criterion")}</span><span>{t("result")}</span><span>{u("recordPhoto")}</span><span>{u("pass")}</span></div>
           <div className="space-y-3 md:space-y-2">
@@ -140,7 +143,7 @@ export async function InspectScreen({ subject, self: self0, home, error, ok, doc
           {/* 表单瘦身 (朱总 2026-12-28): 使用仪器 and 附件引用 were never filled on an issued report (0 / 23) — off the form, the data stays; what is still open is one optional line */}
           <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>
           <Field label={u("conclusionLimits")}><ConclusionDraft defaultValue={draft?.conclusion ?? ""} lang={lang} rows={2} className={inputCls} hint={u("conclusionAuto")} /></Field>
-        </Card>
+        </More>
         </div>
         <Card title={<>{u("needsTitle")} <Tag>{u("internalOnly")}</Tag></>}>
           {!ro && <p className="text-xs text-navy/70">{u(issued ? "needsAmendHint" : "needsHint")}</p>}

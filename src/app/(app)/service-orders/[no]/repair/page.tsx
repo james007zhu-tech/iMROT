@@ -11,6 +11,7 @@ import { ReportFiles } from "@/components/ReportFiles";
 import { currentEmployee } from "@/server/auth";
 import { guarded } from "@/lib/action-result";
 import { RevealRows } from "@/components/RevealRows";
+import { More } from "@/components/More";
 import { openJob } from "@/lib/drafts";
 import { finishGap, isLink, isVideoFile, workGap, RUN_TESTS } from "@/lib/work-gate";
 import { FinishCheck } from "@/components/FinishCheck";
@@ -166,11 +167,12 @@ export default async function Repair({ params, searchParams }: { params: Promise
                 <input disabled={!!edit} name={`pob${i}`} defaultValue={dp?.obthNo ?? ""} placeholder="OBTH" className={inputCls} />
               </div>); })}
           </RevealRows>
-          <Grid>
+          {/* 表单清理 (2026-12-30): 参数备份、工时、差旅费 were on none of the issued reports (0 / 4 each) — folded, one tap away */}
+          <More label={u("moreFields", { n: 3 })} open={!!draft?.configBackupRef || draft?.laborHours != null || draft?.travelCost != null}><Grid>
             <Field label={u("paramBackup")}><input name="configBackupRef" defaultValue={draft?.configBackupRef ?? ""} className={inputCls} /></Field>
             <Field label={u("laborHours")}><input name="laborHours" type="number" step="0.5" defaultValue={draft?.laborHours != null ? Number(draft.laborHours) : ""} className={inputCls} /></Field>
             <Field label={`${u("travelOtherCost")} (${order.currency})`}><input name="travelCost" type="number" step="0.01" min={0} defaultValue={draft?.travelCost != null ? Number(draft.travelCost) : ""} className={inputCls} /></Field>
-          </Grid>
+          </Grid></More>
         </Card>
         </div>
         <Card title={u("testVerify")}>
@@ -189,10 +191,10 @@ export default async function Repair({ params, searchParams }: { params: Promise
             <Field label={u("testVideoLink")}><input name="testVideo" type="url" inputMode="url" defaultValue={draft?.testVideo ?? ""} placeholder="https://" className={inputCls} />{draft?.testVideo && isLink(draft.testVideo) && <a href={draft.testVideo.trim()} target="_blank" rel="noreferrer" className="mt-1 block break-all text-sm text-blue underline">{u("testVideoOpen")} →</a>}</Field>
           </div>
           <FinishCheck formId="f" video={{ field: "testVideo", has: ((draft?.attachments as { name?: string; url?: string }[] | null) ?? []).some((x) => isVideoFile(x.name) || isVideoFile(x.url)), label: u("finishNeedVideo"), unchecked: u("finishVideoUnchecked") }} run={RUN_TESTS.map((k) => ({ key: k, name: u(`test_${k}`) }))} labels={{ missing: u("finishMissing"), needOne: u("finishNeedOne"), failed: u("finishFailed"), ready: u("finishReady") }} />
-          <Grid cols={2}>
+          <More label={u("moreFields", { n: 2 })} open={!!draft?.openIssues || !!draft?.conclusion}><Grid cols={2}>
             <Field label={u("openIssues")}><input name="openIssues" defaultValue={draft?.openIssues ?? ""} className={inputCls} /></Field>
             <Field label={u("conclusionLimits")}><input name="conclusion" defaultValue={draft?.conclusion ?? ""} className={inputCls} /></Field>
-          </Grid>
+          </Grid></More>
         </Card>
         </div>
         {edit && ro && <ReportFiles files={(edit.attachments as { name: string; url: string }[] | null) ?? []} title={u("mediaAndFiles")} />}

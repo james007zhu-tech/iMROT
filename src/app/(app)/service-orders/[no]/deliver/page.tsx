@@ -1,3 +1,4 @@
+import { More } from "@/components/More";
 import { assertOrderAccess } from "@/server/scope";
 import Link from "next/link";
 import { isTradeMode } from "@/lib/modes";
@@ -111,12 +112,18 @@ export default async function Deliver({ params, searchParams }: { params: Promis
             <Field label={u("receiverContact")} required>
               {contacts.length > 0 && <select name="contactId" defaultValue={draft?.contactId ?? (contacts.length === 1 ? contacts[0].id : "")} className={inputCls}><option value="">—</option>{contacts.map((c) => <option key={c.id} value={c.id}>{staffContact(c)}{c.title ? ` · ${c.title}` : ""}</option>)}</select>}
               {/* nobody on file, or somebody new at the gate: type the name, it joins the customer's contacts */}
-              <div className={`grid grid-cols-2 gap-2 ${contacts.length ? "mt-1.5" : ""}`}><input name="newReceiver" placeholder={u(contacts.length ? "receiverNewOr" : "receiverNew")} className={inputCls} /><input name="newReceiverPhone" inputMode="tel" placeholder={t("phone")} className={inputCls} /></div>
+              {contacts.length === 0 && <div className="grid grid-cols-2 gap-2"><input name="newReceiver" placeholder={u("receiverNew")} className={inputCls} /><input name="newReceiverPhone" inputMode="tel" placeholder={t("phone")} className={inputCls} /></div>}
             </Field>
             <Field label={u("driver")} required><select name="driverCode" defaultValue={staff.find((e) => e.id === draft?.driverId)?.code ?? me.code} className={inputCls}>{staff.map((e) => <option key={e.id} value={e.code}>{e.code} {e.name}</option>)}</select></Field>
             <Field label={u("vehicle")}><input name="vehicle" defaultValue={draft?.vehicle ?? ""} className={inputCls} /></Field>
           </Grid>
-          <Field label={u("addressOverride")}><input name="address" defaultValue={draft?.address ?? (plants.length ? "" : order.customer.addressLocal ?? order.customer.addressEn ?? "")} className={inputCls} /></Field>
+          {/* 表单清理 (2026-12-30): somebody new at the gate and another address are the exception — folded; the address comes from the plant or the customer's file */}
+          <More label={u("moreFields", { n: contacts.length ? 3 : 1 })} open={!!draft?.address} className="mt-3 xl:mt-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {contacts.length > 0 && <Field label={u("receiverNewOr")}><div className="grid grid-cols-2 gap-2"><input name="newReceiver" className={inputCls} /><input name="newReceiverPhone" inputMode="tel" placeholder={t("phone")} className={inputCls} /></div></Field>}
+              <Field label={u("addressOverride")}><input name="address" defaultValue={draft?.address ?? (plants.length ? "" : order.customer.addressLocal ?? order.customer.addressEn ?? "")} className={inputCls} /></Field>
+            </div>
+          </More>
         </Card>
         <Card title={u(declined ? "returnUnrepaired" : "deliveryVsPo")}>
           {declined && <p className="text-xs text-navy/70">{u("declinedReturnNotice")}</p>}
@@ -130,10 +137,11 @@ export default async function Deliver({ params, searchParams }: { params: Promis
           {needOut.length > 0 && <Alert>{u("deliverNeedsOut", { list: needOut.map((l) => `${l.sku} ×${l.qty}（${u("briefOnHand", { n: l.onHand })}）`).join("、") })} {pathAllows(me0, "/parts/movement") ? <Link href={`/parts/movement?direction=OUT&order=${no}`} className="font-semibold underline">{u("goIssue")} →</Link> : u("deliverNeedsOutTold")}</Alert>}
           {order.poStaleAt && !declined && <Alert>{u("poStale")} <Link href={`/service-orders/${no}/confirm`} className="font-semibold underline">{u("poStaleGo")}</Link></Alert>}
           {error?.startsWith("DELIVERY_MISMATCH") && <Alert>{u("mismatchBlocked", { detail: error.split(":").slice(1).join(":") })}</Alert>}
-          <Grid cols={2}>
+          {/* the reason for a deviation is asked for when the delivery does not match the PO — then the fold is open */}
+          <More label={u("moreFields", { n: 2 })} open={!!error?.startsWith("DELIVERY_MISMATCH") || !!draft?.remark}><Grid cols={2}>
             <Field label={u("overrideReason")}><input name="overrideReason" placeholder={u("overrideReasonPh")} className={inputCls} /></Field>
             <Field label={u("remark")}><input name="remark" defaultValue={draft?.remark ?? ""} className={inputCls} /></Field>
-          </Grid>
+          </Grid></More>
         </Card>
       </form>
     </StepPage>

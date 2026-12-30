@@ -30,6 +30,12 @@ export interface Step {
   n?: number;
   /** a person put these days back: the system does not learn this step again */
   held?: boolean;
+  /** planned: shown in the flow so it reads as the customer's own, but nothing proves it yet — never due, never chased */
+  soon?: boolean;
+  /** "S" = the supplier's line, running beside the customer's (its report, its invoice, its payment): drawn on a row of its own */
+  lane?: "S";
+  /** switched off for this customer by the MD: kept in the flow's data, not shown, never due */
+  off?: boolean;
 }
 export interface PlaybookData { key: string; version: number; steps: Step[] }
 export type Facts = Record<string, Date | null | undefined>;
@@ -98,10 +104,114 @@ export const SEED: Record<PlaybookKey, Step[]> = {
   ],
 };
 
+/**
+ * 按客户定流程 (朱总 2026-12-29: "我们还在拿同一个流程去套不同的客户，这样其实不对 … KA 每个客户的业务流程都不一样，且根据业务模式
+ * 来调整；walk-in 客户的流程基本一致"). A KA's flows start from this preset — the three the first KA runs on (PRD「按客户定流程」) —
+ * and are then the MD's to change per customer; a walk-in customer runs on the standard playbook of its mode.
+ * Against the standard: the customer's inquiry opens every flow, the pick-up is always a step, a follow-up call closes
+ * the repairs, the supplier's line is its own row, and our own retest of a partner's repair is not a step (12-19).
+ */
+const inquiry: Step = { key: "inquiry", done: "inquired", holder: "CUSTOMER", chaser: "SALES", days: 0.5 };
+const followUp: Step = { key: "followUp", done: "followedUp", holder: "SALES", cat: 2, days: 7, soon: true };
+export const KA_PRESET: Partial<Record<PlaybookKey, Step[]>> = {
+  REPAIR: [
+    inquiry,
+    { key: "receive", done: "received", holder: "LOGISTICS", cat: 1, days: 2 },
+    { key: "inspect", done: "inspected", holder: "ENGINEER", cat: "HANDS", days: 2 },
+    { key: "quote", done: "quoted", holder: "SALES", days: 1 },
+    { key: "customerPo", done: "customerPo", holder: "CUSTOMER", chaser: "SALES", days: 7 },
+    { key: "repair", done: "repaired", holder: "ENGINEER", cat: "HANDS", days: 5 },
+    { key: "deliver", done: "delivered", holder: "LOGISTICS", cat: 1, days: 2 },
+    ...tail,
+    followUp,
+  ],
+  PARTNER_REPAIR: [
+    inquiry,
+    { key: "receive", done: "received", holder: "LOGISTICS", cat: 1, days: 2 },
+    { key: "handover", done: "handover", holder: "LOGISTICS", cat: 1, days: 2 },
+    { key: "partnerQuote", done: "partnerQuoted", holder: "SUPPLIER", chaser: "PURCHASING", days: 5 },
+    { key: "quote", done: "quoted", holder: "SALES", days: 1 },
+    { key: "customerPo", done: "customerPo", holder: "CUSTOMER", chaser: "SALES", days: 7 },
+    { key: "poth", done: "pothOk", holder: "MD", cat: 3, days: 0.5 },
+    { key: "partnerRepair", done: "returned", holder: "SUPPLIER", chaser: "PURCHASING", days: 14 },
+    { key: "deliver", done: "delivered", holder: "LOGISTICS", cat: 1, days: 2 },
+    ...tail,
+    followUp,
+    { key: "partnerReport", done: "partnerReported", holder: "SUPPLIER", chaser: "PURCHASING", days: 1, soon: true, lane: "S" },
+    { key: "supplierInvoice", done: "supplierInvoiced", holder: "PURCHASING", days: 7, lane: "S" },
+    { key: "paySupplier", done: "supplierPaid", holder: "FINANCE", cat: 3, days: 15, lane: "S" },
+  ],
+  TRADE: [
+    inquiry,
+    // bought to order: these four exist once a parts inquiry was written — goods we hold go straight to the quote
+    { key: "supplierQuote", done: "supplierQuoted", holder: "SUPPLIER", chaser: "PURCHASING", when: "sourced", days: 2 },
+    { key: "quote", done: "quoted", holder: "SALES", days: 1 },
+    { key: "customerPo", done: "customerPo", holder: "CUSTOMER", chaser: "SALES", days: 7 },
+    { key: "pothTrade", done: "partsPo", holder: "MD", cat: 3, when: "sourced", days: 1 },
+    { key: "ship", done: "shipped", holder: "SUPPLIER", chaser: "PURCHASING", when: "sourced", optional: true, days: 5 },
+    { key: "tracking", done: "tracked", holder: "PURCHASING", when: "sourced", days: 5, soon: true },
+    { key: "deliver", done: "delivered", holder: "LOGISTICS", cat: 1, days: 7 },
+    { key: "invoice", done: "invoiced", holder: "SALES", cat: "SIGN", days: 1 },
+    { key: "collect", done: "paid", holder: "CUSTOMER", chaser: "SALES", cat: 3, days: 30 },
+    { key: "payPartsSupplier", done: "suppliersPaid", holder: "FINANCE", cat: 3, when: "sourced", days: 30, lane: "S" },
+  ],
+};
+
+/**
+ * 关不掉的闸: steps no customer's flow may switch off — every POTH is the MD's to approve, the tax invoice is finance's
+ * or the MD's to issue, and money in and out is never skipped. (The margin floor and "no customer information to a
+ * supplier" are not steps at all: they are checked where the paper is written, whatever the flow says.)
+ */
+export const GATES = new Set(["poth", "pothTrade", "invoice", "collect", "paySupplier", "payPartsSupplier"]);
+
+export interface StepEdit { step: string; off?: boolean; days?: number }
+/** A customer's flow with the MD's changes applied: a step switched on or off, its usual days. A gate stays on; days stay between a tenth of a day and a year. */
+export function editSteps(steps: Step[], edits: StepEdit[]): { steps: Step[]; changed: string[] } {
+  const changed: string[] = [];
+  const next = steps.map((s) => {
+    const e = edits.find((x) => x.step === s.key);
+    if (!e) return s;
+    const off = GATES.has(s.key) ? false : e.off ?? !!s.off;
+    const days = e.days != null && Number.isFinite(e.days) ? Math.min(365, Math.max(0.1, Math.round(e.days * 10) / 10)) : s.days;
+    if (off === !!s.off && days === s.days) return s;
+    changed.push(s.key);
+    const { off: _was, ...rest } = s;
+    return { ...rest, days, ...(off ? { off: true } : {}), ...(days !== s.days ? { held: true, n: undefined } : {}) };
+  });
+  return { steps: next, changed };
+}
+
+/** A KA's first flow of one mode: the preset, with the days the standard flow has learned for the steps they share. */
+export function presetFor(key: PlaybookKey, standard: Step[]): Step[] | null {
+  const preset = KA_PRESET[key];
+  if (!preset) return null;
+  const days = new Map(standard.map((s) => [s.key, s.days]));
+  return preset.map((s) => ({ ...s, days: days.get(s.key) ?? s.days }));
+}
+
+/** One step as a flow strip shows it. */
+export type StripState = "done" | "now" | "todo" | "soon" | "skipped";
+export interface StripStep { key: string; state: StripState; at: Date | null; holder: Holder; days: number; lane?: "S" }
+/**
+ * The whole flow of one order, step by step: done (with its date), where it stands now, still to come, planned (soon),
+ * or passed over (an optional step the order went beyond without). Steps switched off, and steps that do not exist for
+ * this order (`when`), are left out — the strip shows the order's own road.
+ */
+export function strip(steps: Step[], facts: Facts, now = new Date()): StripStep[] {
+  const pos = position(steps, facts, now);
+  const at = pos ? pos.index : steps.length;
+  return steps.flatMap((s, i) => {
+    if (s.off || !applies(s, facts)) return [];
+    const done = facts[s.done] ?? null;
+    const state: StripState = done ? "done" : s.soon ? "soon" : i === at ? "now" : i < at ? "skipped" : "todo";
+    return [{ key: s.key, state, at: done, holder: s.holder, days: s.days, lane: s.lane }];
+  });
+}
+
 export interface Passed { key: string; at: Date; days: number }
 export interface Position { index: number; step: Step; since: Date; daysIn: number; passed: Passed[] }
 
-const applies = (s: Step, f: Facts) => !s.when || !!f[s.when];
+const applies = (s: Step, f: Facts) => !s.off && (!s.when || !!f[s.when]);
 
 /** The steps an order has been through, each with the days it took (from the latest fact before it; never negative). */
 export function passedSteps(steps: Step[], facts: Facts): Passed[] {
@@ -126,7 +236,7 @@ export function position(steps: Step[], facts: Facts, now = new Date()): Positio
     const at = facts[s.done];
     if (at) { if (at > last) last = at; continue; }
     // a step not every order has is passed over once the order has moved beyond it, or while nothing says it is due
-    if (s.optional) continue;
+    if (s.optional || s.soon) continue;
     return { index: i, step: s, since: last, daysIn: Math.max(0, r1((now.getTime() - last.getTime()) / DAY)), passed };
   }
   return null;

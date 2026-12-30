@@ -76,6 +76,11 @@ body[data-saving] :is(button:not([type="button"]), input[type="submit"]) { point
 .field-bad { border-color: #C0392B !important; box-shadow: 0 0 0 2px rgba(192, 57, 43, 0.25) !important; background-color: #FFF5F4 !important; }
 .field-msg { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: #C0392B; }
 
+/* 报价行瘦身 (表单清理 2026-12-30): on a repair quotation the columns that are rarely touched (料号、泰文、数量、单位 …) are
+   folded until 「显示全部列」 is ticked. The fields stay in the form and are saved; only the row gets shorter. */
+.q-slim:not(:has(.q-all:checked)) .q-fold, .q-slim:not(:has(.q-all:checked)) label:has(> .q-fold) { display: none !important; }
+@media (min-width: 80rem) { .q-slim:not(:has(.q-all:checked)) .q-row { grid-template-columns: var(--q-slim) !important; } }
+
 /* a note under a line of a row-grid: always the full width of the row (朱总 2026-11-18 截图: it was squeezed into the first column) */
 .row-note { grid-column: 1 / -1 !important; display: block; }
 

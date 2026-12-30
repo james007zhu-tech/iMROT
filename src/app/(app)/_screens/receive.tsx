@@ -1,5 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { ErSaveLabel } from "@/components/ErSaveLabel";
+import { More } from "@/components/More";
+import { onOwnFlows } from "@/server/flow";
 import { localIso } from "@/lib/dates";
 import { receiveEquipment } from "@/server/slm-docs";
 import { prisma } from "@/lib/db";
@@ -48,6 +50,12 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
   const senders = [...new Map([...people.map((c) => [c.name, c.title ? `${c.name} · ${c.title}` : c.name] as const), ...(head.sender && !people.some((c) => c.name === head.sender) ? [[head.sender, head.sender] as const] : [])]).entries()];
   const filed = inquiryPapers(evs.map((e) => ({ sourceDocNo: issued?.no ?? null, attachments: e.attachments }))); // the customer's inquiry papers: kept for good, only added to
   const refLabels = { checked: u("erChecked"), readOk: u("erReadOk") };
+  // 按客户定流程 / 表单清理 (2026-12-30): a customer with its own flow keeps its own fields on the form; for everyone else they fold away
+  const ka = await onOwnFlows(customerId);
+  const refNos = <>
+    <Field label={u("erRequestNo")}><RefInput name="customerRequestNo" defaultValue={issued?.customerRequestNo ?? ""} className={inputCls} labels={refLabels} /></Field>
+    <Field label={u("erInquiryNo")}><RefInput name="customerInquiryNo" defaultValue={issued?.customerInquiryNo ?? ""} className={inputCls} labels={refLabels} /></Field>
+  </>;
   // 流程简化 第 2 步 (朱总 2026-12-19): a note written before any order routes its machines itself — 自修 → INTH for the
   // 维修主管, 合作维修 → PRTH for the partner. The table's judgement is shown per machine; the receiver may change it.
   const routing = !no;
@@ -109,14 +117,19 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
       <form id="f" action={save} className="space-y-4"><fieldset disabled={ro} className="contents">
         <Card title={u("receiving")}>
           {/* 一页看完 (朱总 2026-12-23): the head of the receipt — who brought it, when, how to carry it, and the customer's two numbers (流程简化 第 1 步) — is one line on a desk screen */}
-          <Grid cols={5}>
+          <Grid cols={ka ? 4 : 2}>
             <Field label={u("sender")}><select name="sender" data-add="" title={u("senderHint")} defaultValue={head.sender ?? ""} className={inputCls}><option value="">—</option>{senders.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><span className="text-xs text-navy/60 xl:hidden">{u("senderHint")}</span></Field>
             <Field label={u("receivedAt")}><input name="receivedAt" type="datetime-local" disabled={!!issued} defaultValue={issued ? local(evs[0]?.occurredAt ?? issued.issuedAt) : now} className={inputCls} /></Field>
-            <Field label={u("handling")}><input name="handlingRestrictions" defaultValue={head.handlingRestrictions ?? ""} className={inputCls} /></Field>
-            <Field label={u("erRequestNo")}><RefInput name="customerRequestNo" defaultValue={issued?.customerRequestNo ?? ""} className={inputCls} labels={refLabels} /></Field>
-            <Field label={u("erInquiryNo")}><RefInput name="customerInquiryNo" defaultValue={issued?.customerInquiryNo ?? ""} className={inputCls} labels={refLabels} /></Field>
-            {issued && head.photoRefs && <Field label={u("photoRefs")}><input name="photoRefs" defaultValue={head.photoRefs} className={inputCls} /></Field>}
+            {/* 表单清理 (2026-12-30): the customer's two numbers stand here for a customer with its own flow (a KA writes them on every job); for everyone else they are folded below with the rest */}
+            {ka && refNos}
           </Grid>
+          <More label={u("moreFields", { n: (ka ? 1 : 3) + (issued && head.photoRefs ? 1 : 0) })} open={!!head.handlingRestrictions || (!ka && !!(issued?.customerRequestNo || issued?.customerInquiryNo))} className="mt-3 xl:mt-2">
+            <Grid cols={ka ? 2 : 4}>
+              <Field label={u("handling")}><input name="handlingRestrictions" defaultValue={head.handlingRestrictions ?? ""} className={inputCls} /></Field>
+              {!ka && refNos}
+              {issued && head.photoRefs && <Field label={u("photoRefs")}><input name="photoRefs" defaultValue={head.photoRefs} className={inputCls} /></Field>}
+            </Grid>
+          </More>
         </Card>
         {askPlan && <div data-delivery-plan className="rounded-xl border border-[#E8B15A] bg-[#FFF7E8] p-4">
           <b className="text-sm text-[#7A4300]">{u("dpTitle")}</b>
@@ -140,12 +153,17 @@ export async function ReceiveScreen({ subject, self: self0, home, error, ok, doc
             </div>
             {routing && (!issued || unrouted.includes(l.assetId)) && (() => { const p = proposals.find((x) => x.code === l.asset.code)!; return <RouteChoice names={{ mode: key("route", i), partner: key("routePartner", i), reason: key("routeReason", i), note: key("routeNote", i), delivAt: key("delivAt", i), delivBy: key("delivBy", i), delivCarrier: key("delivCarrier", i) }} carriers={carriers} me={meName} def={{ mode: p.mode, partnerId: p.partnerId, partnerName: p.partnerName }} partners={partners} reasons={routeReasons} labels={routeLabels} />; })()}
             </div>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4 xl:gap-x-3 xl:gap-y-2">
-            <div><Field label={`${u("erPartNo")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><RefInput name={key("customerPartNo", i)} defaultValue={(issued ? said(l.assetId).customerPartNo : null) ?? l.asset.customerPartNo ?? ""} className={inputCls} labels={refLabels} />{!issued && l.asset.customerPartNo ? <span className="text-xs text-navy/60">{u("erPartNoKnown")}</span> : null}</Field></div>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:gap-x-3 xl:gap-y-2">
               <Field label={`${u("accessoriesList")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} required><textarea name={key("accessories", i)} required rows={4} placeholder={u("accessoriesPh")} defaultValue={issued ? said(l.assetId).accessories ?? "" : undefined} className={inputCls} /></Field>
-              <Field label={`${u("conditionArrival")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("condition", i)} rows={4} defaultValue={issued ? said(l.assetId).condition ?? "" : undefined} className={inputCls} /></Field>
-              <Field label={`${u("customerFault")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("fault", i)} rows={2} defaultValue={issued ? said(l.assetId).fault ?? "" : order.reportedSymptom ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
+              <Field label={`${u("customerFault")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("fault", i)} rows={4} defaultValue={issued ? said(l.assetId).fault ?? "" : order.reportedSymptom ?? ""} className={`${inputCls} font-semibold text-fault`} /></Field>
             </div>
+            {/* the customer's own part number is already on the machine once it was written; what the machine looked like on arrival is in its photos — both are one tap away */}
+            <More label={u("moreFields", { n: 2 })} open={issued ? !!(said(l.assetId).condition || said(l.assetId).customerPartNo) : false} className="mt-3 xl:mt-2">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div><Field label={`${u("erPartNo")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><RefInput name={key("customerPartNo", i)} defaultValue={(issued ? said(l.assetId).customerPartNo : null) ?? l.asset.customerPartNo ?? ""} className={inputCls} labels={refLabels} />{!issued && l.asset.customerPartNo ? <span className="text-xs text-navy/60">{u("erPartNoKnown")}</span> : null}</Field></div>
+                <Field label={`${u("conditionArrival")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`}><textarea name={key("condition", i)} rows={3} defaultValue={issued ? said(l.assetId).condition ?? "" : undefined} className={inputCls} /></Field>
+              </div>
+            </More>
             <div className="mt-3 xl:mt-2"><MediaBox name={key("mphotos", i)} kept={issued ? ownOf(l.assetId) : []} title={`${u("erMachineMedia")}${order.assets.length > 1 ? ` · ${l.asset.code}` : ""}`} hint={u("erMachineMediaHint")} prefix="er" readOnly={ro} /></div>
           </Card>
         ))}

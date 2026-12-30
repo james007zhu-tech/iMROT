@@ -1,3 +1,4 @@
+import { More } from "@/components/More";
 import { can, hasRole } from "@/lib/caps";
 import { payAccounts } from "@/server/pay";
 import { assertOrderAccess } from "@/server/scope";
@@ -130,9 +131,12 @@ export default async function Payment({ params, searchParams }: { params: Promis
             <Field label={u("rcAccount")} required><select name="account" required defaultValue="" className={inputCls}><option value="" disabled>—</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></Field>
             <Field label={t("cashReceived")} required><input name="paidAmount" type="number" step="0.01" required defaultValue={adv && adv.open > 0.004 ? adv.open.toFixed(2) : undefined} className={inputCls} /></Field>
             <Field label={t("whtWithheld")}><input name="whtAmount" type="number" step="0.01" className={inputCls} /></Field>
+          </Grid>
+          {/* 表单清理 (2026-12-30): the certificate number and the bank's reference are on the slip that is uploaded — folded */}
+          <More label={u("moreFields", { n: 2 })} className="mt-3 xl:mt-2"><Grid cols={2}>
             <Field label={t("whtCert")}><input name="whtCertRef" className={inputCls} /></Field>
             <Field label={t("bankRef")}><input name="bankRef" className={inputCls} /></Field>
-          </Grid>
+          </Grid></More>
           <p className="text-xs text-navy/70">{u("whtNote")}</p>
           {order.currency !== "CNY" && <div className="mt-2"><FxInput collapsed name="fxRate" reasonName="fxReason" boc={rcBoc} threshold={FX_MD_THRESHOLD} cls={inputCls} labels={{ rate: u("fxRateIn"), reason: u("fxWhy"), boc: u("fxBocName"), diff: u("fxDiff"), needsMd: u("fxNeedsMd"), edit: u("fxEditRate"), noBoc: u("fxNoBoc") }} reasons={(["bank", "contract", "other"] as const).map((k) => ({ value: u(`fxWhy_${k}`), label: u(`fxWhy_${k}`) }))} /></div>}
           <p className="mt-2 text-sm font-semibold text-navy">{u("rcSlipAbove")}</p>

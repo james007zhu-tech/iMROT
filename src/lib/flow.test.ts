@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SEED, lateness, median, passedSteps, playbookFor, position, relearn } from "./flow";
+import { KA_PRESET, SEED, editSteps, lateness, median, passedSteps, playbookFor, position, presetFor, relearn, strip } from "./flow";
 
 const d = (s: string) => new Date(`${s}T09:00:00+07:00`);
 
@@ -57,5 +57,49 @@ describe("调度: chasing and learning", () => {
     expect(next.find((s) => s.key === "quote")!.n).toBeUndefined(); // two orders teach nothing yet
     expect(next.find((s) => s.key === "customerPo")).toMatchObject({ days: 7, n: 3 }); // same as before: counted, not changed
     expect(median([5, 1, 3, 2])).toBe(2.5);
+  });
+});
+
+describe("按客户定流程: a KA's own flow", () => {
+  const d = (n: number) => new Date(Date.UTC(2026, 11, n));
+  it("the preset takes the days the standard flow has learned for the steps they share", () => {
+    const std = SEED.PARTNER_REPAIR.map((s) => (s.key === "partnerRepair" ? { ...s, days: 9, n: 12 } : s));
+    const own = presetFor("PARTNER_REPAIR", std)!;
+    expect(own.find((s) => s.key === "partnerRepair")!.days).toBe(9);
+    expect(own.find((s) => s.key === "partnerRepair")!.n).toBeUndefined();
+    expect(own.some((s) => s.key === "retest")).toBe(false); // our own retest is not a step of the KA flow
+    expect(own[0].key).toBe("inquiry");
+    expect(presetFor("GENERIC", SEED.GENERIC)).toBeNull();
+  });
+  it("a planned step is shown but never due; the supplier's line is its own row", () => {
+    const steps = KA_PRESET.PARTNER_REPAIR!;
+    const facts = { start: d(1), inquired: d(1), received: d(2), handover: d(3), partnerQuoted: d(5), quoted: d(6), customerPo: d(8), pothOk: d(8), returned: d(15), delivered: d(16), accepted: d(16), invoiced: d(17), paid: d(20), supplierInvoiced: d(18), supplierPaid: d(21) };
+    expect(position(steps, facts, d(22))).toBeNull(); // 回访 and the partner's report are planned: they do not hold the order open
+    const s = strip(steps, facts, d(22));
+    expect(s.find((x) => x.key === "followUp")!.state).toBe("soon");
+    expect(s.filter((x) => x.lane === "S").map((x) => x.key)).toEqual(["partnerReport", "supplierInvoice", "paySupplier"]);
+    expect(s.filter((x) => !x.lane).length).toBe(13);
+  });
+  it("the strip says where the order stands, and leaves out steps that do not exist for it", () => {
+    const steps = KA_PRESET.TRADE!;
+    const held = strip(steps, { start: d(1), inquired: d(1) }, d(2)); // goods we hold: no purchase on the order
+    expect(held.map((x) => x.key)).toEqual(["inquiry", "quote", "customerPo", "deliver", "invoice", "collect"]);
+    expect(held.find((x) => x.state === "now")!.key).toBe("quote");
+    const bought = strip(steps, { start: d(1), inquired: d(1), sourced: d(1), supplierQuoted: d(2), quoted: d(3), customerPo: d(5) }, d(6));
+    expect(bought.find((x) => x.state === "now")!.key).toBe("pothTrade");
+    expect(bought.find((x) => x.key === "tracking")!.state).toBe("soon");
+    expect(bought.filter((x) => x.lane === "S").map((x) => x.key)).toEqual(["payPartsSupplier"]);
+  });
+  it("the MD switches a step off or changes its days; a gate stays on", () => {
+    const { steps, changed } = editSteps(KA_PRESET.REPAIR!, [{ step: "accept", off: true }, { step: "invoice", off: true }, { step: "repair", days: 3 }, { step: "quote", days: 1 }]);
+    expect(changed).toEqual(["repair", "accept"]);
+    expect(steps.find((s) => s.key === "accept")!.off).toBe(true);
+    expect(steps.find((s) => s.key === "invoice")!.off).toBeUndefined();
+    expect(steps.find((s) => s.key === "repair")).toMatchObject({ days: 3, held: true });
+    // a step switched off is neither due nor on the strip
+    const facts = { start: d(1), inquired: d(1), received: d(2), inspected: d(3), quoted: d(4), customerPo: d(5), repaired: d(8), delivered: d(9) };
+    expect(position(steps, facts, d(10))!.step.key).toBe("invoice");
+    expect(strip(steps, facts, d(10)).some((x) => x.key === "accept")).toBe(false);
+    expect(editSteps(steps, [{ step: "accept", off: false }]).steps.find((s) => s.key === "accept")!.off).toBeUndefined();
   });
 });

@@ -13,7 +13,7 @@ import { prisma } from "@/lib/db";
 import { can, hasRole } from "@/lib/caps";
 import { orderScope } from "@/server/scope";
 import { custodyOf, type PartnerStageKind } from "@/lib/srm";
-import { PLAYBOOK_KEYS, SEED, lateness, median, passedSteps, playbookFor, position, relearn, type Change, type Facts, type Holder, type PlaybookKey, type Step } from "@/lib/flow";
+import { KA_PRESET, PLAYBOOK_KEYS, SEED, editSteps, lateness, median, passedSteps, playbookFor, position, presetFor, relearn, strip, type Change, type Facts, type Holder, type PlaybookKey, type Step, type StepEdit, type StripStep } from "@/lib/flow";
 
 const DAY = 86_400_000;
 const OPEN = ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING", "IN_PROGRESS", "ACCEPTANCE_PENDING", "ACCEPTED", "INVOICED"] as const;
@@ -23,7 +23,7 @@ const person = { select: { id: true, name: true, nameLocal: true, managerId: tru
 
 const ORDER = {
   id: true, no: true, mode: true, status: true, total: true, reportedAt: true, assigneeId: true, quoteSentAt: true, quoteConfirmedAt: true, closedAt: true,
-  customer: { select: { name: true } }, assignee: person, sales: person, createdBy: person,
+  customerId: true, customer: { select: { name: true, portalWithId: true } }, assignee: person, sales: person, createdBy: person,
   acceptance: { select: { acceptedAt: true } },
   inspections: { where: { draft: false }, select: { inspectedAt: true } },
   repairJobs: { select: { finishedAt: true } },
@@ -31,8 +31,8 @@ const ORDER = {
   taxInvoices: { where: { voidedAt: null }, select: { issuedAt: true } },
   invoices: { where: { cancelledAt: null }, select: { issuedAt: true, paidAt: true } },
   documents: { where: { type: "ER", voidedAt: null }, select: { issuedAt: true } },
-  inquiries: { where: { kind: "SUBCONTRACT" }, select: { handover: true, supplierId: true, quotes: { select: { createdAt: true, supplier: { select: { name: true } } } } } },
-  purchaseOrders: { where: { kind: "SUBCONTRACT", status: { not: "CANCELLED" } }, select: { orderedAt: true, closedAt: true, supplier: { select: { name: true } }, milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true, at: true } } } },
+  inquiries: { select: { kind: true, createdAt: true, handover: true, supplierId: true, quotes: { select: { createdAt: true, supplier: { select: { name: true } } } } } },
+  purchaseOrders: { where: { status: { not: "CANCELLED" } }, select: { kind: true, status: true, orderedAt: true, approvedAt: true, closedAt: true, shipment: true, supplier: { select: { name: true } }, milestones: { orderBy: { at: "asc" }, select: { assetId: true, stage: true, at: true } }, invoices: { where: { accrued: false }, select: { createdAt: true, paidAt: true } } } },
   assets: { select: { assetId: true } },
 } satisfies Prisma.ServiceOrderSelect;
 type Order = Prisma.ServiceOrderGetPayload<{ select: typeof ORDER }>;
@@ -54,7 +54,13 @@ async function statusTimes(ids: string[]): Promise<Map<string, Record<string, Da
 }
 
 /** What the documents of one order prove, each with its date. */
-export function factsOf(o: Order, st: Record<string, Date> = {}): Facts {
+export function factsOf(o0: Order, st: Record<string, Date> = {}): Facts {
+  // the partner's side (合作维修) and the bought goods (备件、贸易) are two different roads: each fact reads its own
+  const o = { ...o0, inquiries: o0.inquiries.filter((q) => q.kind === "SUBCONTRACT"), purchaseOrders: o0.purchaseOrders.filter((p) => p.kind === "SUBCONTRACT") };
+  const buyQ = o0.inquiries.filter((q) => q.kind === "PARTS"), buyP = o0.purchaseOrders.filter((p) => p.kind === "PARTS");
+  const okAt = (p: (typeof o0.purchaseOrders)[number]) => p.approvedAt ?? (p.status === "DRAFT" ? null : p.orderedAt);
+  const sent = buyP.map((p) => (p.shipment as { shippedAt?: string } | null)?.shippedAt).filter(Boolean).map((x) => new Date(`${x}T00:00:00Z`)).filter((d) => !Number.isNaN(d.getTime()));
+  const billed = (ps: typeof o0.purchaseOrders) => ps.length > 0 && ps.every((p) => p.invoices.length > 0);
   const hand = o.inquiries.map((q) => (q.handover as { at?: string } | null)?.at).filter(Boolean).map((s) => new Date(s as string)).filter((d) => !Number.isNaN(d.getTime()));
   const ms = o.purchaseOrders.flatMap((p) => p.milestones);
   const custody = o.assets.map((a) => custodyOf(ms.filter((m) => m.assetId === a.assetId).map((m) => m.stage as PartnerStageKind)));
@@ -79,6 +85,15 @@ export function factsOf(o: Order, st: Record<string, Date> = {}): Facts {
     invoiced: min(o.taxInvoices.map((t) => t.issuedAt)) ?? min(o.invoices.map((i) => i.issuedAt)),
     paid: o.invoices.length && o.invoices.every((i) => i.paidAt) ? max(o.invoices.map((i) => i.paidAt)) : null,
     supplierPaid: o.purchaseOrders.length && o.purchaseOrders.every((p) => p.closedAt) ? max(o.purchaseOrders.map((p) => p.closedAt)) : null,
+    // 按客户定流程 (2026-12-30): what the steps of a customer's own flow read
+    inquired: o.reportedAt,
+    pothOk: min(o.purchaseOrders.map(okAt)),
+    supplierInvoiced: billed(o.purchaseOrders) ? max(o.purchaseOrders.flatMap((p) => p.invoices.map((i) => i.createdAt))) : null,
+    sourced: min([...buyQ.map((q) => q.createdAt), ...buyP.map((p) => p.orderedAt)]),
+    supplierQuoted: min(buyQ.flatMap((q) => q.quotes.map((x) => x.createdAt))),
+    partsPo: min(buyP.map(okAt)),
+    shipped: min(sent),
+    suppliersPaid: billed(buyP) && buyP.every((p) => p.invoices.every((i) => i.paidAt)) ? max(buyP.flatMap((p) => p.invoices.map((i) => i.paidAt))) : null,
   };
 }
 
@@ -89,19 +104,136 @@ const asRow = (p: { id: string; key: string; version: number; steps: unknown; ch
 
 /** The playbooks that stand now, by key. The first call writes version 1 of each from the seed. */
 export async function playbooks(): Promise<Record<PlaybookKey, PlaybookRow>> {
-  let rows = await prisma.playbook.findMany({ where: { active: true } });
+  let rows = await prisma.playbook.findMany({ where: { active: true, scope: "" } });
   const missing = PLAYBOOK_KEYS.filter((k) => !rows.some((r) => r.key === k));
   if (missing.length) {
     await prisma.playbook.createMany({ data: missing.map((k) => ({ key: k, version: 1, steps: SEED[k] as unknown as Prisma.InputJsonValue, by: "SEED" })), skipDuplicates: true });
-    rows = await prisma.playbook.findMany({ where: { active: true } });
+    rows = await prisma.playbook.findMany({ where: { active: true, scope: "" } });
   }
   return Object.fromEntries(PLAYBOOK_KEYS.map((k) => [k, asRow(rows.filter((r) => r.key === k).sort((a, b) => b.version - a.version)[0])])) as Record<PlaybookKey, PlaybookRow>;
+}
+
+// ───────────── 按客户定流程 (朱总 2026-12-29) ─────────────
+// A KA runs on its own flows — one per business mode, written per customer, the MD's to change. The companies its
+// accounts act for (`Customer.portalWithId`) run on them too. Everyone else runs on the standard playbook of the mode.
+// The days of a customer's flow are the MD's: the system learns only the standard ones.
+
+export type OwnBooks = Map<string, Partial<Record<PlaybookKey, PlaybookRow>>>;
+/** Every customer's own flows that stand now, by the customer's id. */
+export async function ownBooks(): Promise<OwnBooks> {
+  const rows = await prisma.playbook.findMany({ where: { active: true, NOT: { scope: "" } } });
+  const out: OwnBooks = new Map();
+  for (const r of rows.sort((a, b) => a.version - b.version)) { const m = out.get(r.scope) ?? {}; m[r.key as PlaybookKey] = asRow(r); out.set(r.scope, m); }
+  return out;
+}
+export interface Books { std: Record<PlaybookKey, PlaybookRow>; own: OwnBooks }
+export const allBooks = async (): Promise<Books> => { const [std, own] = await Promise.all([playbooks(), ownBooks()]); return { std, own }; };
+/** The flow an order of this customer and mode runs on: the customer's own, else that of the customer whose accounts act for it, else the standard. */
+export function bookFor(b: Books, c: { id: string; portalWithId?: string | null }, mode: string | null | undefined): { book: PlaybookRow; key: PlaybookKey; scope: string } {
+  const key = playbookFor(mode);
+  for (const id of [c.id, c.portalWithId]) { const book = id ? b.own.get(id)?.[key] : undefined; if (book && id) return { book, key, scope: id }; }
+  return { book: b.std[key], key, scope: "" };
+}
+
+/** Does this customer run on its own flows (its own, or those of the customer whose accounts act for it)? A form shows a KA's own fields openly, and folds them for everyone else. */
+export async function onOwnFlows(customerId: string | null | undefined): Promise<boolean> {
+  if (!customerId) return false;
+  const c = await prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, portalWithId: true } });
+  if (!c) return false;
+  return (await prisma.playbook.count({ where: { active: true, scope: { in: [c.id, ...(c.portalWithId ? [c.portalWithId] : [])] } } })) > 0;
+}
+
+const mdOnly = async (actorCode: string) => { const actor = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } }); if (!hasRole(actor, "MD")) throw new Error("FORBIDDEN"); return actor; };
+
+export interface CustomerFlows {
+  /** "own" = this customer has its own flows · "kin" = it runs on those of the customer whose accounts act for it · "standard" */
+  from: "own" | "kin" | "standard";
+  holder: { code: string; name: string } | null;
+  /** the modes a customer's own flow exists for, each with the flow that stands (null = the standard of that mode applies) */
+  flows: { key: PlaybookKey; book: PlaybookRow | null; standard: PlaybookRow }[];
+  /** the companies that run on this customer's flows */
+  kin: { code: string; name: string }[];
+}
+/** What a customer's page shows of its flows. */
+export async function customerFlows(customerId: string): Promise<CustomerFlows> {
+  const [c, b] = await Promise.all([
+    prisma.customer.findUniqueOrThrow({ where: { id: customerId }, select: { id: true, portalWith: { select: { id: true, code: true, name: true } }, portalMembers: { orderBy: { code: "asc" }, select: { code: true, name: true } } } }),
+    allBooks(),
+  ]);
+  const own = b.own.get(c.id), kin = c.portalWith ? b.own.get(c.portalWith.id) : undefined;
+  const keys = PLAYBOOK_KEYS.filter((k) => KA_PRESET[k]);
+  return {
+    from: own ? "own" : kin ? "kin" : "standard", holder: !own && kin && c.portalWith ? { code: c.portalWith.code, name: c.portalWith.name } : null,
+    flows: keys.map((key) => ({ key, book: own?.[key] ?? kin?.[key] ?? null, standard: b.std[key] })),
+    kin: own ? c.portalMembers : [],
+  };
+}
+
+/** The MD gives a customer its own flows: one per mode from the KA preset (PRD「按客户定流程」), version 1. Flows it already has are left as they are. */
+export async function openCustomerFlows(customerId: string, actorCode: string): Promise<PlaybookKey[]> {
+  const actor = await mdOnly(actorCode);
+  const [c, b] = await Promise.all([prisma.customer.findUniqueOrThrow({ where: { id: customerId }, select: { id: true, code: true } }), allBooks()]);
+  const has = b.own.get(c.id) ?? {}, made: PlaybookKey[] = [];
+  for (const key of PLAYBOOK_KEYS) {
+    const steps = has[key] ? null : presetFor(key, b.std[key].steps);
+    if (!steps) continue;
+    const last = await prisma.playbook.findFirst({ where: { scope: c.id, key }, orderBy: { version: "desc" }, select: { version: true } });
+    await prisma.playbook.create({ data: { scope: c.id, key, version: (last?.version ?? 0) + 1, steps: steps as unknown as Prisma.InputJsonValue, by: actor.code } });
+    made.push(key);
+  }
+  if (made.length) await prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_FLOW_OPENED", target: c.code, detail: { keys: made } } });
+  forgetFlow();
+  return made;
+}
+
+/** The MD changes one flow of a customer — a step on or off, its usual days. A new version; the one before is kept. */
+export async function saveCustomerFlow(customerId: string, key: string, edits: StepEdit[], actorCode: string): Promise<{ version: number; changed: string[] }> {
+  const actor = await mdOnly(actorCode);
+  const c = await prisma.customer.findUniqueOrThrow({ where: { id: customerId }, select: { id: true, code: true } });
+  const cur = await prisma.playbook.findFirst({ where: { scope: c.id, key, active: true }, orderBy: { version: "desc" } });
+  if (!cur) throw new Error("NOT_FOUND");
+  const { steps, changed } = editSteps(cur.steps as unknown as Step[], edits);
+  if (!changed.length) return { version: cur.version, changed };
+  const last = await prisma.playbook.findFirst({ where: { scope: c.id, key }, orderBy: { version: "desc" }, select: { version: true } });
+  const version = (last?.version ?? cur.version) + 1;
+  await prisma.$transaction([
+    prisma.playbook.updateMany({ where: { scope: c.id, key, active: true }, data: { active: false } }),
+    prisma.playbook.create({ data: { scope: c.id, key, version, steps: steps as unknown as Prisma.InputJsonValue, changes: changed.map((step) => ({ step })) as unknown as Prisma.InputJsonValue, by: actor.code } }),
+    prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_FLOW_CHANGED", target: c.code, detail: { key, from: cur.version, to: version, changed } } }),
+  ]);
+  forgetFlow();
+  return { version, changed };
+}
+
+/** The MD puts a customer back on the standard flows. Its own versions are kept, switched off. */
+export async function closeCustomerFlows(customerId: string, actorCode: string): Promise<number> {
+  const actor = await mdOnly(actorCode);
+  const c = await prisma.customer.findUniqueOrThrow({ where: { id: customerId }, select: { id: true, code: true } });
+  const { count } = await prisma.playbook.updateMany({ where: { scope: c.id, active: true }, data: { active: false } });
+  if (count) await prisma.auditLog.create({ data: { actorId: actor.id, action: "CUSTOMER_FLOW_CLOSED", target: c.code, detail: { count } } });
+  forgetFlow();
+  return count;
+}
+
+export interface OrderFlow { key: PlaybookKey; from: "own" | "kin" | "standard"; holder: string | null; version: number; main: StripStep[]; side: StripStep[] }
+/** The flow of one order, step by step, as its strip shows it — the customer's own road when it has one. */
+export async function orderFlow(no: string, now = new Date()): Promise<OrderFlow | null> {
+  const o = await prisma.serviceOrder.findUnique({ where: { no }, select: ORDER });
+  if (!o) return null;
+  const [b, st] = await Promise.all([allBooks(), statusTimes([o.id])]);
+  const { book, key, scope } = bookFor(b, { id: o.customerId, portalWithId: o.customer.portalWithId }, o.mode);
+  const steps = strip(book.steps, factsOf(o, st.get(o.id)), now);
+  const holder = scope && scope !== o.customerId ? (await prisma.customer.findUnique({ where: { id: scope }, select: { name: true } }))?.name ?? null : null;
+  return { key, from: !scope ? "standard" : scope === o.customerId ? "own" : "kin", holder, version: book.version, main: steps.filter((x) => !x.lane), side: steps.filter((x) => x.lane) };
 }
 
 // ───────────── where every order stands ─────────────
 
 export interface FlowRow {
-  no: string; customer: string; mode: string; playbook: PlaybookKey; step: string; cat: Step["cat"]; holder: Holder;
+  no: string; customer: string; mode: string; playbook: PlaybookKey;
+  /** whose flow the order runs on: "" = the standard of its mode, else the customer's id; and its version */
+  scope: string; version: number;
+  step: string; cat: Step["cat"]; holder: Holder;
   /** who it waits for, as shown: one of ours, or the supplier / customer outside */
   holderName: string;
   /** who of ours has to move it or chase it */
@@ -112,7 +244,8 @@ export interface FlowRow {
 }
 
 const PAGE: Record<string, string> = { receive: "receive", handover: "partner", partnerQuote: "partner", poth: "partner", partnerRepair: "partner", retest: "partner", quote: "quote", customerPo: "confirm", assign: "assign", inspect: "inspect", repair: "repair", maintain: "maintain", deliver: "deliver", accept: "accept", invoice: "invoice", collect: "payment" };
-export const flowHref = (no: string, step: string) => (step === "paySupplier" ? "/finance/payables" : PAGE[step] ? `/service-orders/${no}/${PAGE[step]}` : `/service-orders/${no}`);
+const ELSEWHERE: Record<string, string> = { paySupplier: "/finance/payables", payPartsSupplier: "/finance/payables", supplierInvoice: "/finance/payables", supplierQuote: "/purchasing/inquiries", pothTrade: "/purchasing/orders", ship: "/purchasing/orders", tracking: "/purchasing/orders" };
+export const flowHref = (no: string, step: string) => (ELSEWHERE[step] ? ELSEWHERE[step] : PAGE[step] ? `/service-orders/${no}/${PAGE[step]}` : `/service-orders/${no}`);
 
 type Staff = { id: string; name: string; nameLocal: string | null; managerId: string | null; role: string; extraRoles: string[] };
 const nameOf = (p: { name: string; nameLocal: string | null } | null | undefined) => (p ? p.nameLocal || p.name : "");
@@ -129,16 +262,18 @@ function owner(o: Order, h: Holder | "L2C", staff: Staff[]): { id: string | null
   return got ?? byRole("MD") ?? { id: null, name: "", leadId: null };
 }
 
-function rowOf(o: Order, st: Record<string, Date> | undefined, books: Record<PlaybookKey, PlaybookRow>, staff: Staff[], now: Date): FlowRow | null {
-  const key = playbookFor(o.mode), steps = books[key].steps;
+function rowOf(o: Order, st: Record<string, Date> | undefined, books: Books, staff: Staff[], now: Date): FlowRow | null {
+  const { book, key, scope } = bookFor(books, { id: o.customerId, portalWithId: o.customer.portalWithId }, o.mode), steps = book.steps;
   const pos = position(steps, factsOf(o, st), now);
   if (!pos) return null;
   // 开票、收款 belong to L2C, whatever an older playbook version still says (FINANCE): the order's Sales person owns them
   const l2c = pos.step.key === "invoice" || pos.step.key === "collect";
   const s0 = pos.step, mine = owner(o, l2c ? "L2C" : s0.chaser ?? s0.holder, staff);
   const s = l2c ? { ...s0, ...(s0.key === "invoice" ? { holder: "SALES" as Holder } : { chaser: "SALES" as Holder }) } : s0;
-  const outside = s.holder === "SUPPLIER" ? o.purchaseOrders[0]?.supplier.name ?? o.inquiries.flatMap((q) => q.quotes)[0]?.supplier.name ?? (o.inquiries[0]?.handover as { supplierName?: string } | null)?.supplierName ?? "" : s.holder === "CUSTOMER" ? o.customer.name : "";
-  return { no: o.no, customer: o.customer.name, mode: o.mode, playbook: key, step: s.key, cat: s.cat, holder: s.holder, holderName: outside || mine.name, ownerId: mine.id, ownerName: mine.name, leadId: mine.leadId,
+  // the supplier a step waits for: the partner on a partner repair, the goods' supplier on a purchase
+  const kind = o.mode === "PARTNER_REPAIR" ? "SUBCONTRACT" : "PARTS", pos0 = o.purchaseOrders.filter((x) => x.kind === kind), qs = o.inquiries.filter((x) => x.kind === kind);
+  const outside = s.holder === "SUPPLIER" ? pos0[0]?.supplier.name ?? qs.flatMap((q) => q.quotes)[0]?.supplier.name ?? (qs[0]?.handover as { supplierName?: string } | null)?.supplierName ?? "" : s.holder === "CUSTOMER" ? o.customer.name : "";
+  return { no: o.no, customer: o.customer.name, mode: o.mode, playbook: key, scope, version: book.version, step: s.key, cat: s.cat, holder: s.holder, holderName: outside || mine.name, ownerId: mine.id, ownerName: mine.name, leadId: mine.leadId,
     since: pos.since, daysIn: pos.daysIn, usual: s.days, n: s.n, late: s.holder === "SYSTEM" ? 0 : lateness(pos.daysIn, s.days), href: flowHref(o.no, s.key), total: Number(o.total ?? 0) };
 }
 
@@ -151,7 +286,7 @@ let kept: { at: number; rows: Promise<FlowRow[]> } | null = null;
 async function allRows(now = new Date()): Promise<FlowRow[]> {
   if (kept && Date.now() - kept.at < 60_000) return kept.rows;
   const rows = (async () => {
-    const [orders, books, staff] = await Promise.all([prisma.serviceOrder.findMany({ where: { status: { in: [...OPEN] } }, select: ORDER, take: 2000 }), playbooks(), staffList()]);
+    const [orders, books, staff] = await Promise.all([prisma.serviceOrder.findMany({ where: { status: { in: [...OPEN] } }, select: ORDER, take: 2000 }), allBooks(), staffList()]);
     const st = await statusTimes(orders.map((o) => o.id));
     return orders.map((o) => rowOf(o, st.get(o.id), books, staff, now)).filter((r): r is FlowRow => !!r).sort((a, b) => b.late - a.late || b.daysIn / Math.max(b.usual, 0.5) - a.daysIn / Math.max(a.usual, 0.5));
   })();
@@ -185,7 +320,7 @@ const real = { NOT: { no: { startsWith: "TEST-" } } } satisfies Prisma.ServiceOr
 /** Write down the step each open order stands at; close the step it left with the days it took. */
 export async function syncSteps(now = new Date()): Promise<{ entered: number; left: number }> {
   const [orders, books, staff, open] = await Promise.all([
-    prisma.serviceOrder.findMany({ where: { status: { in: [...OPEN] } }, select: ORDER, take: 2000 }), playbooks(), staffList(),
+    prisma.serviceOrder.findMany({ where: { status: { in: [...OPEN] } }, select: ORDER, take: 2000 }), allBooks(), staffList(),
     prisma.flowEvent.findMany({ where: { kind: "ENTER", endedAt: null }, select: { id: true, serviceOrderId: true, step: true, at: true } }),
   ]);
   const st = await statusTimes(orders.map((o) => o.id));
@@ -197,7 +332,7 @@ export async function syncSteps(now = new Date()): Promise<{ entered: number; le
     standing.delete(o.id);
     if (was && r?.step === was.step) continue;
     if (was) { await close(was, r ? (r.since > was.at ? r.since : now) : now); left++; }
-    if (r) { await prisma.flowEvent.create({ data: { kind: "ENTER", at: r.since, serviceOrderId: o.id, playbook: r.playbook, step: r.step, holderId: r.ownerId, expectedDays: r.usual, detail: { no: o.no, version: books[r.playbook].version, holder: r.holder } } }); entered++; }
+    if (r) { await prisma.flowEvent.create({ data: { kind: "ENTER", at: r.since, serviceOrderId: o.id, playbook: r.playbook, step: r.step, holderId: r.ownerId, expectedDays: r.usual, detail: { no: o.no, version: r.version, holder: r.holder, ...(r.scope ? { scope: r.scope } : {}) } } }); entered++; }
   }
   for (const e of standing.values()) { await close(e, now); left++; } // the order is closed, declined or cancelled
   return { entered, left };
@@ -222,7 +357,7 @@ export async function learnPlaybooks(now = new Date()): Promise<{ key: PlaybookK
     }
     const version = cur.version + 1;
     await prisma.$transaction([
-      prisma.playbook.updateMany({ where: { key, active: true }, data: { active: false } }),
+      prisma.playbook.updateMany({ where: { key, scope: "", active: true }, data: { active: false } }),
       prisma.playbook.create({ data: { key, version, steps: steps as unknown as Prisma.InputJsonValue, changes: changes as unknown as Prisma.InputJsonValue, by: "SYSTEM" } }),
       prisma.flowEvent.create({ data: { kind: "LEARN", playbook: key, detail: { version, changes } as unknown as Prisma.InputJsonValue } }),
     ]);
@@ -235,7 +370,7 @@ export async function learnPlaybooks(now = new Date()): Promise<{ key: PlaybookK
 export async function takeBackPlaybook(key: string, actorCode: string) {
   const actor = await prisma.employee.findUniqueOrThrow({ where: { code: actorCode } });
   if (!hasRole(actor, "MD")) throw new Error("FORBIDDEN");
-  const all = await prisma.playbook.findMany({ where: { key }, orderBy: { version: "desc" } });
+  const all = await prisma.playbook.findMany({ where: { key, scope: "" }, orderBy: { version: "desc" } });
   const cur = all.find((p) => p.active), before = cur ? all.find((p) => p.version < cur.version) : null;
   const undone = (cur?.changes as unknown as Change[] | null) ?? [];
   if (!cur || !before || !undone.length) throw new Error("PLAYBOOK_NO_EARLIER");
@@ -243,7 +378,7 @@ export async function takeBackPlaybook(key: string, actorCode: string) {
   const version = all[0].version + 1, was = new Map((before.steps as unknown as Step[]).map((s) => [s.key, s]));
   const steps = (cur.steps as unknown as Step[]).map((s) => (undone.some((c) => c.step === s.key) ? { ...s, days: was.get(s.key)?.days ?? s.days, n: undefined, held: true } : s));
   await prisma.$transaction([
-    prisma.playbook.updateMany({ where: { key, active: true }, data: { active: false } }),
+    prisma.playbook.updateMany({ where: { key, scope: "", active: true }, data: { active: false } }),
     prisma.playbook.create({ data: { key, version, steps: steps as unknown as Prisma.InputJsonValue, changes: undone.map((c) => ({ step: c.step, from: c.to, to: c.from, n: c.n })) as unknown as Prisma.InputJsonValue, by: actor.code } }),
     prisma.auditLog.create({ data: { actorId: actor.id, action: "PLAYBOOK_TAKEN_BACK", target: key, detail: { from: cur.version, to: version } } }),
   ]);

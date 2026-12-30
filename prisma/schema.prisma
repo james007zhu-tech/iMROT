@@ -2441,6 +2441,9 @@ model RecurringPayment {
 model Playbook {
   id        String   @id @default(cuid())
   key       String /// PARTNER_REPAIR | REPAIR | MAINTENANCE | TRADE | GENERIC
+  /// 按客户定流程 (朱总 2026-12-29): "" = the standard flow of the business mode (walk-in customers); a customer's id = the
+  /// flow of that KA — its own companies (those handled by its accounts, `Customer.portalWithId`) run on it too
+  scope     String   @default("")
   version   Int
   steps     Json /// [{key, done, holder, chaser?, cat?, when?, optional?, days, n?}] — src/lib/flow.ts
   changes   Json? /// against the version before: [{step, from, to, n}]
@@ -2448,7 +2451,7 @@ model Playbook {
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
 
-  @@unique([key, version])
+  @@unique([scope, key, version])
   @@index([key, active])
 }
 

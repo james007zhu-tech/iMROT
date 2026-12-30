@@ -1,3 +1,4 @@
+import { More } from "@/components/More";
 import { assertOrderAccess } from "@/server/scope";
 import { isVideoFile } from "@/lib/work-gate";
 import { getTranslations } from "next-intl/server";
@@ -131,8 +132,6 @@ export default async function Accept({ params, searchParams }: { params: Promise
             {simple && <Field label={u("handoverWho")} required><input name="customerSignatory" required className={inputCls} /></Field>}
             <Field label={u("acceptStatus")} required><select name="status" className={inputCls}><option value="ACCEPTED">{t("accepted")}</option><option value="CONDITIONAL">{t("conditional")}</option><option value="REJECTED">{t("rejected")}</option></select></Field>
             <Field label={u("acceptDate")}><input name="acceptedAt" type="date" defaultValue={today} className={inputCls} /></Field>
-            <Field label={u("warranty")}><div className="flex gap-2"><input name="warrantyStart" type="date" defaultValue={today} className={inputCls} /><input name="warrantyTerms" placeholder={u("warrantyTermsPh")} className={inputCls} /></div></Field>
-            <Field label={u("punchListOwner")}><input name="punchList" className={inputCls} /></Field>
             <Field label={u("customerRep")} required={!simple}><select name="contactId" defaultValue={contacts.length === 1 ? contacts[0].id : ""} className={inputCls}><option value="">—</option>{contacts.map((c) => <option key={c.id} value={c.id}>{staffContact(c)}{c.title ? ` · ${c.title}` : ""}</option>)}</select></Field>
             {!simple && <Field label={u("acceptSignature")}>
               <div className="flex flex-wrap items-center gap-2">
@@ -140,8 +139,13 @@ export default async function Accept({ params, searchParams }: { params: Promise
                 <input name="signaturePhoto" type="file" accept="image/*,application/pdf" className={inputCls} />
               </div>
             </Field>}
-            <Field label={u("dcitRep")}><input name="dcitSignatory" defaultValue={me.name} className={inputCls} /></Field>
           </Grid>
+          {/* 表单清理 (2026-12-30): the warranty starts on the day of acceptance and our signatory is whoever writes this — both filled by the system; what is left open and other warranty terms are the exception. Folded, one tap away. */}
+          <More label={u("moreFields", { n: 3 })} className="mt-3 xl:mt-2"><Grid>
+            <Field label={u("warranty")}><div className="flex gap-2"><input name="warrantyStart" type="date" defaultValue={today} className={inputCls} /><input name="warrantyTerms" placeholder={u("warrantyTermsPh")} className={inputCls} /></div></Field>
+            <Field label={u("punchListOwner")}><input name="punchList" className={inputCls} /></Field>
+            <Field label={u("dcitRep")}><input name="dcitSignatory" defaultValue={me.name} className={inputCls} /></Field>
+          </Grid></More>
           <p className="text-xs text-navy/70">{u("acceptRuleNote")}</p>
           {/* 一页看完: the four locks are one line on a desk screen; the tick stands with them */}
           <div className="rounded-lg border border-alert bg-alert/10 px-3 py-2 text-sm">

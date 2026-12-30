@@ -18,10 +18,10 @@ export function inspectionGaps(i: Insp): { key: GapKey; detail?: string }[] {
   if (blank(i.probableCause)) gaps.push({ key: "gap_cause" });
   if (blank(i.recommendation)) gaps.push({ key: "gap_recommendation" });
   else if (!AUTHORISATION.test(i.recommendation!)) gaps.push({ key: "gap_authorization" });
+  // 表单清理 (2026-12-30): the form no longer asks for the instruments (off it since 12-28) and folds the test table — a
+  // list that keeps asking for what the form does not show is noise. A test that WAS measured still wants its record.
   const measured = (i.tests ?? []).filter((t) => !blank(t.result));
-  if (!measured.length) gaps.push({ key: "gap_tests" });
   const noEvidence = measured.filter((t) => blank(t.recordId)).map((t) => t.test);
   if (noEvidence.length) gaps.push({ key: "gap_evidence", detail: noEvidence.join("、") });
-  if (blank(i.instruments)) gaps.push({ key: "gap_instruments" });
   return gaps;
 }

@@ -25,6 +25,7 @@ import { issueMonthlyStatement } from "@/server/to";
 import { guarded } from "@/lib/action-result";
 import { maskEmail, maskLogin, maskName, maskPhone } from "@/lib/mask";
 import { Flash } from "@/components/Flash";
+import { CustomerFlowCard } from "@/components/CustomerFlowCard";
 import { businessClosureOn } from "@/lib/closure";
 import { AssetStatusBadge, OrderStatusBadge } from "@/components/StatusBadge";
 import { Card, Field, Grid, PageHeader, Table, Tag, Value, btnGhost, inputCls, btnBlue } from "@/components/ui";
@@ -232,6 +233,7 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           <button className={btnBlue}>{t("save")}</button><span className="text-xs text-navy/70">{u("separateAcceptanceHint")}</span>
         </form>
       </Card> : null}
+      <CustomerFlowCard customerId={c.id} code={c.code} md={hasRole(me0, "MD")} />
       <Card title={u("company")}>
         <Grid>
           {mayEdit ? <>
