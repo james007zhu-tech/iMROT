@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { Card, Field, Grid, inputCls } from "@/components/ui";
 import { CANDIDATE_CAREER_ROWS } from "@/lib/talent-form";
+import { TableAlign } from "@/components/TableAlign";
 
 type Row = { fromYm?: string; toYm?: string; company?: string; title?: string; summary?: string };
 export interface CandidateValues { name?: string; nameLocal?: string | null; nationality?: string | null; phone?: string | null; email?: string | null; lineId?: string | null; position?: string; source?: string | null; rating?: number | null; education?: string | null;
@@ -41,6 +42,7 @@ export async function CandidateFormFields({ v = {}, owners }: { v?: CandidateVal
       <Card title={t("careers")}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-sm">
+            <TableAlign />
             <thead><tr className="text-left text-xs text-navy/60"><th className="w-24 whitespace-nowrap py-1 pr-2 font-normal">{t("from")}</th><th className="w-24 whitespace-nowrap py-1 pr-2 font-normal">{t("until")}</th><th className="whitespace-nowrap py-1 pr-2 font-normal">{t("company")}</th><th className="whitespace-nowrap py-1 pr-2 font-normal">{t("jobTitle")}</th><th className="whitespace-nowrap py-1 font-normal">{t("duties")}</th></tr></thead>
             <tbody>{rows.map((r, i) => (
               <tr key={i}>

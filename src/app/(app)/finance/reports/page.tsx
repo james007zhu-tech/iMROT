@@ -9,6 +9,7 @@ import { AGE_KEYS, financeReport, type MonthRow, cashJournal, guessAccount, pres
 import { dictMap } from "@/server/dict";
 import { Card, PageHeader, Tag } from "@/components/ui";
 import { hasRole } from "@/lib/caps";
+import { TableAlign } from "@/components/TableAlign";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         <div className="mb-2 flex gap-4 text-xs text-navy/70"><span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-blue" />{t("rep_revenue")}</span><span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-navy/35" />{t("repCosts")}</span></div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-right text-[13px]">
+            <TableAlign />
             <thead><tr className="border-b text-xs text-navy/70"><th className="py-1 text-left">{t("month")}</th>{cols.map((c) => <th key={c} className="px-1.5 py-1 font-semibold">{t(`rep_${c}`)}</th>)}</tr></thead>
             <tbody>
               {r.months.map((m) => <tr key={m.month} className="border-b border-navy/10"><td className="whitespace-nowrap py-1 text-left font-mono">{m.month}</td>{cols.map((c) => <td key={c} className={`px-1.5 py-1 tabular-nums ${c === "result" ? "font-semibold" : ""} ${(c === "result" || c === "vatNet") && (m[c] as number) < 0 ? "text-alert-ink" : ""}`}>{(m[c] as number) === 0 ? "—" : <Link href={det(c, monthSpan(m.month))} className={num}>{money(m[c] as number)}</Link>}</td>)}</tr>)}
@@ -111,7 +113,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         {([["ar", t("repAr"), r.ar, r.arRows.map((x) => ({ ...x, name: x.customer, href: `/api/documents/${x.no}/render?format=pdf&inline=1`, c2: x.credit, c3: x.received })), r.arTotal, t("repCredit"), t("repReceived")], ["ap", t("repAp"), r.ap, r.apRows.map((x) => ({ ...x, name: x.supplier, href: `/purchasing/orders/${x.po}#si-${encodeURIComponent(x.no)}`, c2: x.wht, c3: x.paid })), r.apTotal, t("repWht"), t("repPaid")]] as const).map(([key, title, a, rows, tot, h2, h3]) => <Card key={key} title={<span id={key} className="flex scroll-mt-20 items-center justify-between gap-2">{title} · {m2(tot)}{xl(key)}</span>}>
           <div className="space-y-1.5">{AGE_KEYS.map((k) => { const mine = rows.filter((x) => x.bucket === k); return <details key={k} className={`rounded-lg border ${k !== "notDue" && a[k] > 0 ? "border-[#E6A23C] bg-[#FFF4E5]" : "bg-white"}`}>
             <summary className="flex cursor-pointer items-baseline justify-between px-3 py-1.5 text-[13px]"><span>{t(`age_${k}`)} <span className="text-navy/60">({mine.length})</span></span><b className="tabular-nums">{m2(a[k])}</b></summary>
-            {mine.length > 0 && <div className="overflow-x-auto border-t bg-white px-2"><table className="w-full min-w-[520px] text-xs"><thead><tr className="text-navy/70"><th className="py-1 text-left">{t("repDocNo")}</th><th className="text-left">{t("repDue")}</th><th className="text-right">{t("repOriginal")}</th><th className="text-right">{h2}</th><th className="text-right">{h3}</th><th className="text-right">{t("repOpen")}</th></tr></thead><tbody>
+            {mine.length > 0 && <div className="overflow-x-auto border-t bg-white px-2"><table className="w-full min-w-[520px] text-xs"><TableAlign /><thead><tr className="text-navy/70"><th className="py-1 text-left">{t("repDocNo")}</th><th className="text-left">{t("repDue")}</th><th className="text-right">{t("repOriginal")}</th><th className="text-right">{h2}</th><th className="text-right">{h3}</th><th className="text-right">{t("repOpen")}</th></tr></thead><tbody>
               {mine.map((x) => <tr key={x.no} className="border-t border-navy/10"><td className="py-1">{x.href.startsWith("/api/") ? <a href={x.href} target="_blank" rel="noreferrer" className="font-mono text-blue hover:underline">{x.no}</a> : <Link href={x.href} className="font-mono text-blue hover:underline">{x.no}</Link>}<span className="block text-navy/60">{x.name}</span></td><td className="whitespace-nowrap font-mono">{localIso(x.due)?.slice(0, 10)}</td><td className="text-right tabular-nums">{m2(x.original)}</td><td className="text-right tabular-nums">{x.c2 ? m2(x.c2) : ""}</td><td className="text-right tabular-nums">{x.c3 ? m2(x.c3) : ""}</td><td className="text-right font-semibold tabular-nums">{m2(x.open)}</td></tr>)}
             </tbody></table></div>}
           </details>; })}</div>

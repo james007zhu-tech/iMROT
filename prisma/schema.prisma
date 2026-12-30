@@ -1011,6 +1011,10 @@ model ServiceOrder {
   /// goes back on the customer's signature on the repair report at pick-up: no DNTH and no separate acceptance sheet.
   /// An order confirmed with the customer's PO stays on the full route (DNTH + acceptance), as 中策 needs it.
   simpleFlow         Boolean            @default(false)
+  /// PO 留痕 (朱总 2026-12-30): the customer's PO put on file — when it arrived and the delivery date it asks for — whether or
+  /// not the order may start yet. Recording a PO never starts the work and passes no gate (src/server/po-record.ts).
+  poReceivedAt       DateTime?
+  poDueOn            DateTime?
   poStaleAt          DateTime? /// the quote changed after the customer's PO was confirmed: the PO is confirmed again before anything is delivered (需求清单 v3 P0-07)
   poLines            Json? /// the customer PO, line by line: [{lineNo, description, qty, unit, isService}] — delivery notes are checked against it
   requestLines       Json? /// 贸易 (no ATH): the customer's inquiry, [{sku?, description, qty, unit, neededBy?, hsCode?, origin?}] — the quote starts from it, shortages raise a PRTH

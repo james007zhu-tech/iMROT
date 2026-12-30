@@ -18,6 +18,7 @@ const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 
  * has typed the bank balance of the 1st. `?v=first` shows the plan as it stood when the month began.
  */
 import { NavTitle } from "@/components/NavTitle";
+import { TableAlign } from "@/components/TableAlign";
 export default async function CashPlanPage({ searchParams }: { searchParams: Promise<{ month?: string; v?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
   const [t, u, me] = await Promise.all([getTranslations("common"), getTranslations("ui"), currentEmployee()]);
@@ -77,6 +78,7 @@ export default async function CashPlanPage({ searchParams }: { searchParams: Pro
 
       <div className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full min-w-[640px] text-[13px]">
+          <TableAlign />
           <thead className="border-b border-line text-left text-navy/70"><tr><th className="px-3 py-2">{u("cashDay")}</th><th>{u("cashTo")}</th><th>{u("cashWhat")}</th><th className="pr-3 text-right">{u("cashOutCol")}</th><th className="pr-3 text-right">{u("cashInCol")}</th>{opening != null && <th className="pr-3 text-right">{u("cashBalance")}</th>}</tr></thead>
           <tbody>
             {[...byDay.entries()].map(([date, ls]) => {

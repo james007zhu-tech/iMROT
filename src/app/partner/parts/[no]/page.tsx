@@ -5,6 +5,7 @@ import { currentPartner } from "@/server/auth";
 import { partsInquiry, saveShipment, submitPartsQuote } from "@/server/parts-desk";
 import { PendingButton } from "@/components/PendingButton";
 import { errorCode } from "@/lib/errors";
+import { TableAlign } from "@/components/TableAlign";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,7 @@ export default async function PartnerPartsInquiry({ params, searchParams }: { pa
       <form action={send} className="space-y-3 rounded-xl border bg-white p-4" data-parts-form>
         <input type="hidden" name="n" value={q.lines.length} />
         <div className="overflow-x-auto"><table className="w-full text-sm">
+          <TableAlign />
           <thead><tr className="border-b text-left text-navy/75"><th className="w-8 py-2">#</th><th className="py-2">{u("pq_partNo")}</th><th className="py-2">{u("pq_desc")}</th><th className="py-2 text-right">{u("pq_qty")}</th><th className="w-40 py-2 text-right">{u("pq_unitPrice", { cur })}</th>{open && <th className="w-24 py-2 text-center">{u("pq_cannot")}</th>}</tr></thead>
           <tbody>{q.lines.map((l, i) => { const p = priceOf(l.lineNo); return (
             <tr key={l.lineNo} className="border-b last:border-0 align-top"><td className="py-2 tabular-nums text-navy/60">{l.lineNo}<input type="hidden" name={`line${i}`} value={l.lineNo} /></td>

@@ -5,6 +5,7 @@ import { currentEmployee } from "@/server/auth";
 import { MAP_STATES, mayMap, type MapState } from "@/server/customer-map";
 import { deviceRows } from "@/server/customer-map-list";
 import { localIso } from "@/lib/dates";
+import { TableAlign } from "@/components/TableAlign";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default async function Devices({ searchParams }: { searchParams: Promise<
         <a href={`/dashboard/devices/export?${qs}`} className="ml-auto rounded-lg border bg-white px-3 py-2 text-sm font-semibold" data-export>{u("cmExport")}</a></div>
       <nav className="flex flex-wrap gap-1 text-sm">{MAP_STATES.map((k) => <a key={k} href={`/dashboard/devices?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(q).filter(([, v]) => v)) as Record<string, string>), state: k }).toString()}`} className={`rounded-full border px-3 py-1 ${k === state ? "border-navy bg-navy text-white" : "bg-white"}`}>{u(`cm_${k}`)}</a>)}</nav>
       <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full min-w-[900px] text-sm" data-devices>
+        <TableAlign />
         <thead><tr className="border-b text-left text-xs text-navy/70">{["ATH", u("cmColModel"), "S/N", u("cmColSite"), u("cmColHolder"), u("cmColSince"), u("cmColDays"), "ERTH", "INTH / PRTH", "QTTH", "RPTH / POTH", "DNTH", "IVTH"].map((h) => <th key={h} className="whitespace-nowrap px-2.5 py-2 font-semibold">{h}</th>)}</tr></thead>
         <tbody>{rows.map((r, i) => <tr key={`${r.assetCode}${i}`} className={`border-b border-hair ${r.late ? "bg-[#FFFAF2]" : ""}`}>
           <td className="whitespace-nowrap px-2.5 py-2">{r.assetCode.startsWith("—") ? "—" : <Link href={`/assets/${r.assetCode}`} className="font-mono text-blue hover:underline">{r.assetCode}</Link>}</td>

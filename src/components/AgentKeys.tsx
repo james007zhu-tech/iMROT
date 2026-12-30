@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { TableAlign } from "@/components/TableAlign";
 
 type Row = { code: string; name: string; role: string; position: string | null; active: boolean; key: { prefix: string; createdAt: string; lastUsedAt: string | null; useCount: number } | null };
 
@@ -53,6 +54,7 @@ export function AgentKeys({ rows, api }: { rows: Row[]; api: string }) {
       )}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
+          <TableAlign />
           <thead><tr className="border-b text-left text-navy/70"><th className="py-2 pr-3">{t("keyWho")}</th><th className="pr-3">{t("keyRole")}</th><th className="pr-3">{t("keyState")}</th><th className="pr-3">{t("keyUsed")}</th><th /></tr></thead>
           <tbody>
             {list.map((r) => (

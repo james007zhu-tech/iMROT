@@ -14,8 +14,8 @@ const assert = (c: unknown, m: string) => { if (!c) throw new Error(`SERIAL FAIL
 const err = async (f: () => Promise<unknown>) => { try { await f(); return ""; } catch (e) { return (e as Error).message; } };
 
 async function main() {
-  const md = await prisma.employee.findUniqueOrThrow({ where: { code: "ECTH26001" } });
-  const eng = await prisma.employee.findUniqueOrThrow({ where: { code: "ETH2611002" } });
+  const md = (await prisma.employee.findUnique({ where: { code: "ECTH26001" } })) ?? (await prisma.employee.findFirstOrThrow({ where: { role: "MD", active: true }, orderBy: { code: "asc" } }));
+  const eng = (await prisma.employee.findUnique({ where: { code: "ETH2611002" } })) ?? (await prisma.employee.findFirstOrThrow({ where: { role: "ENGINEER", active: true, kind: "CARBON" } }));
   const buyer = await prisma.employee.findFirst({ where: { role: "PURCHASING", active: true } });
   const stamp = Date.now().toString().slice(-7);
   const c = await prisma.$transaction(async (tx) => tx.customer.create({ data: { code: await allocateNumber(tx, { prefix: "C", createdByEmployeeCode: md.code, entityId: md.entityId }), entityId: md.entityId, name: `Probe Serial ${stamp} Co., Ltd.`, branchCode: "00000", paymentTermDays: 30 } }));
@@ -66,6 +66,14 @@ async function main() {
   const card3 = await batchProposal([{ type: "MOTOR", brand: "ABB" }, { type: "MOTOR", brand: "WEG" }], md, `这两台是 ${c.code} 的`);
   const id3 = card3.buttons.find((b) => b.label.startsWith("ONBOARD_BATCH"))!.id!;
   assert((await err(() => decideAction(id3, md.code, true, { customerId: c.id, serial_0: `DUP${stamp}`, serial_1: `dup${stamp}` }))).startsWith("BATCH_SERIAL_TWICE"), "两台填了同一个序列号：不建，请人看清");
+  console.log("硅基员工也能更正（2026-12-30）：correct_asset_serial");
+  const { callTool } = await import("../../src/server/agent-api");
+  const who = { id: md.id, code: md.code, role: md.role, name: md.name } as Parameters<typeof callTool>[0];
+  assert((await err(() => callTool(who, "correct_asset_serial", { assetCode: blind!.code, serialNumber: `AG${stamp}-1` }))) === "AGENT_MISSING_FIELD:reason", "不写原因不收");
+  const fixed = (await callTool(who, "correct_asset_serial", { assetCode: blind!.code, serialNumber: `AG${stamp}-1`, reason: "nameplate photo reads AG…-1" })) as { result: { before: string; serialNumber: string } };
+  assert(fixed.result.before === `DCiT-${blind!.code}` && fixed.result.serialNumber === `AG${stamp}-1` && (await prisma.assetEvent.count({ where: { assetId: blind!.id, type: "SERIAL_CORRECTED" } })) === 1, "改好了：回答旧号和新号，设备履历里留着两个号");
+  assert((await err(() => callTool(who, "correct_asset_serial", { assetCode: typed!.code, serialNumber: `AG${stamp}-1`, reason: "same plate" }))).startsWith("ASSET_SERIAL_EXISTS"), "别的设备已经用了这个号：不收，报出来");
+  assert((await err(() => callTool(who, "correct_asset_serial", { assetCode: "ATH00000000", serialNumber: "X1", reason: "x" }))).startsWith("ASSET_NOT_FOUND"), "看不到的设备改不了");
   console.log("SERIAL PROBE OK");
 }
 main().catch((e) => { console.error(e.message ?? e); process.exit(1); }).finally(() => prisma.$disconnect());

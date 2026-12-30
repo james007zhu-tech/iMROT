@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { TableAlign } from "@/components/TableAlign";
 
 type Row = { line: number; ok: boolean; problems: string[]; dup?: string; v?: { day: string; direction: string; account: string; currency: string; amount: number; category: string; payee?: string; detail?: string } };
 
@@ -34,6 +35,7 @@ export function LedgerImport({ example }: { example: string }) {
       {msg && <p className="rounded-lg border border-blue/40 bg-blue/5 p-2 text-sm text-navy" data-import-msg>{msg}</p>}
       {rows && (
         <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-[13px]" data-import-rows>
+          <TableAlign />
           <thead><tr className="border-b text-left text-navy/70"><th className="py-1 pr-2">#</th><th className="pr-2">{t("day")}</th><th className="pr-2">{t("direction")}</th><th className="pr-2">{t("account")}</th><th className="pr-2 text-right">{t("amount")}</th><th className="pr-2">{t("category")}</th><th className="pr-2">{t("payeeDetail")}</th><th className="pr-2">{t("importState")}</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.line} className={`border-b border-navy/10 ${r.ok ? "" : "text-navy/50"}`}>
             <td className="py-1 pr-2">{r.line}</td><td className="whitespace-nowrap pr-2">{r.v?.day}</td><td className="pr-2">{r.v?.direction === "IN" ? t("in") : t("out")}</td><td className="whitespace-nowrap pr-2">{r.v?.account}</td>

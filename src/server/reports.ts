@@ -2,6 +2,7 @@
  * Report generation: a registered document number → the DCiT Word template it belongs to → field values from the
  * event data → .docx (and .pdf when LibreOffice is installed). Nothing is typed by hand; the template layout is untouched.
  */
+import { exportFinding } from "@/lib/export-guard";
 import { branchOrHead, taxBranch } from "@/lib/tax-branch";
 import { videoNote } from "@/lib/work-gate";
 import { customerWhtRate } from "@/lib/wht";
@@ -555,6 +556,9 @@ export async function renderDocument(no: string, template?: string, opts?: Rende
   const code = template ?? tpl;
   const file = TEMPLATE_FILES[code];
   if (!file) throw new Error(`unknown template ${code}`);
+  // 对外单据 (朱总 2026-12-30): nothing internal (合作维修、外协 …) and no placeholder (TBD、待补 …) goes out on a customer's paper
+  const bad = exportFinding(code, values as Record<string, unknown>);
+  if (bad) throw new Error(`EXPORT_${bad.kind}:${no} · ${bad.field} · ${bad.word}`);
   const blank = await readFile(path.join(TEMPLATES, file));
   // 原件 + 副本 in one file (20 tax invoice, 22 receipt) are two papers, not two pages of one: no page number (朱总 2026-12-29)
   const { docx, unfilled } = fillDocx(opts?.art ? sealDocx(blank, opts.art) : blank, values, { pageNumbers: !ORIGINAL_AND_COPY.has(code) });

@@ -9,6 +9,7 @@ import { Flash } from "@/components/Flash";
 import { Card, PageHeader, btnGhost, inputCls } from "@/components/ui";
 import { ROLE_PROCESS, hasRole } from "@/lib/caps";
 import { closeAll, openAll, openState, trodden } from "@/server/open-period";
+import { TableAlign } from "@/components/TableAlign";
 
 export const dynamic = "force-dynamic";
 const BACK = "/admin/permissions";
@@ -62,6 +63,7 @@ export default async function Permissions({ searchParams }: { searchParams: Prom
       <Card title={t("permProcTitle")}>
         <p className="mb-2 text-sm text-navy/80">{t("permProcSay")}</p>
         <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
+          <TableAlign />
           <thead><tr className="text-left text-xs text-navy/60"><th className="py-1 pr-3 font-semibold">{t("permProcRole")}</th><th className="py-1 pr-3 font-semibold">{t("permProcName")}</th><th className="py-1 pr-3 font-semibold">{t("permProcHas")}</th><th className="py-1 font-semibold">{t("permProcAsk")}</th></tr></thead>
           <tbody>{ROLE_PROCESS.map((x) => <tr key={x} className="border-t border-hair align-top">
             <td className="whitespace-nowrap py-2 pr-3 font-semibold text-navy">{r(x)}</td>

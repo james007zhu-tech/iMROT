@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { matchCustomers } from "@/components/CustomerPicker";
+import { TableAlign } from "@/components/TableAlign";
 
 export type IntakeCheck = { level: "ok" | "warn" | "fail"; code: string; p?: Record<string, string | number> };
 export type IntakeButton = { label: string; id?: string; href?: string; primary?: boolean; state?: "done" | "cancelled" | "failed" | "busy"; note?: string; doneHref?: string };
@@ -51,6 +52,7 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
       {p.lines && p.lines.length > 0 && (
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-[12px]">
+            <TableAlign />
             <thead><tr className="text-left text-navy/55"><th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 font-normal">#</th><th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 font-normal">{t("col.part")}</th><th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 text-right font-normal">{t("col.qty")}</th>{p.lines.some((l) => l.price != null) && <th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 text-right font-normal">{t("col.price")}</th>}<th className="whitespace-nowrap border-b border-navy/15 py-1 font-normal">{t("col.to")}</th></tr></thead>
             <tbody>{p.lines.slice(0, 15).map((l) => (
               <tr key={l.no} className="align-top">
@@ -68,6 +70,7 @@ export function IntakeCard({ p, onDecide }: { p: IntakeProposal; onDecide: (butt
       {p.machines && p.machines.length > 0 && (
         <div className="mt-2 overflow-x-auto">
           <table className="w-full border-collapse text-[12px]">
+            <TableAlign />
             <thead><tr className="text-left text-navy/55"><th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 font-normal">#</th><th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 font-normal">{t("m.what")}</th><th className="whitespace-nowrap border-b border-navy/15 py-1 pr-2 font-normal">{t("m.serial")}</th><th className="whitespace-nowrap border-b border-navy/15 py-1 font-normal">{t("m.file")}</th></tr></thead>
             <tbody>{p.machines.map((m, i) => (
               <tr key={i} className="align-top">

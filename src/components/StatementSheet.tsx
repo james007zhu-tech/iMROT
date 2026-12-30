@@ -5,6 +5,7 @@
  */
 import type { Statement } from "@/server/partner-statement";
 import { signBy } from "@/lib/partner-statement";
+import { TableAlign } from "@/components/TableAlign";
 
 export function StatementSheet({ s, locale, t }: { s: Statement; locale: string; t: Record<string, string> }) {
   const day = (d: Date | string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(new Date(d));
@@ -23,6 +24,7 @@ export function StatementSheet({ s, locale, t }: { s: Statement; locale: string;
         <div><span className="text-navy/60">{t.signBy}</span> <b>{day(new Date(signBy(s.period).getTime() - 1))}</b></div>
       </div>
       <div className="mt-3 overflow-x-auto"><table className="w-full text-sm">
+        <TableAlign />
         <thead><tr className="border-b text-left text-xs text-navy/60"><th className="py-1 pr-2">#</th><th className="py-1 pr-2">{t.label}</th><th className="py-1 pr-2">S/N</th><th className="py-1 pr-2">{t.work}</th><th className="py-1 pr-2">POTH</th><th className="py-1 pr-2">{t.done}</th><th className="py-1 text-right">{t.amount} ({s.currency})</th></tr></thead>
         <tbody>{s.lines.map((l, i) => (
           <tr key={`${l.poNo}${l.assetCode}`} className="border-b border-hair align-top" data-row={l.assetCode}>

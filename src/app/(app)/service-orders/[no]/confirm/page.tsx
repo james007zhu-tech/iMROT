@@ -10,6 +10,7 @@ import { Card, Field, Grid, Table, inputCls } from "@/components/ui";
 import { StepPage, atts, loadOrder, num, str } from "../_shell";
 import { agreeAllowed } from "@/lib/modes";
 import { btnPrimary } from "@/components/ui";
+import { PoRecord } from "@/components/PoRecord";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,7 @@ export default async function Confirm({ params, searchParams }: { params: Promis
     const gaps = order.replacesEquipment ? await (await import("@/server/replacement")).replacementGaps(order.id) : [];
     if (order.replacesEquipment == null || gaps.length) return (
       <StepPage order={order} title={u(intl ? "step_confirmPfi" : "step_confirm")} error={error} saveLabel="">
+        <PoRecord no={no} />
         <Card title={u("rpTitle")} accent><p className="text-sm" data-rp-block>{order.replacesEquipment == null ? u("rpUnanswered") : u("rpGaps", { lines: gaps.join("、") })}</p>
           <p className="mt-3"><Link href={`/service-orders/${no}#replaced`} className={btnPrimary}>{u("rpGoFix")}</Link></p></Card>
       </StepPage>
@@ -77,6 +79,7 @@ export default async function Confirm({ params, searchParams }: { params: Promis
   }
   return (
     <StepPage order={order} title={u(intl ? "step_confirmPfi" : simple ? "step_confirmOrAgree" : "step_confirm")} error={error} kind="service" uploadTitle={u("upPoTitle")} uploadHint={u("upPoHint")} lineFields={{ description: "d", qty: "q" }} saveLabel={simple ? "" : u("confirmStart")}>
+      <PoRecord no={no} />
       {simple && <Card title={intl ? u("pfAgreeTitle", { no: pf ?? "PFTH" }) : u("agreeTitle")} accent>
         <p className="text-sm">{u(intl ? "pfAgreeSay" : order.mode === "PARTNER_REPAIR" ? "agreeSayPartner" : "agreeSay")}</p>
         <form action={agree} data-nodraft className="mt-3 space-y-3">

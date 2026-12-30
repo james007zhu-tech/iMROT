@@ -8,6 +8,7 @@ import { Flash } from "@/components/Flash";
 import { Card, PageHeader } from "@/components/ui";
 import { setReimburseAction } from "./ledger/actions";
 import { REIMBURSE } from "@/lib/ledger";
+import { TableAlign } from "@/components/TableAlign";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +82,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
         {rows.length === 0 ? <p className="text-sm text-navy/60">{t("none")}</p> : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-[13px]" data-ledger>
+              <TableAlign />
               <thead><tr className="border-b text-left text-navy/70"><th className="py-2 pr-2">{t("day")}</th><th className="pr-2">{t("account")}</th><th className="pr-2 text-right">{t("in")}</th><th className="pr-2 text-right">{t("out")}</th><th className="pr-2">{t("category")}</th><th className="pr-2">{t("payeeDetail")}</th><th className="pr-2">{t("voucher")}</th><th className="pr-2">{t("reimburse")}</th><th className="pr-2">{t("source")}</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => {

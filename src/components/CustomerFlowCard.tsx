@@ -11,6 +11,7 @@ import { guarded } from "@/lib/action-result";
 import { currentEmployee } from "@/server/auth";
 import { closeCustomerFlows, customerFlows, openCustomerFlows, saveCustomerFlow } from "@/server/flow";
 import { Card, Tag, btnBlue, btnGhost, inputCls } from "./ui";
+import { TableAlign } from "@/components/TableAlign";
 
 export async function CustomerFlowCard({ customerId, code, md }: { customerId: string; code: string; md: boolean }) {
   const [f, t] = await Promise.all([customerFlows(customerId), getTranslations("flow")]);
@@ -56,6 +57,7 @@ export async function CustomerFlowCard({ customerId, code, md }: { customerId: s
               {md && f.from === "own" ? <form action={save} data-nodraft className="mt-2">
                 <input type="hidden" name="key" value={key} />
                 <table className="w-full text-left text-xs">
+                  <TableAlign />
                   <thead><tr className="text-navy/70"><th className="w-12 py-1 font-semibold">{t("cfOn")}</th><th className="font-semibold">{t("cfStep")}</th><th className="font-semibold">{t("cfWho")}</th><th className="w-24 font-semibold">{t("cfDays")}</th></tr></thead>
                   <tbody>{steps.map((s) => (
                     <tr key={s.key} className={`border-t border-hair ${s.off ? "text-navy/50" : ""}`}>

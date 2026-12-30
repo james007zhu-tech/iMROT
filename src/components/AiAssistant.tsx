@@ -9,6 +9,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { readForm, type FormInfo } from "@/lib/form-read";
 import { useDictation } from "@/lib/dictation";
 import { IntakeCard, type IntakeProposal } from "@/components/IntakeCard";
+import { TableAlign } from "@/components/TableAlign";
 
 type Msg = { role: "user" | "assistant"; content: string; actions?: Action[]; proposals?: IntakeProposal[]; /** files sent along that no card speaks of */ unknown?: string[]; /** cards that follow from a step just done (设备进门: 建档 → ERTH → 去向) */ follow?: boolean };
 type Action = { type: "navigate" | "fill_form" | "dashboard" | "confirm" | "done"; href?: string; fields?: Record<string, string>; id?: string; summary?: string; state?: "done" | "cancelled" | "failed"; note?: string };
@@ -291,7 +292,7 @@ function Md({ text }: { text: string }) {
       const rows: string[][] = [];
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) rows.push(lines[i].trim().slice(1, -1).split("|").map((c) => c.trim())); i++; }
       i--;
-      blocks.push(<div key={i} className="my-1 overflow-x-auto"><table className="w-full border-collapse text-[13px]"><thead><tr>{rows[0]?.map((c, j) => <th key={j} className="border-b border-navy/20 px-2 py-1 text-left font-semibold">{inline(c, j)}</th>)}</tr></thead><tbody>{rows.slice(1).map((r, a) => <tr key={a}>{r.map((c, j) => <td key={j} className="border-b border-hair px-2 py-1 align-top">{inline(c, j)}</td>)}</tr>)}</tbody></table></div>);
+      blocks.push(<div key={i} className="my-1 overflow-x-auto"><table className="w-full border-collapse text-[13px]"><TableAlign /><thead><tr>{rows[0]?.map((c, j) => <th key={j} className="border-b border-navy/20 px-2 py-1 text-left font-semibold">{inline(c, j)}</th>)}</tr></thead><tbody>{rows.slice(1).map((r, a) => <tr key={a}>{r.map((c, j) => <td key={j} className="border-b border-hair px-2 py-1 align-top">{inline(c, j)}</td>)}</tr>)}</tbody></table></div>);
     } else if (/^\s*[-*•]\s+/.test(l)) blocks.push(<div key={i} className="flex gap-2 pl-1"><span className="text-navy/50">•</span><span>{inline(l.replace(/^\s*[-*•]\s+/, ""), i)}</span></div>);
     else if (/^#{1,4}\s+/.test(l)) blocks.push(<div key={i} className="mt-1 font-bold text-navy">{inline(l.replace(/^#{1,4}\s+/, ""), i)}</div>);
     else if (!l.trim()) blocks.push(<div key={i} className="h-2" />);

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { openInquiry } from "@/server/parts-desk";
+import { TableAlign } from "@/components/TableAlign";
 
 export const dynamic = "force-dynamic";
 export const metadata = { robots: { index: false, follow: false } };
@@ -29,6 +30,7 @@ export default async function OpenInquiryPage({ params }: { params: Promise<{ to
       {q.closed && <p className="rounded-lg border bg-white p-3 text-sm text-navy/75">{u("pq_closed")}</p>}
       <div className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full text-sm">
+          <TableAlign />
           <thead><tr className="border-b bg-[#F4F6F9] text-left text-navy/75"><th className="w-10 px-3 py-2">#</th><th className="px-3 py-2">{u("pq_partNo")}</th><th className="px-3 py-2">{u("pq_desc")}</th><th className="px-3 py-2 text-right">{u("pq_qty")}</th><th className="px-3 py-2">{u("pq_unit")}</th></tr></thead>
           <tbody>{q.lines.map((l) => <tr key={l.lineNo} className="border-b last:border-0"><td className="px-3 py-2 tabular-nums text-navy/60">{l.lineNo}</td><td className="whitespace-nowrap px-3 py-2 font-mono">{l.vendorPartNo ?? ""}</td><td className="px-3 py-2">{l.description}</td><td className="px-3 py-2 text-right tabular-nums font-semibold">{l.qty}</td><td className="px-3 py-2">{l.unit ?? "pcs"}</td></tr>)}</tbody>
         </table>

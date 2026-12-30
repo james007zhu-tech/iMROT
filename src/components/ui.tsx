@@ -7,6 +7,7 @@
  *  ④ forms: upload/paste box on top that fills the form       → <UploadRecognize> (client) placed under the header
  * No text lives here; callers pass translated labels.
  */
+import { TableAlign } from "./TableAlign";
 import Link from "next/link";
 import { HeaderSave } from "./HeaderSave";
 import { BackLink } from "./BackLink";
@@ -96,6 +97,7 @@ export function Table({ head, children }: { head: React.ReactNode[]; children: R
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[13px]">
+        <TableAlign />
         <thead className="text-left"><tr className="border-b border-line">{head.map((h, i) => <th key={i} className="px-2 py-2">{h}</th>)}</tr></thead>
         <tbody className="[&>tr]:border-b [&>tr]:border-hair [&_td]:px-2 [&_td]:py-2 [&_td]:align-top">{children}</tbody>
       </table>
