@@ -150,7 +150,7 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     push("poApprove", 0, po.no, `/purchasing/orders/${po.no}`, `${po.supplier.name} · ${po.currency} ${Number(po.total).toFixed(2)}`, { amount: Number(po.total), hold: await poGuardFor(po.no) });
   // 付款方式 (朱总 2026-12-12): a quote whose terms are longer than the customer's, or a customer more than 30 days late —
   // its signature and stamp wait for the MD to let the terms go (the margin is fine, or it would be a margin approval)
-  if (hasRole(me, "MD")) for (const o of await prisma.serviceOrder.findMany({ where: { status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"] }, termsReleasedAt: null, marginApproval: { in: ["NOT_NEEDED", "APPROVED"] }, lines: { some: {} } }, select: { id: true, no: true, total: true, customer: { select: { name: true } } }, take: 60 })) {
+  if (hasRole(me, "MD")) for (const o of await prisma.serviceOrder.findMany({ where: { status: { in: ["RECEIVED", "ASSIGNED", "DIAGNOSING", "QUOTE_PENDING"] }, termsReleasedAt: null, marginApproval: { in: ["NOT_NEEDED", "APPROVED"] }, lines: { some: {} } }, select: { id: true, no: true, total: true, customer: { select: { name: true } } }, orderBy: { reportedAt: "desc" }, take: 60 })) {
     const off = await termsGuardFor(o.id, today);
     if (off.length) push("termsRelease", 0, o.no, `/service-orders/${o.no}#terms`, o.customer.name, { amount: Number(o.total ?? 0), hold: off });
   }
@@ -253,6 +253,10 @@ export async function noticesFor(me: { id: string; code: string; role: string },
     for (const q of w.done) push("partnerDone", 0, q.no, `/purchasing/orders/${q.no}`, q.who);
     for (const q of w.check) push("partnerCheck", 0, q.no, q.order ? `/service-orders/${q.order}/partner` : `/purchasing/orders/${q.no}`, q.who);
   } catch (e) { console.warn(`[partner] notices: ${(e as Error).message.slice(0, 200)}`); }
+  // 重复单作废 (朱总 2026-12-30): an ask to void an order waits for the MD
+  if (hasRole(me, "MD")) try {
+    for (const v of await (await import("@/server/order-void")).voidAsksWaiting()) push("voidAsk", 0, v.no, `/service-orders/${v.no}`, v.ask.byName);
+  } catch (e) { console.warn(`[void] notices: ${(e as Error).message.slice(0, 200)}`); }
   // 月度对账 (朱总 2026-12-24): a partner's monthly statement waits for our signature, or the partner objects to it → the MD and finance
   if (hasRole(me, "MD", "FINANCE")) try {
     for (const st of await (await import("@/server/partner-statement")).statementsWaitingForUs()) push(st.disputedAt && !st.partnerSignedAt ? "statementDisputed" : "statementSign", 0, st.no, `/suppliers/${st.supplier.code}/statements/${st.period}`, st.supplier.name);

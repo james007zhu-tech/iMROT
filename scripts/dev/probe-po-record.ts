@@ -62,6 +62,16 @@ async function main() {
   const t = (await callTool(who, "record_customer_po", { no: o.no, dueOn: "2027-02-01", attachments: [file("agent")] })) as { result: { recorded: string; started: boolean; dueOn: string; files: unknown[] } };
   assert(t.result.recorded === "SUPPLEMENTED" && t.result.started === false && t.result.dueOn === "2027-02-01", `the tool answers what is on file and that nothing was started (due ${t.result.dueOn})`);
 
+  console.log("4b. the customer's four numbers: written and corrected with a trail");
+  const { setCustomerNumbers } = await import("../../src/server/corrections");
+  assert((await fails(() => setCustomerNumbers({ no: o.no, actorCode: eng.code, srmNo: "S1" }))) === "NO_PERMISSION", "an engineer may not");
+  assert((await fails(() => setCustomerNumbers({ no: o.no, actorCode: md.code, rfqNo: "待补" }))).startsWith("CUSTOMER_NO_PLACEHOLDER"), "a placeholder is not a number");
+  const n1 = await setCustomerNumbers({ no: o.no, actorCode: md.code, prNo: ` CGSQ${stamp} `, rfqNo: `XJ${stamp}`, srmNo: `SRM-${stamp}` });
+  assert(n1.prNo === `CGSQ${stamp}` && n1.rfqNo === `XJ${stamp}` && n1.srmNo === `SRM-${stamp}` && n1.poNo === `PO-FORMAL-${stamp}`, "request, inquiry and SRM numbers are on the order; the PO number is untouched");
+  const n2 = (await callTool(who, "set_customer_numbers", { no: o.no, rfqNo: `XJ${stamp}-B`, srmNo: "" })) as { result: { rfqNo: string; srmNo: string | null; prNo: string; changed: Record<string, { from: string | null; to: string | null }> } };
+  assert(n2.result.rfqNo === `XJ${stamp}-B` && n2.result.srmNo === null && n2.result.prNo === `CGSQ${stamp}` && n2.result.changed.rfqNo.from === `XJ${stamp}`, "one is corrected, one cleared, the rest stays; the answer says what stood before");
+  assert((await prisma.auditLog.count({ where: { action: "ORDER_CUSTOMER_NUMBERS_SET", target: o.no } })) === 2, "both changes are in the audit log");
+
   console.log("5. a closed order takes nothing");
   await prisma.serviceOrder.update({ where: { no: o.no }, data: { status: "CANCELLED" } });
   assert((await fails(() => recordCustomerPo({ no: o.no, actorCode: md.code, customerRef: "LATE" }))).startsWith("ORDER_CLOSED"), "refused");

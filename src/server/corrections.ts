@@ -174,3 +174,34 @@ export async function setErpProjectNo(input: { no: string; actorCode: string; er
   if (v !== o.erpProjectNo) await prisma.$transaction([prisma.serviceOrder.update({ where: { id: o.id }, data: { erpProjectNo: v } }), prisma.auditLog.create({ data: { actorId: actor.id, action: "ORDER_ERP_PROJECT_SET", target: o.no, detail: { from: o.erpProjectNo, to: v, note: input.note?.slice(0, 300) } } })]);
   return { order: o.no, erpProjectNo: v };
 }
+
+/**
+ * 客户的四段单号 (朱总 2026-12-30, 硅基员工清单 #2: an order had ONE field for the customer's number, set once — a re-reported
+ * job or a mistyped inquiry number could not be put right). 请购 (PR)、询价 (RFQ)、SRM and PO are four numbers; each is
+ * written or corrected here, verbatim, by the MD or Sales on the orders they may open, until the order is closed. What
+ * stood before stays in the audit log. Only the numbers sent change; an empty string clears one. A placeholder is refused.
+ */
+const PLACEHOLDER_NO = /^(tbd|tba|n\/?a|待补|待定|待确认|无|未知|unknown|x{3,}|\?+|？+|-+|—+)$/i;
+export async function setCustomerNumbers(input: { no: string; actorCode: string; prNo?: string; rfqNo?: string; srmNo?: string; poNo?: string; note?: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  if (!hasRole(actor, "MD", "SALES")) throw new Error("NO_PERMISSION");
+  const o = await prisma.serviceOrder.findUnique({ where: { no: input.no.trim().toUpperCase() }, select: { id: true, no: true, status: true, customerPrNo: true, customerRfqNo: true, customerSrmNo: true, customerRef: true } });
+  if (!o) throw new Error(`ORDER_NOT_FOUND:${input.no}`);
+  if (!(await mayOpenOrder(actor, o.id))) throw new Error("NO_PERMISSION");
+  if (["CLOSED", "CANCELLED"].includes(o.status)) throw new Error(`ORDER_CLOSED:${o.no}`);
+  const map = { prNo: "customerPrNo", rfqNo: "customerRfqNo", srmNo: "customerSrmNo", poNo: "customerRef" } as const;
+  const data: Record<string, string | null> = {}, changes: Record<string, { from: string | null; to: string | null }> = {};
+  for (const [k, col] of Object.entries(map) as [keyof typeof map, (typeof map)[keyof typeof map]][]) {
+    const raw = input[k];
+    if (typeof raw !== "string") continue;
+    const v = raw.trim().replace(/\s+/g, " ").slice(0, 80) || null; // verbatim: no case change, no reformatting
+    if (v && PLACEHOLDER_NO.test(v)) throw new Error(`CUSTOMER_NO_PLACEHOLDER:${v}`);
+    if (v !== (o[col] ?? null)) { data[col] = v; changes[k] = { from: o[col] ?? null, to: v }; }
+  }
+  if (Object.keys(data).length) await prisma.$transaction([
+    prisma.serviceOrder.update({ where: { id: o.id }, data }),
+    prisma.auditLog.create({ data: { actorId: actor.id, action: "ORDER_CUSTOMER_NUMBERS_SET", target: o.no, detail: { changes, note: input.note?.slice(0, 300) } as Prisma.InputJsonValue } }),
+  ]);
+  const now = await prisma.serviceOrder.findUniqueOrThrow({ where: { id: o.id }, select: { customerPrNo: true, customerRfqNo: true, customerSrmNo: true, customerRef: true } });
+  return { order: o.no, prNo: now.customerPrNo, rfqNo: now.customerRfqNo, srmNo: now.customerSrmNo, poNo: now.customerRef, changed: changes };
+}

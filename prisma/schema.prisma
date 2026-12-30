@@ -1011,6 +1011,17 @@ model ServiceOrder {
   /// goes back on the customer's signature on the repair report at pick-up: no DNTH and no separate acceptance sheet.
   /// An order confirmed with the customer's PO stays on the full route (DNTH + acceptance), as 中策 needs it.
   simpleFlow         Boolean            @default(false)
+  /// 客户的四段单号 (朱总 2026-12-30, 硅基员工清单 #2): a customer's purchase runs through four papers of its own — 请购 (PR),
+  /// 询价 (RFQ), SRM, PO. `customerRef` is the PO number and `customerRfqNo` (above, rule 124) the inquiry number; these are the other two. All four are correctable with a trail
+  /// (`setCustomerNumbers`). Never printed on a supplier's paper.
+  customerPrNo       String?
+  customerSrmNo      String?
+  /// 重复单留痕作废 (朱总 2026-12-30, ruling C: sales or a 硅基员工 ask, the MD decides; never an order that was invoiced or paid).
+  /// The order is not deleted: it becomes CANCELLED, keeps its number and papers, says why, and points at the order kept.
+  voidAsk            Json? /// {by, byName, at, reason, duplicateOf?} — asked, waiting for the MD
+  voidedAt           DateTime?
+  voidReason         String?
+  duplicateOfNo      String? /// the order that is kept (this one was entered twice)
   /// PO 留痕 (朱总 2026-12-30): the customer's PO put on file — when it arrived and the delivery date it asks for — whether or
   /// not the order may start yet. Recording a PO never starts the work and passes no gate (src/server/po-record.ts).
   poReceivedAt       DateTime?

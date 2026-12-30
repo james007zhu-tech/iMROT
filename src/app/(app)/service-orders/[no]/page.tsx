@@ -41,6 +41,8 @@ import { holdWords } from "@/server/hold-words";
 import { loadOrder } from "./_shell";
 import { OrderChain } from "@/components/OrderChain";
 import { FlowStrip } from "@/components/FlowStrip";
+import { OrderVoid } from "@/components/OrderVoid";
+import { More } from "@/components/More";
 import { orderFlow } from "@/server/flow";
 import { orderChainSlots } from "@/server/order-chain";
 import { ReplacedEquipment } from "@/components/ReplacedEquipment";
@@ -66,6 +68,10 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
   const jobs = order.repairJobs;
   // 客户拒绝报价 (2026-11-09): what is still open before the order may close
   const dec = order.decline;
+  async function setNos(form: FormData) {
+    "use server";
+    await guarded(async () => { const actor = await currentEmployee(); const { setCustomerNumbers } = await import("@/server/corrections"); const v = (k: string) => String(form.get(k) ?? ""); await setCustomerNumbers({ no, actorCode: actor.code, prNo: v("prNo"), rfqNo: v("rfqNo"), srmNo: v("srmNo"), poNo: v("poNo") }); return "custNosSet"; }, `/service-orders/${no}`);
+  }
   const ownFlow = await orderFlow(order.no).catch(() => null);
   const decFees = (dec?.fees as DeclineFee[] | null) ?? [];
   const decShape = dec ? {
@@ -263,6 +269,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
       {/* 按客户定流程 (2026-12-30): a customer with its own flow sees its own road here; everyone else the status bar */}
       {ownFlow && ownFlow.from !== "standard" && !dec ? <FlowStrip flow={ownFlow} /> : <OrderProgress status={order.status as OrderStatus} declined={!!dec} mode={order.mode} />}
       <OrderChain no={order.no} />
+      {(order.voidedAt || order.voidAsk != null) && <OrderVoid order={order} />}
       <Flash ok={ok === "quoteNeedsMd" || ok === "quoteNoCost" ? undefined : ok} error={error} />
       {modeSt && <RepairModeBox st={modeSt} floors={floors} variant="banner" />}
       {ok === "quoteNeedsMd" && <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-40 flex items-center justify-center bg-navy/40 p-4">
@@ -316,8 +323,21 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
               <Field label={t("customerRef")}><Value className="font-mono">{order.customerRef ?? "—"}</Value></Field>
               {/* 总部 ERP 项目号 (2026-12-23): ours — on this page and in the API, never on a customer's paper */}
               {hasRole(me, "MD", "SALES", "ENGINEER", "PURCHASING", "FINANCE") ? <Field label={u("erpProjectNo")}>{hasRole(me, "MD", "SALES", "ENGINEER", "PURCHASING") && !["CLOSED", "CANCELLED"].includes(order.status) ? <form action={setErp} data-nodraft data-erp-project className="flex gap-2"><input name="erpProjectNo" defaultValue={order.erpProjectNo ?? ""} maxLength={60} placeholder="DCTG…" className="min-h-10 min-w-0 flex-1 rounded-md border px-2.5 font-mono text-sm" /><button className={btnGhost}>{u("fixReportSave")}</button></form> : <Value className="font-mono">{order.erpProjectNo ?? "—"}</Value>}</Field> : null}
-              {refs.requestNos.length > 0 && <Field label={u("erRequestNo")}><Value className="font-mono">{refs.requestNos.join("、")}</Value></Field>}
-              {refs.inquiryNos.length > 0 && <Field label={u("erInquiryNo")}><Value className="font-mono">{refs.inquiryNos.join("、")}</Value></Field>}
+              {/* 客户的四段单号 (2026-12-30): the order's own numbers stand first; without them, what the receipts carry */}
+              {(order.customerPrNo || refs.requestNos.length > 0) && <Field label={u("erRequestNo")}><Value className="font-mono">{order.customerPrNo ?? refs.requestNos.join("、")}</Value></Field>}
+              {(order.customerRfqNo || refs.inquiryNos.length > 0) && <Field label={u("erInquiryNo")}><Value className="font-mono">{order.customerRfqNo ?? refs.inquiryNos.join("、")}</Value></Field>}
+              {order.customerSrmNo && <Field label={u("custSrmNo")}><Value className="font-mono">{order.customerSrmNo}</Value></Field>}
+              {hasRole(me, "MD", "SALES") && !["CLOSED", "CANCELLED"].includes(order.status) && <div className="sm:col-span-2"><More label={u("custNosEdit")}>
+                <form action={setNos} data-nodraft data-customer-numbers>
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                    <Field label={u("erRequestNo")}><input name="prNo" defaultValue={order.customerPrNo ?? ""} maxLength={80} className="min-h-10 w-full rounded-md border px-2.5 font-mono text-sm" /></Field>
+                    <Field label={u("erInquiryNo")}><input name="rfqNo" defaultValue={order.customerRfqNo ?? ""} maxLength={80} className="min-h-10 w-full rounded-md border px-2.5 font-mono text-sm" /></Field>
+                    <Field label={u("custSrmNo")}><input name="srmNo" defaultValue={order.customerSrmNo ?? ""} maxLength={80} className="min-h-10 w-full rounded-md border px-2.5 font-mono text-sm" /></Field>
+                    <Field label={t("customerRef")}><input name="poNo" defaultValue={order.customerRef ?? ""} maxLength={80} className="min-h-10 w-full rounded-md border px-2.5 font-mono text-sm" /></Field>
+                  </div>
+                  <button className="mt-2 min-h-10 rounded-lg border px-3 text-sm font-semibold">{t("save")}</button>
+                </form>
+              </More></div>}
               {Object.keys(refs.partNo).length > 0 && <Field label={u("erPartNoPlain")}><Value>{order.assets.filter((l) => refs.partNo[l.asset.code]).map((l) => <span key={l.assetId} className="block"><span className="font-mono text-navy/70">{l.asset.code}</span> <b className="font-mono">{refs.partNo[l.asset.code]}</b></span>)}</Value></Field>}
             </Grid>
             <Field label={t("symptom")}><Value><FaultText>{order.reportedSymptom ?? "—"}{order.reportedAlarm ? ` · ${order.reportedAlarm}` : ""}</FaultText>{order.productionImpact ? <span className="ml-2 text-navy/80">· {["STOPPED", "DEGRADED", "NONE"].includes(order.productionImpact) ? u(`impact${order.productionImpact[0]}${order.productionImpact.slice(1).toLowerCase()}`) : order.productionImpact}</span> : null}</Value></Field>
@@ -438,6 +458,8 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
               {timeline.map((e) => <div key={e.id} className="contents"><span className="whitespace-nowrap tabular-nums">{stamp(e.occurredAt)}</span><span>{!seeFin && (isFinDocNo(e.sourceDocNo) || FIN_EVENTS.includes(e.type)) ? u("finHandled") : <>{te(e.type)}{e.sourceDocNo && e.sourceDocNo !== order.no ? ` ${e.sourceDocNo}` : ""}</>}{e.actor?.name ? ` · ${e.actor.name}` : e.actorName ? ` · ${maskName(e.actorName)}` : ""}</span></div>)}
             </div>
           </Card>
+          {/* 作废这张单 (2026-12-30): the exception, folded at the very end; a waiting ask or a voided order is said at the top instead */}
+          {!order.voidedAt && order.voidAsk == null && <OrderVoid order={order} />}
         </div>
       </div>
     </div>
