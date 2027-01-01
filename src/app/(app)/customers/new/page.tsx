@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { entityLabel } from "@/lib/entity";
 import { currentEmployee } from "@/server/auth";
@@ -10,6 +10,7 @@ import { UploadRecognize } from "@/components/UploadRecognize";
 import { FormMemory } from "@/components/FormMemory";
 import { DbdLookup } from "@/components/DbdLookup";
 import { RevealRows } from "@/components/RevealRows";
+import { OriginFields } from "@/components/OriginFields";
 import { Alert, Card, Field, Grid, PageHeader, btnGhost, btnPrimary, inputCls } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,8 @@ export default async function NewCustomer({ searchParams }: { searchParams: Prom
   const backTo = back && back.startsWith("/") ? back : undefined; // e.g. the new-order form that sent the person here
   const self = (o: boolean) => `/customers/new?${new URLSearchParams({ ...(o ? { overseas: "1" } : {}), ...(askedName ? { name: askedName } : {}), ...(backTo ? { back: backTo } : {}) })}`;
   const here = self(overseas); // a string: the save action below may capture values, never functions
-  const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
+  const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
+  const originLabels = { country: u("originCountry"), province: u("originProvince"), city: u("originCity"), district: u("originDistrict") };
   const [entities, viewer] = await Promise.all([prisma.legalEntity.findMany({ orderBy: { createdAt: "asc" } }), currentEmployee()]);
 
   async function save(f: FormData) {
@@ -32,7 +34,9 @@ export default async function NewCustomer({ searchParams }: { searchParams: Prom
       const me = await currentEmployee();
       const s = (k: string) => String(f.get(k) ?? "").trim() || undefined;
       const plants = Array.from({ length: PLANTS }, (_, i) => ({ code: s(`p${i}_code`) ?? "", name: s(`p${i}_name`) ?? "", address: s(`p${i}_address`), accessNotes: s(`p${i}_access`) })).filter((p) => p.code && p.name);
-      const contacts = Array.from({ length: CONTACTS }, (_, i) => ({ name: s(`c${i}_name`) ?? "", title: s(`c${i}_title`), plantCode: s(`c${i}_plant`), phone: s(`c${i}_phone`), lineId: s(`c${i}_line`), email: s(`c${i}_email`) })).filter((k) => k.name);
+      const contacts = Array.from({ length: CONTACTS }, (_, i) => ({ name: s(`c${i}_name`) ?? "", title: s(`c${i}_title`), plantCode: s(`c${i}_plant`), phone: s(`c${i}_phone`), lineId: s(`c${i}_line`), email: s(`c${i}_email`), originCountry: s(`c${i}_oc`), originProvince: s(`c${i}_op`), originCity: s(`c${i}_ocity`), originDistrict: s(`c${i}_od`) })).filter((k) => k.name);
+      // 籍贯 (朱总 2027-01-01): every contact written here names the country and the province the person comes from
+      if (contacts.some((k) => !k.originCountry || !k.originProvince)) throw new Error("CONTACT_ORIGIN_REQUIRED");
       const fetched = s("dbdFetchedAt");
       const c = await createCustomer({
         actorCode: me.code, entityCode: String(f.get("entityCode")), overseas, taxId: overseas ? s("taxId") ?? "" : (s("taxId") ?? "").replace(/\D/g, ""), branchCode: s("branchCode") ?? "00000",
@@ -102,13 +106,14 @@ export default async function NewCustomer({ searchParams }: { searchParams: Prom
         <Card title={u("contacts")}>
           <RevealRows addLabel={u("addContact")}>
             {Array.from({ length: CONTACTS }, (_, i) => (
-              <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-8">
+              <div key={i} className="grid grid-cols-2 gap-2 md:grid-cols-5">
                 <input name={`c${i}_name`} placeholder={t("name")} className={inputCls} />
                 <input name={`c${i}_title`} placeholder={u("jobTitle")} className={inputCls} />
                 <input name={`c${i}_plant`} placeholder={u("plantCode")} className={inputCls} />
                 <input name={`c${i}_phone`} placeholder={t("phone")} className={inputCls} />
                 <input name={`c${i}_line`} placeholder="LINE" className={inputCls} />
                 <input name={`c${i}_email`} placeholder={t("email")} className={inputCls} />
+                <OriginFields prefix={`c${i}_`} locale={locale} labels={originLabels} bare />
               </div>
             ))}
           </RevealRows>

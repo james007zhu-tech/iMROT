@@ -11,10 +11,12 @@ import { LegacyDocs } from "@/components/LegacyDocs";
 import { notFound } from "next/navigation";
 import { completeCustomer } from "@/server/company-lookup";
 import { isThaiTaxId } from "@/server/dbd";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/db";
 import { currentEmployee, grantReveal, revealActive } from "@/server/auth";
-import { addContact, addCustomerFiles, addPlant, authorizeReveal, moveCustomerFile, updateCustomer } from "@/server/crm";
+import { addContact, addCustomerFiles, addPlant, authorizeReveal, moveCustomerFile, updateContact, updateCustomer } from "@/server/crm";
+import { originText } from "@/lib/origin";
+import { OriginFields } from "@/components/OriginFields";
 import { FileSlots } from "@/components/FileSlots";
 import { mediaOf } from "@/lib/media";
 import { setPortalEntry } from "@/server/portal";
@@ -65,7 +67,8 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   const termAsk = c.termAsk as { byName: string; from: number; days: number; reason: string } | null;
   // 朱总 2026-12-02: a company may be customer and supplier at once — the two files point at each other (same tax number, else the same name)
   const asSupplier = (c.taxId ? await prisma.supplier.findUnique({ where: { taxId: c.taxId }, select: { code: true, name: true } }) : null) ?? (await prisma.supplier.findMany({ select: { code: true, name: true, nameLocal: true } })).find((x) => sameSupplier(c.name, x.name) || sameSupplier(c.nameLocal, x.nameLocal) || sameSupplier(c.nameLocal, x.name)) ?? null;
-  const [t, u] = await Promise.all([getTranslations("common"), getTranslations("ui")]);
+  const [t, u, locale] = await Promise.all([getTranslations("common"), getTranslations("ui"), getLocale()]);
+  const originLabels = { country: u("originCountry"), province: u("originProvince"), city: u("originCity"), district: u("originDistrict") };
   // 客户归属 (朱总 2026-12-20): one 碳基 person and one 硅基 KAM per customer
   const [salesPeople, bots] = hasRole(me0, "MD") ? await Promise.all([
     prisma.employee.findMany({ where: { active: true, kind: "CARBON", OR: [{ role: { in: ["SALES", "MD"] } }, { extraRoles: { has: "SALES" } }] }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } }),
@@ -107,7 +110,13 @@ export default async function CustomerDetail({ params, searchParams }: { params:
   async function contact(f: FormData) {
     "use server";
     const s = (k: string) => String(f.get(k) ?? "").trim() || undefined;
-    await guarded(async () => { await mayChange(code); await addContact(code, { name: s("name") ?? "", title: s("title"), plantCode: s("plant"), phone: s("phone"), lineId: s("line"), email: s("email"), birthday: s("birthday"), portalLogin: s("login"), portalPassword: s("pw") }); }, `/customers/${code}`);
+    await guarded(async () => { await mayChange(code); await addContact(code, { name: s("name") ?? "", title: s("title"), plantCode: s("plant"), phone: s("phone"), lineId: s("line"), email: s("email"), birthday: s("birthday"), portalLogin: s("login"), portalPassword: s("pw"), originCountry: s("oc"), originProvince: s("op"), originCity: s("ocity"), originDistrict: s("od") }); }, `/customers/${code}`);
+  }
+  // 改联系人资料 (朱总 2027-01-01): every box is sent, so an emptied box clears its value; the 籍贯 keeps country and province
+  async function editContact(id: string, f: FormData) {
+    "use server";
+    const v = (k: string) => String(f.get(k) ?? "");
+    await guarded(async () => { await mayChange(code); const me = await currentEmployee(); await updateContact({ actorCode: me.code, customerCode: code, contactId: id, name: v("name"), title: v("title"), plantCode: v("plant"), phone: v("phone"), lineId: v("line"), email: v("email"), birthday: v("birthday"), originCountry: v("oc"), originProvince: v("op"), originCity: v("ocity"), originDistrict: v("od") }); return "contactSaved"; }, `/customers/${code}`);
   }
   // 英文简称 (朱总 2026-11-29): the middle part of every download's file name
   async function addPaper(f: FormData) {
@@ -310,8 +319,8 @@ export default async function CustomerDetail({ params, searchParams }: { params:
           <Tag>{open ? u("revealed") : <><Icon name="lock" /> {u("masked")}</>}</Tag>
           {!open && <form action={reveal} className="flex items-center gap-2"><input name="password" type="password" autoComplete="current-password" required placeholder={u("reenterPassword")} className={`${inputCls} w-48`} /><button className={`${btnGhost} whitespace-nowrap`}>{u("showFull")}</button></form>}
         </div>
-        <Table head={[u("personName"), u("jobTitle"), t("plant"), u("phoneLine"), t("email"), u("portalLogin")]}>
-          {c.contacts.map((k) => <tr key={k.id}><td>{show(k.name, maskName)}</td><td>{k.title ?? ""}</td><td>{k.plant?.code ?? ""}</td><td>{show(k.phone, maskPhone)}{k.lineId ? ` · ${show(k.lineId, maskLogin)}` : ""}</td><td>{show(k.email, maskEmail)}</td><td><div className="flex flex-wrap items-start gap-2">{k.portalLogin ? <span className="font-mono">{k.portalLogin}</span> : null}{k.portalLogin && !k.portalPasswordHash ? <Tag>{k.portalInviteUntil && k.portalInviteUntil > new Date() ? u("portalWaiting") : u("portalClosed")}</Tag> : null}{mayPortal ? <PortalAccountButton contactId={k.id} login={k.portalLogin} live={!!k.portalPasswordHash || !!k.portalInviteHash} labels={accountLabels} /> : !k.portalLogin ? "—" : null}</div></td></tr>)}
+        <Table head={[u("personName"), u("jobTitle"), t("plant"), u("nativePlace"), u("phoneLine"), t("email"), u("portalLogin")]}>
+          {c.contacts.map((k) => <tr key={k.id}><td>{show(k.name, maskName)}</td><td>{k.title ?? ""}</td><td>{k.plant?.code ?? ""}</td><td data-origin>{originText(k, locale) || <span className="text-navy/55">{u("originMissing")}</span>}</td><td>{show(k.phone, maskPhone)}{k.lineId ? ` · ${show(k.lineId, maskLogin)}` : ""}</td><td>{show(k.email, maskEmail)}</td><td><div className="flex flex-wrap items-start gap-2">{k.portalLogin ? <span className="font-mono">{k.portalLogin}</span> : null}{k.portalLogin && !k.portalPasswordHash ? <Tag>{k.portalInviteUntil && k.portalInviteUntil > new Date() ? u("portalWaiting") : u("portalClosed")}</Tag> : null}{mayPortal ? <PortalAccountButton contactId={k.id} login={k.portalLogin} live={!!k.portalPasswordHash || !!k.portalInviteHash} labels={accountLabels} /> : !k.portalLogin ? "—" : null}</div></td></tr>)}
         </Table>
         {/* every box under its own label: the list's header above belongs to the list, not to these boxes */}
         <form action={contact} className="rounded-lg border border-hair bg-[#F8FAFC] p-3">
@@ -324,9 +333,30 @@ export default async function CustomerDetail({ params, searchParams }: { params:
             <Field label="LINE"><input name="line" className={inputCls} /></Field>
             <Field label={t("email")}><input name="email" type="email" className={inputCls} /></Field>
             <Field label={u("birthdayMmDd")}><input name="birthday" placeholder="11-25" className={inputCls} /></Field>
+            <OriginFields locale={locale} labels={originLabels} prefix="" />
           </div>
           <div className="mt-3"><button className={btnGhost}>{u("addContact")}</button></div>
         </form>
+        {/* 改联系人资料 (2027-01-01): one fold per person, the boxes filled with what is on file — only once the full details are shown (a masked value must not be saved back) */}
+        {mayEdit && c.contacts.length > 0 && <More label={u("contactEdit")} className="mt-3">
+          {!open ? <p className="text-sm text-navy/75">{u("contactEditReveal")}</p> : <div className="space-y-2">{c.contacts.map((k) => (
+            <details key={k.id} data-contact-edit className="rounded-lg border border-hair px-3 py-2">
+              <summary className="cursor-pointer text-sm"><span className="font-semibold text-navy">{k.name}</span>{k.title ? ` · ${k.title}` : ""} · <span className="text-navy/70">{originText(k, locale) || u("originMissing")}</span></summary>
+              <form action={editContact.bind(null, k.id)} data-nodraft className="mt-2">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 md:grid-cols-4">
+                  <Field label={u("personName")} required><input name="name" required defaultValue={k.name} className={inputCls} /></Field>
+                  <Field label={u("jobTitle")}><input name="title" defaultValue={k.title ?? ""} className={inputCls} /></Field>
+                  <Field label={t("plant")}><select name="plant" defaultValue={k.plant?.code ?? ""} className={inputCls}><option value="">—</option>{c.plants.map((p) => <option key={p.id} value={p.code}>{p.code} {p.name}</option>)}</select></Field>
+                  <Field label={t("phone")}><input name="phone" inputMode="tel" defaultValue={k.phone ?? ""} className={inputCls} /></Field>
+                  <Field label="LINE"><input name="line" defaultValue={k.lineId ?? ""} className={inputCls} /></Field>
+                  <Field label={t("email")}><input name="email" type="email" defaultValue={k.email ?? ""} className={inputCls} /></Field>
+                  <Field label={u("birthdayMmDd")}><input name="birthday" placeholder="11-25" defaultValue={k.birthday ?? ""} className={inputCls} /></Field>
+                  <OriginFields locale={locale} labels={originLabels} prefix="" value={k} />
+                </div>
+                <button className={`${btnGhost} mt-3`}>{u("contactSave")}</button>
+              </form>
+            </details>))}</div>}
+        </More>}
       </Card>}
       {mayPortal && (
         <Card title={<span id="portal">{u("portalCard")}</span>}>

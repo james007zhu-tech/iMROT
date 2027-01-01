@@ -456,6 +456,12 @@ model Contact {
   email              String?
   lineId             String?
   birthday           String? /// "MM-DD" — the message centre reminds the account owner a week ahead (朱总 2026-11-10)
+  /// 籍贯 (朱总 2027-01-01): where the person comes from. Country (a code of src/lib/origin.ts) and province / state are
+  /// required wherever a contact's file is written by hand; city and county / district are optional.
+  originCountry      String?
+  originProvince     String?
+  originCity         String?
+  originDistrict     String?
   portalLogin        String?  @unique
   portalPasswordHash String?
   /// the one-time link by which the person sets their own password (only its hash is kept; nobody at DCiT sets or sees a customer's password)

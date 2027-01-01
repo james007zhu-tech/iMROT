@@ -4754,7 +4754,21 @@
     "err_TERM_ASK_MD_ONLY": "A change of payment term needs the MD's approval.",
     "err_TERM_ASK_NONE": "{detail} has no request waiting.",
     "err_EXPENSE_ENTERTAIN_NEEDS_CUSTOMER": "A hospitality expense must name the customer it was for.",
-    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "Hospitality is claimed by the person who hosted; a bot cannot file it."
+    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "Hospitality is claimed by the person who hosted; a bot cannot file it.",
+    "nativePlace": "Comes from",
+    "originCountry": "Origin: country",
+    "originProvince": "Origin: province / state",
+    "originCity": "Origin: city",
+    "originDistrict": "Origin: county / district",
+    "originMissing": "origin to be added",
+    "contactEdit": "Change a contact's details (incl. where they come from)",
+    "contactEditReveal": "Press \"Show full details\" above first, then change contacts.",
+    "contactSave": "Save",
+    "ok_contactSaved": "Contact saved",
+    "err_CONTACT_ORIGIN_REQUIRED": "A contact's origin needs the country and the province / state.",
+    "err_CONTACT_ORIGIN_COUNTRY_UNKNOWN": "Pick the country of origin from the list.",
+    "err_CONTACT_NAME_REQUIRED": "A contact needs a name.",
+    "err_CONTACT_NOT_FOUND": "This contact was not found."
   },
   "role": {
     "MD": "MD Managing Director",

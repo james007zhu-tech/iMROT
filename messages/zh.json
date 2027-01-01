@@ -4754,7 +4754,21 @@
     "err_TERM_ASK_MD_ONLY": "账期申请要 MD 批准。",
     "err_TERM_ASK_NONE": "{detail} 没有待批的账期申请。",
     "err_EXPENSE_ENTERTAIN_NEEDS_CUSTOMER": "招待费要写明是哪家客户。",
-    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "招待费由招待的本人报销，硅基员工不能提交。"
+    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "招待费由招待的本人报销，硅基员工不能提交。",
+    "nativePlace": "籍贯",
+    "originCountry": "籍贯：国家",
+    "originProvince": "籍贯：省份 / 州",
+    "originCity": "籍贯：城市",
+    "originDistrict": "籍贯：县 / 区",
+    "originMissing": "籍贯待补",
+    "contactEdit": "修改联系人资料（含籍贯）",
+    "contactEditReveal": "先在上面点「显示完整信息」，再修改联系人。",
+    "contactSave": "保存",
+    "ok_contactSaved": "联系人已保存",
+    "err_CONTACT_ORIGIN_REQUIRED": "联系人的籍贯要填国家和省份 / 州。",
+    "err_CONTACT_ORIGIN_COUNTRY_UNKNOWN": "籍贯的国家请从列表里选。",
+    "err_CONTACT_NAME_REQUIRED": "联系人姓名不能为空。",
+    "err_CONTACT_NOT_FOUND": "找不到这位联系人。"
   },
   "role": {
     "MD": "MD 董事总经理",

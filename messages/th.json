@@ -4754,7 +4754,21 @@
     "err_TERM_ASK_MD_ONLY": "การเปลี่ยนเครดิตเทอมต้องให้ MD อนุมัติ",
     "err_TERM_ASK_NONE": "{detail} ไม่มีคำขอที่รออยู่",
     "err_EXPENSE_ENTERTAIN_NEEDS_CUSTOMER": "ค่ารับรองต้องระบุว่าเป็นของลูกค้ารายใด",
-    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "ค่ารับรองต้องให้ผู้ที่รับรองเป็นผู้เบิกเอง บอทยื่นไม่ได้"
+    "err_EXPENSE_ENTERTAIN_PEOPLE_ONLY": "ค่ารับรองต้องให้ผู้ที่รับรองเป็นผู้เบิกเอง บอทยื่นไม่ได้",
+    "nativePlace": "ภูมิลำเนา",
+    "originCountry": "ภูมิลำเนา: ประเทศ",
+    "originProvince": "ภูมิลำเนา: จังหวัด / รัฐ",
+    "originCity": "ภูมิลำเนา: เมือง",
+    "originDistrict": "ภูมิลำเนา: อำเภอ / เขต",
+    "originMissing": "รอเพิ่มภูมิลำเนา",
+    "contactEdit": "แก้ไขข้อมูลผู้ติดต่อ (รวมภูมิลำเนา)",
+    "contactEditReveal": "กด \"แสดงข้อมูลเต็ม\" ด้านบนก่อน แล้วจึงแก้ไขผู้ติดต่อ",
+    "contactSave": "บันทึก",
+    "ok_contactSaved": "บันทึกผู้ติดต่อแล้ว",
+    "err_CONTACT_ORIGIN_REQUIRED": "ภูมิลำเนาของผู้ติดต่อต้องระบุประเทศและจังหวัด / รัฐ",
+    "err_CONTACT_ORIGIN_COUNTRY_UNKNOWN": "กรุณาเลือกประเทศของภูมิลำเนาจากรายการ",
+    "err_CONTACT_NAME_REQUIRED": "ผู้ติดต่อต้องมีชื่อ",
+    "err_CONTACT_NOT_FOUND": "ไม่พบผู้ติดต่อรายนี้"
   },
   "role": {
     "MD": "MD กรรมการผู้จัดการ",

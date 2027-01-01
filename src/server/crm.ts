@@ -3,6 +3,7 @@
  * New customers are created only from DBD / ภ.พ.20 / billing documents (files kept on the customer);
  * DBD data is stored with the record and fields a person changed afterwards are listed in `editedFields`.
  */
+import { readOrigin } from "@/lib/origin";
 import { can, hasRole } from "@/lib/caps";
 import { actorWith } from "@/server/guard";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import { audit } from "@/server/audit";
 import { isClosedStatus } from "@/server/dbd";
 
 const Plant = z.object({ code: z.string().min(1), name: z.string().min(1), address: z.string().optional(), accessNotes: z.string().optional() });
-const Contact = z.object({ name: z.string().min(1), title: z.string().optional(), plantCode: z.string().optional(), phone: z.string().optional(), lineId: z.string().optional(), email: z.string().optional(), portalLogin: z.string().optional(), portalPassword: z.string().optional(), birthday: z.string().optional() });
+const Contact = z.object({ name: z.string().min(1), title: z.string().optional(), plantCode: z.string().optional(), phone: z.string().optional(), lineId: z.string().optional(), email: z.string().optional(), portalLogin: z.string().optional(), portalPassword: z.string().optional(), birthday: z.string().optional(), originCountry: z.string().optional(), originProvince: z.string().optional(), originCity: z.string().optional(), originDistrict: z.string().optional() });
 const File = z.object({ name: z.string(), url: z.string(), kind: z.string() });
 
 export const CustomerInput = z.object({
@@ -74,7 +75,9 @@ export async function createCustomer(input: z.input<typeof CustomerInput>) {
     const plants = new Map<string, string>();
     for (const p of d.plants) plants.set(p.code, (await tx.plant.create({ data: { customerId: c.id, code: p.code, name: p.name, address: p.address, accessNotes: p.accessNotes } })).id);
     for (const k of d.contacts) {
-      await tx.contact.create({ data: { customerId: c.id, plantId: k.plantCode ? plants.get(k.plantCode) : undefined, name: k.name, title: k.title, phone: k.phone, lineId: k.lineId, email: k.email, portalLogin: k.portalLogin || undefined, portalPasswordHash: k.portalLogin && k.portalPassword ? hashPassword(k.portalPassword) : undefined } });
+      const origin = readOrigin(k, false); // the form asks for it (country + province); a programme that opens a customer may not know it yet
+      if (!origin.ok) throw new Error(origin.error);
+      await tx.contact.create({ data: { ...origin.data, customerId: c.id, plantId: k.plantCode ? plants.get(k.plantCode) : undefined, name: k.name, title: k.title, phone: k.phone, lineId: k.lineId, email: k.email, portalLogin: k.portalLogin || undefined, portalPasswordHash: k.portalLogin && k.portalPassword ? hashPassword(k.portalPassword) : undefined } });
     }
     await audit(actor.id, "CUSTOMER_CREATE", code, { taxId: d.taxId, dbd: !!d.dbd, edited }, tx);
     return c;
@@ -250,7 +253,35 @@ export async function addPlant(customerCode: string, p: z.input<typeof Plant>) {
 export async function addContact(customerCode: string, k: z.input<typeof Contact>) {
   const c = await prisma.customer.findUniqueOrThrow({ where: { code: customerCode }, include: { plants: true } });
   const d = Contact.parse(k);
-  return prisma.contact.create({ data: { customerId: c.id, plantId: c.plants.find((p) => p.code === d.plantCode)?.id, name: d.name, title: d.title, phone: d.phone, lineId: d.lineId, email: d.email, birthday: cleanBirthday(d.birthday), portalLogin: d.portalLogin || undefined, portalPasswordHash: d.portalLogin && d.portalPassword ? hashPassword(d.portalPassword) : undefined } });
+  // 籍贯 (朱总 2027-01-01): a contact's file written by hand names the country and the province the person comes from
+  const origin = readOrigin(d);
+  if (!origin.ok) throw new Error(origin.error);
+  return prisma.contact.create({ data: { ...origin.data, customerId: c.id, plantId: c.plants.find((p) => p.code === d.plantCode)?.id, name: d.name, title: d.title, phone: d.phone, lineId: d.lineId, email: d.email, birthday: cleanBirthday(d.birthday), portalLogin: d.portalLogin || undefined, portalPasswordHash: d.portalLogin && d.portalPassword ? hashPassword(d.portalPassword) : undefined } });
+}
+
+/**
+ * 改联系人资料 (朱总 2027-01-01, with the 籍贯; also #5 of the 硅基员工's list of 12-30: a contact could be added but never put
+ * right). Name, title, plant, phone, LINE, e-mail, birthday and the 籍贯 — only what is sent changes, except the 籍贯,
+ * whose country and province every saved file must carry. The portal login and password are not touched here. Which
+ * fields changed is in the audit log (not their values: a contact's details are masked data).
+ */
+export async function updateContact(input: { actorCode: string; customerCode: string; contactId: string; name?: string; title?: string; plantCode?: string; phone?: string; lineId?: string; email?: string; birthday?: string; originCountry?: string; originProvince?: string; originCity?: string; originDistrict?: string }) {
+  const actor = await prisma.employee.findUniqueOrThrow({ where: { code: input.actorCode } });
+  const k = await prisma.contact.findFirst({ where: { id: input.contactId, customer: { code: input.customerCode } }, include: { customer: { select: { code: true, plants: { select: { id: true, code: true } } } } } });
+  if (!k) throw new Error(`CONTACT_NOT_FOUND:${input.contactId}`);
+  const t = (v: string | undefined) => (v === undefined ? undefined : v.trim() || null);
+  const name = t(input.name);
+  if (name === null) throw new Error("CONTACT_NAME_REQUIRED");
+  const origin = readOrigin({ originCountry: input.originCountry ?? k.originCountry, originProvince: input.originProvince ?? k.originProvince, originCity: input.originCity ?? k.originCity, originDistrict: input.originDistrict ?? k.originDistrict });
+  if (!origin.ok) throw new Error(origin.error);
+  let plantId: string | null | undefined;
+  if (input.plantCode !== undefined) { const code = input.plantCode.trim(); plantId = code ? k.customer.plants.find((p) => p.code === code)?.id : null; if (code && !plantId) throw new Error(`PLANT_NOT_FOUND:${code}`); }
+  const data = { ...(name ? { name } : {}), ...(input.title !== undefined ? { title: t(input.title) } : {}), ...(plantId !== undefined ? { plantId } : {}), ...(input.phone !== undefined ? { phone: t(input.phone) } : {}), ...(input.lineId !== undefined ? { lineId: t(input.lineId) } : {}), ...(input.email !== undefined ? { email: t(input.email) } : {}), ...(input.birthday !== undefined ? { birthday: cleanBirthday(input.birthday) ?? null } : {}), ...origin.data };
+  const before: Record<string, unknown> = {}, after: Record<string, unknown> = {};
+  for (const [f, v] of Object.entries(data)) if ((k as unknown as Record<string, unknown>)[f] !== v) { before[f] = (k as unknown as Record<string, unknown>)[f] ?? null; after[f] = v; }
+  if (!Object.keys(after).length) return { id: k.id, changed: [] as string[] };
+  await prisma.$transaction([prisma.contact.update({ where: { id: k.id }, data }), prisma.auditLog.create({ data: { actorId: actor.id, action: "CONTACT_UPDATED", target: k.customer.code, detail: { contact: k.id, fields: Object.keys(after) } as Prisma.InputJsonValue } })]);
+  return { id: k.id, changed: Object.keys(after) };
 }
 
 /** Reset a portal contact's password (used by the trial-account script; audited). */
